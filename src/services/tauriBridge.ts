@@ -22,3 +22,4 @@ export function errorMessage(error: unknown) {
 
 export { Channel } from '@tauri-apps/api/core';
 export { getCurrentWebview } from '@tauri-apps/api/webview';
+export { listen } from '@tauri-apps/api/event';

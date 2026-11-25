@@ -1,17 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::Serialize;
-use std::{fs, io::Read, path::PathBuf, sync::Mutex};
+use std::{fs, path::PathBuf, sync::Mutex};
 mod commands;
 mod core;
 
-use commands::pty::*;
+use core::file_watcher::watch_workspace;
+
+use commands::{files::*, pty::*};
 use core::pty_manager::PtyManager;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 #[derive(Default)]
-struct Workspace(Mutex<Option<PathBuf>>);
+struct Workspace(
+    Mutex<Option<PathBuf>>,
+    Mutex<Option<notify::RecommendedWatcher>>,
+);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,9 +48,12 @@ async fn open_workspace(
     {
         return Ok(None);
     }
-    let mut workspace = workspace.0.lock().map_err(|error| error.to_string())?;
+    let watcher = watch_workspace(app.clone(), &root)?;
+    let mut active_root = workspace.0.lock().map_err(|error| error.to_string())?;
+    let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
     ptys.kill_all();
-    *workspace = Some(root.clone());
+    *active_root = Some(root.clone());
+    *active_watcher = Some(watcher);
     Ok(Some(root))
 }
 
@@ -95,26 +103,26 @@ fn workspace_path(workspace: &Workspace, path: PathBuf) -> Result<PathBuf, Strin
 }
 
 #[tauri::command]
-async fn preview_file(path: PathBuf, workspace: State<'_, Workspace>) -> Result<String, String> {
-    const MAX_BYTES: u64 = 1024 * 1024;
-    let path = workspace_path(&workspace, path)?;
-    if !path.is_file() {
-        return Err("Select a regular file.".into());
+async fn exit_workspace(app: tauri::AppHandle, ptys: State<'_, PtyManager>) -> Result<(), String> {
+    if !ptys.has_sessions()
+        || app
+            .dialog()
+            .message("Close running terminals and exit sdedit?")
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+    {
+        app.exit(0);
     }
-    let file = fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("This file exceeds the 1 MiB preview limit.".into());
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_http_url(url: String) -> Result<(), String> {
+    let url = tauri::Url::parse(&url).map_err(|error| error.to_string())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Only HTTP and HTTPS links can be opened.".into());
     }
-    if bytes.contains(&0) {
-        return Err("This file is not supported as text.".into());
-    }
-    String::from_utf8(bytes)
-        .map(|text| text.trim_start_matches('\u{feff}').to_owned())
-        .map_err(|_| "Only UTF-8 text files can be previewed.".into())
+    open::that_detached(url.as_str()).map_err(|error| error.to_string())
 }
 
 fn main() {
@@ -124,25 +132,24 @@ fn main() {
         .manage(PtyManager::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.state::<PtyManager>().has_sessions() {
-                    api.prevent_close();
-                    let window = window.clone();
-                    window
-                        .dialog()
-                        .message("Close running terminals and exit sdedit?")
-                        .buttons(MessageDialogButtons::OkCancel)
-                        .show(move |confirmed| {
-                            if confirmed {
-                                window.app_handle().exit(0);
-                            }
-                        });
-                }
+                api.prevent_close();
+                let _ = window.emit("workspace:close-requested", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
             open_workspace,
+            exit_workspace,
             fs_read_dir,
-            preview_file,
+            fs_read_file,
+            fs_write_file,
+            fs_create_dir,
+            fs_find_files,
+            commands::search::search_text,
+            commands::git::git_status,
+            commands::git::git_diff,
+            confirm_document_close,
+            confirm_document_reload,
+            open_http_url,
             pty_create,
             pty_write,
             pty_resize,
@@ -154,17 +161,9 @@ fn main() {
         .run(|app, event| match event {
             tauri::RunEvent::ExitRequested {
                 code: None, api, ..
-            } if app.state::<PtyManager>().has_sessions() => {
+            } if app.get_webview_window("main").is_some() => {
                 api.prevent_exit();
-                let app = app.clone();
-                app.dialog()
-                    .message("Close running terminals and exit sdedit?")
-                    .buttons(MessageDialogButtons::OkCancel)
-                    .show(move |confirmed| {
-                        if confirmed {
-                            app.exit(0);
-                        }
-                    });
+                let _ = app.emit("workspace:close-requested", ());
             }
             tauri::RunEvent::Exit => app.state::<PtyManager>().kill_all(),
             _ => {}

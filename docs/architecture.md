@@ -4,7 +4,7 @@
 
 ```text
 +-----------------------------------------------------------------------+
-| Frontend (WebView: React + TypeScript + Tailwind CSS)                 |
+| Frontend (WebView: React + TypeScript + CSS)                 |
 |  +-----------------------+  +--------------------------------------+  |
 |  | Left Sidebar          |  | Main Workspace (Dockview Engine)     |  |
 |  | - File Explorer       |  |  +----------------+ +--------------+ |  |
@@ -57,7 +57,7 @@ workspace-editor/
 │       │   └── git.rs              # ステータス・Diff取得
 │       ├── core/                   # バックエンドドメインロジック
 │       │   ├── pty_manager.rs      # 複数PTYセッション・OSCエスケープ解析・ポート監視
-│       │   ├── fs_watcher.rs       # notifyによる変更監視・デバウンス通知
+│       │   ├── file_watcher.rs     # notify による変更監視・イベント配信
 │       │   ├── control_server.rs   # 外部CLI連携用ローカルソケットサーバー
 │       │   └── state_store.rs      # 設定・ワークスペース状態の永続化
 │       └── models/                 # Rust側シリアライズ型定義

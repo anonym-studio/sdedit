@@ -1,10 +1,14 @@
 # sdedit
 
-CLIベースのAIエージェントを複数のターミナルで動かしながら、コードの閲覧・編集とMarkdownのプレビューを行うデスクトップ開発ワークスペースです。Tauri v2、React、TypeScript、Rustでの実装を予定しています。
+CLIベースのAIエージェントを複数のターミナルで動かしながら、コードの閲覧・編集とMarkdownのプレビューを行うデスクトップ開発ワークスペースです。Tauri v2、React、TypeScript、Rustで実装しています。
 
 ## 開発状況
 
-Phase 1の初期実装では、フォルダー選択、ファイルツリー、UTF-8テキストの読み取り専用タブ（1 MiBまで）を利用できます。
+上部中央の `Quick Open` でファイル名や相対パスを検索できます。Explorer の見出し右側に作成ボタンがあり、エディタ領域が狭いときはツールバーの一部がアイコン表示になります。
+
+フォルダーを開き、Explorer からファイルやフォルダーを作成できます。UTF-8 テキスト（1 MiB まで）の編集・検索・置換・保存に対応し、Markdown は編集中の内容を同じタブでプレビューできます。
+
+Explorer でファイルをクリックすると仮開きになり、ダブルクリックや編集で通常のタブになります。同じファイルを分割表示すると編集内容を共有します。外部変更は未編集のタブに反映し、未保存の編集がある場合は警告を表示します。
 
 タブはドラッグで並べ替えたり別ペインへ移したりできます。ペインの端にドロップすると分割できます。設定タブはレイアウト確認用です。
 
@@ -12,6 +16,11 @@ Phase 1の初期実装では、フォルダー選択、ファイルツリー、U
 
 | 操作 | ショートカット |
 | --- | --- |
+| クイックオープン | `Cmd/Ctrl+P` |
+| 保存 | `Cmd/Ctrl+S` |
+| ワークスペース全文検索 | `Cmd/Ctrl+Shift+F` |
+| ファイル内検索 | `Cmd/Ctrl+F` |
+| 行の複製 | `Cmd/Ctrl+Shift+D` |
 | 選択中のタブを上下左右に分割 | `Alt+Shift+矢印` |
 | 前後のペインにフォーカスを移動 | `Alt+PageUp/PageDown` |
 | ペインを最大化・復元 | `Cmd/Ctrl+Shift+Z` |
@@ -34,7 +43,9 @@ cargo run --manifest-path src-tauri/Cargo.toml --features custom-protocol
 - [要件定義](docs/requirements.md) — 機能と開発フェーズ
 - [アーキテクチャ](docs/architecture.md) — モジュール構成と主要機能の設計
 - [データモデルとIPC仕様](docs/ipc_api.md) — フロントエンドとバックエンド間の契約
+- [Phase 2 の実装・検証状況](docs/phase_2.md) — 機能別の進捗と残り
 - [Phase 1の実装計画](docs/phase_1_mvp.md) — 実装順序と受け入れ条件
+- [実装と検証の振り返り](docs/implementation_retrospective.md) — 経過、修正した誤り、検証の範囲
 - [設計判断](docs/design_decisions.md) — 技術選定とその背景
 
 開発時の命名・検証・プルリクエストの方針は [AGENTS.md](AGENTS.md) を参照してください。

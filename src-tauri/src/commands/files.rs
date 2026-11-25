@@ -1,0 +1,95 @@
+use crate::{core::files, Workspace};
+use serde::Deserialize;
+use std::path::PathBuf;
+use tauri::State;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
+
+#[tauri::command]
+pub(crate) async fn fs_read_file(
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<files::FileContent, String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::read(root.as_deref().ok_or("No workspace is open.")?, &path)
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum ExpectedRevision {
+    Existing(String),
+    Create(()),
+}
+
+#[tauri::command]
+pub(crate) async fn fs_write_file(
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+    content: String,
+    expected_revision: ExpectedRevision,
+) -> Result<files::SavedFile, String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::write(
+        root.as_deref().ok_or("No workspace is open.")?,
+        &path,
+        &content,
+        match &expected_revision {
+            ExpectedRevision::Existing(revision) => Some(revision),
+            ExpectedRevision::Create(()) => None,
+        },
+    )
+}
+
+#[tauri::command]
+pub(crate) async fn fs_create_dir(
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<(), String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::create_directory(root.as_deref().ok_or("No workspace is open.")?, &path)
+}
+
+#[tauri::command]
+pub(crate) async fn fs_find_files(
+    workspace: State<'_, Workspace>,
+    query: String,
+) -> Result<Vec<files::FileMatch>, String> {
+    let root = workspace
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("No workspace is open.")?;
+    tauri::async_runtime::spawn_blocking(move || files::find(&root, &query))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn confirm_document_close(app: tauri::AppHandle, name: String) -> &'static str {
+    let result = app
+        .dialog()
+        .message(format!("Save changes to \"{name}\" before closing?"))
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            "Save".into(),
+            "Discard".into(),
+            "Cancel".into(),
+        ))
+        .blocking_show_with_result();
+    match result {
+        MessageDialogResult::Yes => "save",
+        MessageDialogResult::No => "discard",
+        MessageDialogResult::Custom(label) if label == "Save" => "save",
+        MessageDialogResult::Custom(label) if label == "Discard" => "discard",
+        _ => "cancel",
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn confirm_document_reload(app: tauri::AppHandle, name: String) -> bool {
+    app.dialog()
+        .message(format!(
+            "Discard unsaved changes to \"{name}\" and reload from disk?"
+        ))
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+}

@@ -17,7 +17,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string }
     const element = host.current!;
     const cwd = params.cwd;
     if (!cwd) return;
-    const terminal = new Terminal({ cursorBlink: true, fontSize: 14, theme: { background: '#131923' } });
+    const terminal = new Terminal({ cursorBlink: true, fontSize: 14, theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);

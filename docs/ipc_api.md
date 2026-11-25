@@ -93,15 +93,27 @@ export interface PersistedWorkspaceState {
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
 | `pty_metadata` | `{ sessionId }` | `{ cwd: string \| null, process: string \| null }` | シェルのCWDとフォアグラウンドプロセス名を取得（macOS・Linux） |
 | `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了 |
+| `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
+| `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
 | `fs_read_file` | `{ path }` | `{ content, revision }` | テキストファイル内容の取得 |
 | `fs_write_file` | `{ path, content, expectedRevision }` | `{ revision }` | 基準リビジョンが一致する場合に保存。未作成のパスを明示的に作成するときは `expectedRevision: null` を指定 |
+| `fs_find_files` | `{ query }` | `{ name, path, relativePath }[]` | 名前または相対パスに一致するファイルを最大100件取得。除外設定を尊重 |
+| `confirm_document_close` | `{ name }` | `save \| discard \| cancel` | 未保存の変更を閉じる前に確認 |
+| `confirm_document_reload` | `{ name }` | `boolean` | 未保存内容を破棄して再読み込みする前に確認 |
+| `open_http_url` | `{ url }` | `void` | Markdown の HTTP(S) リンクを既定ブラウザーで開く |
 | `fs_create_dir` | `{ path }` | `void` | ディレクトリを新規作成 |
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
 | `fs_remove` | `{ path }` | `void` | 確認済みのファイルまたはディレクトリを削除 |
-| `search_text` | `{ rootPath, query, isRegex, caseSensitive }` | `SearchMatch[]` | プロジェクト横断全文検索 |
+| `search_text` | `{ query, isRegex, caseSensitive }` | `{ matches: SearchMatch[], truncated: boolean }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定に従って検索。最大500件 |
 | `git_status` | `{ rootPath }` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
-| `git_diff` | `{ rootPath, filePath, staged }` | `string` | Unified Diffテキスト取得 |
+| `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
+
+`GitFileStatus` は `{ path, relativePath, index, worktree }`。ステータスは Git porcelain v1 の各1文字。Git コマンドは現在のワークスペースを基準に実行する。
+
+`SearchMatch` は `{ path, relativePath, line, column, text }`。行と列は1始まりで、列は UTF-16 コード単位。
+
+テキストファイルの読み書きは UTF-8（最大 1 MiB）を対象とする。`content` には BOM と改行を含め、IPC では変換せずに扱う。
 
 `revision` はファイル内容に基づく不透明な文字列とする。リビジョン不一致は `conflict`、対象が欠落した読み込みは `not_found` として返す。アプリ内の同一パスへの書き込みは直列化する。保存は同じディレクトリの一時ファイルからの置き換えで行い、書き込み途中の内容を公開しない。置き換え直前にリビジョンを再照合する。この照合と置き換えの間の外部書き込みには競合検出の限界がある。ファイル系IPCはワークスペースルート内を対象とし、Rust側でシンボリックリンクを含む実際の解決先を検証する。
 
@@ -110,7 +122,8 @@ export interface PersistedWorkspaceState {
 | イベント名 | ペイロード | 説明 |
 | :--- | :--- | :--- |
 | `pty:meta:{sessionId}` | `Partial<TerminalMetadata>` | CWD・プロセス名・ポート・Attention状態変化 |
-| `fs:changed` | `{ paths: string[], kind: 'create'\|'modify'\|'remove' }` | ワークスペース内のファイル変更通知 |
+| `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
+| `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove' }` | ワークスペース内のファイル変更通知。UI 側でパスを約120 ms 単位で集約する |
 | `control:action` | `ControlActionPayload` | 外部CLIソケット経由で受信したUI操作指示 |
 
 ### 2.3 PTY 出力チャネル

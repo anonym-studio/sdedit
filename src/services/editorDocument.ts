@@ -1,0 +1,166 @@
+import { ChangeSet } from '@codemirror/state';
+import { errorMessage, invoke } from './tauriBridge';
+
+type FileContent = { content: string; revision: string };
+type Snapshot = {
+  content: string;
+  dirty: boolean;
+  loading: boolean;
+  loaded: boolean;
+  saving: boolean;
+  mixedLineEndings: boolean;
+  error?: string;
+  diskChanged?: boolean;
+};
+
+export class EditorDocument {
+  private snapshot: Snapshot = {
+    content: '', dirty: false, loading: true, loaded: false, saving: false, mixedLineEndings: false,
+  };
+  private listeners = new Set<() => void>();
+  private viewListeners = new Set<(changes: ChangeSet, source: object) => void>();
+  private revision = '';
+  private savedContent = '';
+  private bom = '';
+  private newline = '\n';
+  private pendingSave?: Promise<boolean>;
+  private refreshVersion = 0;
+
+  constructor(readonly path: string) {
+    void this.load();
+  }
+
+  getSnapshot = () => this.snapshot;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  subscribeView(listener: (changes: ChangeSet, source: object) => void) {
+    this.viewListeners.add(listener);
+    return () => { this.viewListeners.delete(listener); };
+  }
+
+  private update(patch: Partial<Snapshot>) {
+    this.snapshot = { ...this.snapshot, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+
+  private async load() {
+    try {
+      const { content, revision } = await invoke<FileContent>('fs_read_file', { path: this.path });
+      this.applyDiskContent(content, revision);
+    } catch (error) {
+      this.update({ loading: false, error: errorMessage(error) });
+    }
+  }
+
+  private applyDiskContent(content: string, revision: string) {
+    this.bom = content.startsWith('\uFEFF') ? '\uFEFF' : '';
+    this.newline = content.match(/\r\n|\n|\r/)?.[0] ?? '\n';
+    const mixedLineEndings = Array.from(content.matchAll(/\r\n|\n|\r/g))
+      .some(([ending]) => ending !== this.newline);
+    this.savedContent = content.slice(this.bom.length).replace(/\r\n?/g, '\n');
+    this.revision = revision;
+    const before = this.snapshot.content;
+    this.update({
+      content: this.savedContent, dirty: false, loaded: true, loading: false,
+      mixedLineEndings, error: undefined, diskChanged: false,
+    });
+    if (before !== this.savedContent) {
+      const changes = ChangeSet.of({ from: 0, to: before.length, insert: this.savedContent }, before.length);
+      for (const listener of this.viewListeners) listener(changes, this);
+    }
+  }
+
+  async reload() {
+    if (this.snapshot.dirty) {
+      try {
+        const confirmed = await invoke<boolean>('confirm_document_reload', {
+          name: this.path.slice(this.path.lastIndexOf('/') + 1).split('\\').at(-1),
+        });
+        if (!confirmed) return;
+      } catch (error) {
+        this.update({ error: errorMessage(error) });
+        return;
+      }
+    }
+    await this.refresh(true);
+  }
+
+  async refresh(discard = false) {
+    if (this.snapshot.loading) return;
+    if (this.pendingSave) await this.pendingSave;
+    const version = ++this.refreshVersion;
+    const previousRevision = this.revision;
+    const previousContent = this.snapshot.content;
+    try {
+      const { content, revision } = await invoke<FileContent>('fs_read_file', { path: this.path });
+      if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
+      if (revision === this.revision && !discard) {
+        if (this.snapshot.diskChanged) this.update({ diskChanged: false, error: undefined });
+        return;
+      }
+      if (this.snapshot.dirty && (!discard || previousContent !== this.snapshot.content)) {
+        this.update({ diskChanged: true, error: 'The file changed on disk. Your edits are still in this tab.' });
+      } else {
+        this.applyDiskContent(content, revision);
+      }
+    } catch (error) {
+      if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
+      const message = errorMessage(error);
+      this.update({ diskChanged: true, error: message === 'not_found' ? 'The file was removed from disk.' : message });
+    }
+  }
+
+  edit(changes: ChangeSet, content: string, source: object) {
+    this.update({ content, dirty: content !== this.savedContent });
+    for (const listener of this.viewListeners) listener(changes, source);
+  }
+
+  save(): Promise<boolean> {
+    if (this.pendingSave) return this.pendingSave;
+    if (!this.snapshot.dirty) return Promise.resolve(true);
+    const content = this.snapshot.content;
+    this.update({ saving: true, error: undefined });
+    this.pendingSave = this.write(content);
+    return this.pendingSave;
+  }
+
+  private async write(content: string) {
+    try {
+      const { revision } = await invoke<{ revision: string }>('fs_write_file', {
+        path: this.path, content: this.bom + content.replaceAll('\n', this.newline),
+        expectedRevision: this.revision,
+      });
+      this.revision = revision;
+      this.savedContent = content;
+      this.update({ dirty: this.snapshot.content !== content, mixedLineEndings: false, diskChanged: false });
+      return true;
+    } catch (error) {
+      const message = errorMessage(error);
+      this.update({ diskChanged: message === 'conflict', error: message === 'conflict'
+        ? 'The file changed on disk or was removed. Your edits are still in this tab.'
+        : message });
+      return false;
+    } finally {
+      this.pendingSave = undefined;
+      this.update({ saving: false });
+    }
+  }
+
+  async confirmClose() {
+    if (this.pendingSave && !await this.pendingSave) return false;
+    if (!this.snapshot.dirty) return true;
+    const name = this.path.split(/[/\\]/).at(-1);
+    try {
+      const choice = await invoke<'save' | 'discard' | 'cancel'>('confirm_document_close', { name });
+      if (choice === 'save') return await this.save() && !this.snapshot.dirty;
+      return choice === 'discard';
+    } catch (error) {
+      this.update({ error: errorMessage(error) });
+      return false;
+    }
+  }
+}

@@ -1,8 +1,12 @@
-import { useRef, useState } from 'react';
+import { Braces, ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
+import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
+import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
-import { errorMessage, invoke } from './services/tauriBridge';
+import { parentPath } from './services/filePaths';
+import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { quotePaths, workspacePathsType } from './services/terminalPaste';
 import './style.css';
 
@@ -14,7 +18,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select 
   directories: Record<string, DirectoryState>;
   expanded: Set<string>;
   toggle: (path: string) => void;
-  open: (file: FileNode) => void;
+  open: (file: FileNode, preview: boolean) => void;
   selected: Set<string>;
   select: (path: string, additive: boolean) => void;
 }) {
@@ -38,17 +42,21 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select 
               event.dataTransfer.setData(workspacePathsType, JSON.stringify(paths));
               event.dataTransfer.setData('text/plain', quotePaths(paths));
             }}
+            onDoubleClick={() => { if (!file.isDirectory) open(file, false); }}
             onClick={event => {
               const additive = event.ctrlKey || event.metaKey || event.shiftKey;
               select(file.path, additive);
               if (!additive) {
                 if (file.isDirectory) toggle(file.path);
-                else open(file);
+                else open(file, true);
               }
             }}
           >
-            <span aria-hidden="true">{file.isDirectory ? (expanded.has(file.path) ? '▾' : '▸') : '·'}</span>
-            {file.name}
+            <ChevronRight aria-hidden="true" className="tree-chevron" />
+            {file.isDirectory ? (
+              expanded.has(file.path) ? <FolderOpen aria-hidden="true" className="tree-folder" /> : <Folder aria-hidden="true" className="tree-folder" />
+            ) : <FileText aria-hidden="true" className="tree-file" />}
+            <span className="tree-name">{file.name}</span>
           </button>
           {file.isDirectory && expanded.has(file.path) && (
             <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select }} />
@@ -64,17 +72,72 @@ function App() {
   const [error, setError] = useState<string>();
   const [choosing, setChoosing] = useState(false);
   const [sidebar, setSidebar] = useState(true);
+  const [directoryUpdates, setDirectoryUpdates] = useState(new Set<string>());
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>({});
   const [expanded, setExpanded] = useState(new Set<string>());
   const [selected, setSelected] = useState(new Set<string>());
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const workspace = useRef<WorkspaceHandle>(null);
   const generation = useRef(0);
 
-  async function readDirectory(path: string) {
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    let disposed = false;
+    let closing = false;
+    const subscription = listen('workspace:close-requested', async () => {
+      if (disposed || closing) return;
+      closing = true;
+      try {
+        if (!workspace.current || await workspace.current.confirmClose()) {
+          await invoke('exit_workspace');
+        }
+      } catch (error) {
+        if (!disposed) setError(errorMessage(error));
+      } finally {
+        closing = false;
+      }
+    });
+    void subscription.catch(error => { if (!disposed) setError(errorMessage(error)); });
+    return () => {
+      disposed = true;
+      void subscription.then(unlisten => unlisten()).catch(() => undefined);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!root) return;
+    const onKey = (event: KeyboardEvent) => {
+      const command = /Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
+      if (command && !event.altKey && !event.shiftKey && event.code === 'KeyP' && !event.isComposing) {
+        event.preventDefault();
+        if (!createEntry && !choosing) setQuickOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [root, createEntry, choosing]);
+
+  function beginCreate(kind: EntryKind) {
+    if (!root) return;
+    const selectedPath = selected.size === 1 ? [...selected][0] : undefined;
+    let parent = root;
+    for (const directory of Object.values(directories)) {
+      if (directory === 'loading' || 'error' in directory) continue;
+      const entry = directory.nodes.find(node => node.path === selectedPath);
+      if (entry) {
+        parent = entry.isDirectory ? entry.path : parentPath(entry.path);
+        break;
+      }
+    }
+    setCreateEntry({ parent, kind });
+  }
+
+  async function readDirectory(path: string, refresh = false) {
     const requestGeneration = generation.current;
-    setDirectories(previous => ({ ...previous, [path]: 'loading' }));
+    if (!refresh) setDirectories(previous => ({ ...previous, [path]: 'loading' }));
     let result: DirectoryState;
     try {
       result = { nodes: await invoke<FileNode[]>('fs_read_dir', { path, showHidden: false }) };
@@ -86,16 +149,56 @@ function App() {
     }
   }
 
+  useEffect(() => {
+    if (!root) return;
+    let disposed = false;
+    let timer: number | undefined;
+    const changedPaths = new Set<string>();
+    const subscription = listen<{ root: string; paths: string[] }>('fs:changed', ({ payload }) => {
+      if (disposed || payload.root !== root) return;
+      for (const path of payload.paths) changedPaths.add(path);
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        const affected = new Set(changedPaths);
+        changedPaths.clear();
+        timer = undefined;
+        workspace.current?.refreshFiles(affected);
+        setDirectoryUpdates(affected);
+      }, 120);
+    });
+    void subscription.catch(error => { if (!disposed) setError(errorMessage(error)); });
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      void subscription.then(unlisten => unlisten()).catch(() => undefined);
+    };
+  }, [root, workspaceVersion]);
+
+  useEffect(() => {
+    if (!root || !directoryUpdates.size) return;
+    const affected = new Set<string>();
+    for (const path of directoryUpdates) {
+      affected.add(path);
+      affected.add(parentPath(path));
+    }
+    for (const path of affected) {
+      if (path === root || expanded.has(path)) void readDirectory(path, true);
+    }
+    setDirectoryUpdates(new Set());
+  }, [directoryUpdates, root, expanded]);
+
   async function chooseFolder() {
     setChoosing(true);
     setError(undefined);
     try {
+      if (workspace.current && !await workspace.current.confirmClose()) return;
       const path = await invoke<string | null>('open_workspace');
       if (path === null) return;
       generation.current += 1;
       setRoot(path);
       setSidebar(true);
       setDirectories({});
+      setDirectoryUpdates(new Set());
       setExpanded(new Set());
       setSelected(new Set());
       setWorkspaceVersion(version => version + 1);
@@ -123,10 +226,22 @@ function App() {
   const rootName = root?.split(/[/\\]/).filter(Boolean).at(-1) ?? root;
   return (
     <>
-      <header>
-        <strong>sdedit</strong>
-        {root && <button aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}>Explorer</button>}
-        <button onClick={chooseFolder} disabled={choosing || !window.__TAURI__}>Open Folder…</button>
+      <header className="app-bar">
+        <div className="app-identity">
+          <Braces className="app-mark" aria-hidden="true" />
+          <strong>sdedit</strong>
+          {root && <span className="app-project" title={root}>{rootName}</span>}
+        </div>
+        {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}>
+          <Search aria-hidden="true" /><span>Quick Open</span><kbd>{/Mac/.test(navigator.platform) ? '⌘ P' : 'Ctrl P'}</kbd>
+        </button>}
+        <div className="app-actions">
+          {root && <button className="icon-button" title="Explorer" aria-label="Explorer" aria-pressed={sidebar}
+            onClick={() => setSidebar(value => !value)}><PanelLeft aria-hidden="true" /></button>}
+          {root && <button className="button-secondary" aria-label="Open Folder…" title="Open Folder…" onClick={chooseFolder} disabled={choosing}>
+            <FolderOpen aria-hidden="true" /><span>Open Folder…</span>
+          </button>}
+        </div>
       </header>
       {error && <p className="notice" role="alert">{error}</p>}
       <div className="workspace">
@@ -137,9 +252,15 @@ function App() {
               event.clipboardData.setData('text/plain', quotePaths([...selected]));
               event.preventDefault();
             }}>
-            <h2 title={root}>{rootName}</h2>
+            <div className="explorer-header">
+              <h2>Explorer</h2>
+              <div className="explorer-actions" role="group" aria-label="Explorer actions">
+                <button className="icon-button" title="New File" aria-label="New File" onClick={() => beginCreate('file')}><FilePlus2 aria-hidden="true" /></button>
+                <button className="icon-button" title="New Folder" aria-label="New Folder" onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
+              </div>
+            </div>
             <FileTree path={root} directories={directories} expanded={expanded}
-              toggle={toggleDirectory} open={file => workspace.current?.openFile(file)}
+              toggle={toggleDirectory} open={(file, preview) => workspace.current?.openFile(file, preview)}
               selected={selected} select={(path, additive) => setSelected(previous => {
                 if (!additive) return new Set([path]);
                 const next = new Set(previous);
@@ -150,8 +271,21 @@ function App() {
         )}
         {root && sidebar && <SidebarResize width={sidebarWidth} onResize={setSidebarWidth} />}
         <Workspace key={workspaceVersion} ref={workspace} root={root}
+          openQuickly={() => setQuickOpen(true)}
+          chooseFolder={chooseFolder} choosing={choosing}
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
+      {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}
+        onOpen={file => workspace.current?.openFile(file)} />}
+      {createEntry && <CreateEntry {...createEntry} onClose={() => setCreateEntry(undefined)}
+        onCreate={entry => {
+          if (createEntry.parent !== root) {
+            setExpanded(previous => new Set([...previous, createEntry.parent]));
+          }
+          void readDirectory(createEntry.parent);
+          if (createEntry.kind === 'file') workspace.current?.openFile(entry);
+          setCreateEntry(undefined);
+        }} />}
     </>
   );
 }

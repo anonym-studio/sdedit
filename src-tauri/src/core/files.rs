@@ -1,0 +1,291 @@
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, Permissions},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+const MAX_BYTES: u64 = 1024 * 1024;
+
+#[derive(Serialize)]
+pub(crate) struct FileContent {
+    content: String,
+    revision: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct SavedFile {
+    revision: String,
+}
+
+fn io_error(error: io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::NotFound => "not_found".into(),
+        _ => error.to_string(),
+    }
+}
+
+fn within_root(root: &Path, path: PathBuf) -> Result<PathBuf, String> {
+    if path.starts_with(root) {
+        Ok(path)
+    } else {
+        Err("Path is outside the workspace.".into())
+    }
+}
+
+fn resolve(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    within_root(root, path.canonicalize().map_err(io_error)?)
+}
+
+fn validate_content(content: &str) -> Result<(), String> {
+    if content.len() as u64 > MAX_BYTES {
+        return Err("This file exceeds the 1 MiB text limit.".into());
+    }
+    if content.contains('\0') {
+        return Err("This file is not supported as text.".into());
+    }
+    Ok(())
+}
+
+fn revision(content: &str) -> String {
+    format!("{:x}", Sha256::digest(content.as_bytes()))
+}
+
+fn read_text(path: &Path) -> Result<(FileContent, Permissions), String> {
+    let metadata = fs::metadata(path).map_err(io_error)?;
+    if !metadata.is_file() {
+        return Err("Select a regular file.".into());
+    }
+
+    let mut bytes = Vec::new();
+    File::open(path)
+        .map_err(io_error)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    let content = String::from_utf8(bytes).map_err(|_| "Only UTF-8 text files are supported.")?;
+    validate_content(&content)?;
+
+    let revision = revision(&content);
+    Ok((FileContent { content, revision }, metadata.permissions()))
+}
+
+pub(crate) fn read(root: &Path, path: &Path) -> Result<FileContent, String> {
+    read_text(&resolve(root, path)?).map(|(file, _)| file)
+}
+
+fn existing_file(
+    root: &Path,
+    path: &Path,
+    expected_revision: &str,
+) -> Result<(PathBuf, Permissions), String> {
+    let resolved = resolve(root, path).map_err(|error| {
+        if error == "not_found" {
+            "conflict".into()
+        } else {
+            error
+        }
+    })?;
+    match read_text(&resolved) {
+        Ok((file, permissions)) if file.revision == expected_revision => {
+            Ok((resolved, permissions))
+        }
+        _ => Err("conflict".into()),
+    }
+}
+
+fn resolve_new(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let parent = path.parent().ok_or("Select a file path.")?;
+    let name = path.file_name().ok_or("Select a file path.")?;
+    Ok(resolve(root, parent)?.join(name))
+}
+
+pub(crate) fn create_directory(root: &Path, path: &Path) -> Result<(), String> {
+    fs::create_dir(resolve_new(root, path)?).map_err(io_error)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FileMatch {
+    name: String,
+    path: PathBuf,
+    relative_path: String,
+}
+
+pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
+    let query = query.to_lowercase();
+    let mut matches = Vec::new();
+    for entry in ignore::WalkBuilder::new(root)
+        .require_git(false)
+        .build()
+        .flatten()
+    {
+        if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+            continue;
+        }
+        let (Some(name), Some(relative_path)) = (
+            entry.file_name().to_str(),
+            entry.path().strip_prefix(root).ok().and_then(Path::to_str),
+        ) else {
+            continue;
+        };
+        if relative_path.to_lowercase().contains(&query) {
+            matches.push(FileMatch {
+                name: name.to_owned(),
+                path: entry.path().to_path_buf(),
+                relative_path: relative_path.to_owned(),
+            });
+        }
+        if matches.len() == 100 {
+            break;
+        }
+    }
+    matches.sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
+    matches
+}
+
+pub(crate) fn write(
+    root: &Path,
+    path: &Path,
+    content: &str,
+    expected_revision: Option<&str>,
+) -> Result<SavedFile, String> {
+    validate_content(content)?;
+    let (target, permissions) = if let Some(expected) = expected_revision {
+        let (target, permissions) = existing_file(root, path, expected)?;
+        (target, Some(permissions))
+    } else {
+        (resolve_new(root, path)?, None)
+    };
+
+    let parent = target.parent().ok_or("Select a file path.")?;
+    let mut temporary = NamedTempFile::new_in(parent).map_err(io_error)?;
+    temporary.write_all(content.as_bytes()).map_err(io_error)?;
+    if let Some(permissions) = permissions {
+        temporary
+            .as_file()
+            .set_permissions(permissions)
+            .map_err(io_error)?;
+    }
+    temporary.as_file().sync_all().map_err(io_error)?;
+
+    if let Some(expected) = expected_revision {
+        if existing_file(root, path, expected)?.0 != target {
+            return Err("conflict".into());
+        }
+        temporary
+            .persist(&target)
+            .map_err(|error| io_error(error.error))?;
+    } else {
+        if resolve(root, path.parent().ok_or("Select a file path.")?)? != parent {
+            return Err("conflict".into());
+        }
+        temporary.persist_noclobber(&target).map_err(|error| {
+            if error.error.kind() == io::ErrorKind::AlreadyExists {
+                "conflict".into()
+            } else {
+                io_error(error.error)
+            }
+        })?;
+    }
+
+    Ok(SavedFile {
+        revision: revision(content),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_preserves_exact_text_and_returns_the_new_revision() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        let path = root.join("example.txt");
+        let original = "\u{feff}一行目\r\n";
+        let updated = "\u{feff}二行目\r\n";
+
+        let created = write(&root, &path, original, None).unwrap();
+        let opened = read(&root, &path).unwrap();
+        assert_eq!(opened.revision, created.revision);
+        assert_eq!(opened.content, original);
+        let saved = write(&root, &path, updated, Some(&opened.revision)).unwrap();
+        assert_ne!(saved.revision, opened.revision);
+        assert_eq!(read(&root, &path).unwrap().revision, saved.revision);
+        assert_eq!(fs::read(path).unwrap(), updated.as_bytes());
+    }
+
+    #[test]
+    fn save_detects_changes_and_never_recreates_a_deleted_file() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        let path = root.join("example.txt");
+        let opened = write(&root, &path, "original", None).unwrap();
+        fs::write(&path, b"external edit").unwrap();
+
+        for expected in [Some(opened.revision.as_str()), None] {
+            assert_eq!(
+                write(&root, &path, "editor change", expected)
+                    .err()
+                    .as_deref(),
+                Some("conflict")
+            );
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"external edit");
+        fs::remove_file(&path).unwrap();
+        assert_eq!(
+            write(&root, &path, "editor change", Some(&opened.revision))
+                .err()
+                .as_deref(),
+            Some("conflict")
+        );
+        assert_eq!(read(&root, &path).err().as_deref(), Some("not_found"));
+    }
+
+    #[test]
+    fn invalid_utf8_cannot_be_read_or_overwritten() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        let path = root.join("binary");
+        fs::write(&path, [0xff]).unwrap();
+
+        assert!(read(&root, &path).is_err());
+        assert!(write(&root, &path, "replacement", None).is_err());
+        assert_eq!(fs::read(path).unwrap(), [0xff]);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn existing_files_and_creation_parents_cannot_escape_through_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        let outside_file = outside.path().join("outside.txt");
+        fs::write(&outside_file, b"outside").unwrap();
+        symlink(outside.path(), root.join("link")).unwrap();
+
+        assert!(read(&root, &root.join("link/outside.txt")).is_err());
+        assert!(write(&root, &root.join("link/new.txt"), "new", None).is_err());
+        assert!(create_directory(&root, &root.join("link/new")).is_err());
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn quick_open_filters_by_relative_path_and_respects_ignore_rules() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join(".gitignore"), "src/generated.ts\n").unwrap();
+        fs::write(root.join("src/generated.ts"), "").unwrap();
+        fs::write(root.join("src/index.ts"), "").unwrap();
+        fs::write(root.join("README.md"), "").unwrap();
+
+        let matches = find(&root, "SRC");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].path, root.join("src/index.ts"));
+    }
+}

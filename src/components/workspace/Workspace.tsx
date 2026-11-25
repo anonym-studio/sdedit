@@ -1,52 +1,74 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
-  DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
-  type IDockviewPanelProps,
+  DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
+  type IDockviewPanelHeaderProps, type IDockviewPanelProps,
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
+import { DiffTab } from './DiffTab';
+import { SearchTab, type SearchMatch } from './SearchTab';
 import { TerminalTab } from './TerminalTab';
-import { errorMessage, invoke } from '../../services/tauriBridge';
+import type { EditorParams } from './EditorTab';
+import { parentPath } from '../../services/filePaths';
+import { EditorDocument } from '../../services/editorDocument';
 
 type File = { name: string; path: string };
-type Preview = { text: string } | { error: string };
 type Direction = 'left' | 'right' | 'above' | 'below';
 
-export type WorkspaceHandle = { openFile(file: File): void };
+export type WorkspaceHandle = {
+  openFile(file: File, preview?: boolean): void;
+  confirmClose(): Promise<boolean>;
+  refreshFiles(paths: Set<string>): void;
+};
 
-function EditorPreview({ params }: IDockviewPanelProps<{ path?: string }>) {
-  const path = params.path;
-  const [preview, setPreview] = useState<Preview>();
-  useEffect(() => {
-    if (!path) return;
-    let cancelled = false;
-    invoke<string>('preview_file', { path }).then(
-      text => { if (!cancelled) setPreview({ text }); },
-      error => { if (!cancelled) setPreview({ error: errorMessage(error) }); },
-    );
-    return () => { cancelled = true; };
-  }, [path]);
-
-  if (!path) return <p className="notice">Select a file in Explorer.</p>;
-  if (!preview) return <p className="notice" role="status">Loading…</p>;
-  if ('error' in preview) return <p className="notice" role="alert">{preview.error}</p>;
-  return <pre className="file-preview" tabIndex={0}>{preview.text}</pre>;
+function FileTab(props: IDockviewPanelHeaderProps<EditorParams>) {
+  return props.params.file
+    ? <OpenFileTab {...props} file={props.params.file} />
+    : <DockviewDefaultTab {...props} />;
 }
 
+function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: EditorDocument }) {
+  const { file, api, containerApi, ...rest } = props;
+  const { dirty } = useSyncExternalStore(file.subscribe, file.getSnapshot);
+  async function close() {
+    const views = containerApi.panels.filter(panel => panel.params?.file === file);
+    if (views.length > 1 || await file.confirmClose()) api.close();
+  }
+  useEffect(() => {
+    api.setTitle(dirty ? `● ${rest.params.name}` : rest.params.name ?? 'Editor');
+    if (dirty && rest.params.preview) api.updateParameters({ preview: false });
+  }, [api, dirty, rest.params.name, rest.params.preview]);
+  return <DockviewDefaultTab {...rest} data-preview={rest.params.preview && !dirty}
+    onDoubleClick={() => api.updateParameters({ preview: false })}
+    api={api} containerApi={containerApi} closeActionOverride={() => void close()} />;
+}
+
+const EditorTab = lazy(() => import('./EditorTab').then(module => ({ default: module.EditorTab })));
+
 const components = {
-  editor: EditorPreview,
+  editor: (props: IDockviewPanelProps<EditorParams>) => (
+    <Suspense fallback={<p className="notice" role="status">Loading editor…</p>}>
+      <EditorTab {...props} />
+    </Suspense>
+  ),
   terminal: TerminalTab,
+  search: SearchTab,
+  diff: DiffTab,
   settings: () => <p className="notice">Workspace settings are coming in a later step.</p>,
 };
 
-const titles = { editor: 'Editor', terminal: 'Terminal', settings: 'Settings' };
+const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes' };
 
 const splitKeys: Partial<Record<string, Direction>> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'above', ArrowDown: 'below',
 };
 
-export function Workspace({ ref, root, toggleSidebar }: {
+export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, choosing }: {
   ref: Ref<WorkspaceHandle>;
   root?: string;
+  openQuickly: () => void;
+  chooseFolder: () => void;
+  choosing: boolean;
   toggleSidebar?: () => void;
 }) {
   const [api, setApi] = useState<DockviewApi>();
@@ -68,30 +90,75 @@ export function Workspace({ ref, root, toggleSidebar }: {
     };
   }, [api]);
 
-  function addTab(kind: keyof typeof components) {
+  function addTab(kind: keyof typeof titles) {
+    if (kind === 'search' || kind === 'diff') {
+      const existing = api?.panels.find(panel => panel.view.contentComponent === kind);
+      if (existing) {
+        existing.api.setActive();
+        api?.focus();
+        return;
+      }
+    }
     const terminal = kind === 'terminal';
     api?.addPanel({
       id: String(++nextId.current), component: kind, title: titles[kind],
-      params: terminal ? { cwd: root } : undefined,
-      renderer: terminal ? 'always' : undefined,
+      params: terminal ? { cwd: root } : kind === 'search' ? { openMatch } : kind === 'diff' ? { openSource: openMatch } : undefined,
+      renderer: kind === 'settings' ? undefined : 'always',
     });
-    if (terminal) api?.focus();
+    if (kind !== 'settings') api?.focus();
+  }
+
+  function openDocuments() {
+    const files = new Set<EditorDocument>();
+    for (const panel of api?.panels ?? []) {
+      if (panel.params?.file) files.add(panel.params.file);
+    }
+    return files;
+  }
+
+  function openMatch({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
+    openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
+  }
+
+  function openFile(file: File, preview = false, location?: { line: number; column: number }) {
+    if (!api) return;
+    const active = api.activePanel;
+    const existing = api.panels.find(panel => panel.group === api.activeGroup && panel.params?.path === file.path);
+    if (existing) {
+      if (!preview) existing.api.updateParameters({ preview: false });
+      if (location) existing.api.updateParameters({ location });
+      existing.api.setActive();
+      return;
+    }
+    const previousPreview = preview ? api.activeGroup?.panels.find(panel =>
+      panel.params?.preview && !panel.params.file?.getSnapshot().dirty) : undefined;
+    const document = api.panels.find(panel => panel.params?.path === file.path)?.params?.file
+      ?? new EditorDocument(file.path);
+    api.addPanel({
+      id: String(++nextId.current), component: 'editor', title: file.name,
+      params: { path: file.path, name: file.name, file: document, preview, location }, renderer: 'always',
+      position: active ? { referencePanel: active.id, direction: 'within' } : undefined,
+    });
+    previousPreview?.api.close();
   }
 
   useImperativeHandle(ref, () => ({
-    openFile(file) {
-      if (!api) return;
-      const active = api.activePanel;
-      const existing = api.panels.find(panel => panel.group === api.activeGroup && panel.params?.path === file.path);
-      if (existing) {
-        existing.api.setActive();
-        return;
+    async confirmClose() {
+      for (const file of openDocuments()) {
+        if (!await file.confirmClose()) return false;
       }
-      api.addPanel({
-        id: String(++nextId.current), component: 'editor', title: file.name, params: { path: file.path },
-        position: active ? { referencePanel: active.id, direction: 'within' } : undefined,
-      });
+      return true;
     },
+    refreshFiles(paths) {
+      for (const file of openDocuments()) {
+        const parent = parentPath(file.path);
+        if (paths.has(file.path) || paths.has(parent) || [...paths].some(path =>
+          file.path.startsWith(path + '/') || file.path.startsWith(path + '\\'))) {
+          void file.refresh();
+        }
+      }
+    },
+    openFile,
   }), [api]);
 
   function split(direction: Direction) {
@@ -100,8 +167,9 @@ export function Workspace({ ref, root, toggleSidebar }: {
     if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
     api.addPanel({
       id: String(++nextId.current), component: panel.view.contentComponent,
-      title: panel.view.contentComponent === 'terminal' ? titles.terminal : panel.title, params: panel.params,
-      renderer: panel.view.contentComponent === 'terminal' ? 'always' : undefined,
+      title: panel.view.contentComponent === 'terminal' ? titles.terminal : panel.title,
+      params: panel.params?.file ? { ...panel.params, preview: false } : panel.params,
+      renderer: panel.view.contentComponent === 'settings' ? undefined : 'always',
       position: { referencePanel: panel.id, direction },
     });
     api.focus();
@@ -119,7 +187,11 @@ export function Workspace({ ref, root, toggleSidebar }: {
       const mac = /Mac/.test(navigator.platform);
       const command = mac ? event.metaKey : event.ctrlKey;
       const direction = splitKeys[event.key];
-      if (!command && event.altKey && event.shiftKey && direction && api?.activePanel) {
+      if (root && command && event.shiftKey && !event.altKey && event.code === 'KeyF') {
+        event.preventDefault();
+        event.stopPropagation();
+        addTab('search');
+      } else if (!command && event.altKey && event.shiftKey && direction && api?.activePanel) {
         event.preventDefault();
         event.stopPropagation();
         split(direction);
@@ -148,25 +220,45 @@ export function Workspace({ ref, root, toggleSidebar }: {
   return (
     <main>
       <div className="workspace-actions" role="group" aria-label="Workspace actions">
-        {root && <button disabled={!api} onClick={() => addTab('terminal')}>New Terminal</button>}
-        {root && <button disabled={!api} onClick={() => addTab('editor')}>New Editor</button>}
-        <button disabled={!api} onClick={() => addTab('settings')}>Settings</button>
-        <select aria-label="Split pane" disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
-          <option value="" disabled>Split Pane</option>
-          <option value="left">Left</option>
-          <option value="right">Right</option>
-          <option value="above">Up</option>
-          <option value="below">Down</option>
-        </select>
-        <button disabled={!hasPanel} onClick={toggleMaximize}>{maximized ? 'Restore Pane' : 'Maximize Pane'}</button>
+        {root && <>
+          <button className="terminal-button" title="New Terminal" aria-label="New Terminal" disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>New Terminal</span></button>
+          <button className="icon-button" title="Search in Files" aria-label="Search in Files" disabled={!api}
+            onClick={() => addTab('search')}><Search aria-hidden="true" /></button>
+          <button className="icon-button" title="Git Changes" aria-label="Git Changes" disabled={!api}
+            onClick={() => addTab('diff')}><FileDiff aria-hidden="true" /></button>
+          <span className="toolbar-divider" aria-hidden="true" />
+          <label className="split-control">
+            <PanelsTopLeft aria-hidden="true" />
+            <select aria-label="Split pane" disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
+              <option value="" disabled>Split Pane</option>
+              <option value="left">Left</option>
+              <option value="right">Right</option>
+              <option value="above">Up</option>
+              <option value="below">Down</option>
+            </select>
+            <ChevronDown aria-hidden="true" />
+          </label>
+          <button className="icon-button" disabled={!hasPanel} onClick={toggleMaximize}
+            title={maximized ? 'Restore Pane' : 'Maximize Pane'} aria-label={maximized ? 'Restore Pane' : 'Maximize Pane'}>
+            {maximized ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+          </button>
+        </>}
+        <button className="settings-button icon-button" title="Settings" aria-label="Settings" disabled={!api} onClick={() => addTab('settings')}>
+          <Settings2 aria-hidden="true" />
+        </button>
       </div>
       <div className="dock-area">
-        <DockviewReact components={components} onReady={onReady} theme={themeAbyss} dndStrategy="pointer" />
+        <DockviewReact components={components} onReady={onReady} theme={themeAbyss} dndStrategy="pointer" defaultTabComponent={FileTab} />
         {!hasPanel && (
           <section className="empty">
-            <h1>{root ? 'No file open' : 'Open a workspace'}</h1>
-            <p>{root ? 'Select a file in Explorer.' : 'Choose a folder to browse its files.'}</p>
-            {!window.__TAURI__ && <p>Run the desktop app to open local files.</p>}
+            <div className="empty-icon">{root ? <FileText aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}</div>
+            <h1>{root ? 'Open a file' : 'Open a workspace'}</h1>
+            <p>{root ? 'Choose a file from Explorer or search by name.' : 'Choose a project folder to start editing.'}</p>
+            {root ? <button className="button-primary" onClick={openQuickly}><Search aria-hidden="true" /> Quick Open</button>
+              : <button className="button-primary" onClick={chooseFolder} disabled={choosing || !window.__TAURI__}>
+                <FolderOpen aria-hidden="true" /> {choosing ? 'Opening…' : 'Open Folder…'}
+              </button>}
+            {!window.__TAURI__ && <p className="empty-hint">Open the desktop app to access local files.</p>}
           </section>
         )}
       </div>
