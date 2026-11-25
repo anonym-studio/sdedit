@@ -206,3 +206,12 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 
 .editor-symbols { max-width: 60%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--sidebar); }
 .editor-symbols:disabled { opacity: .5; }
+
+.editor-toolbar:has(.editor-language-actions) { flex-wrap: wrap; }
+.editor-language-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.editor-language-actions select { padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--sidebar); }
+.editor-references { display: flex; flex-direction: column; max-height: 30%; min-height: 0; border-bottom: 1px solid var(--line); }
+.editor-references > button { align-self: flex-end; }
+.type-hover { max-width: min(480px, 70vw); padding: 7px 10px; color: #e7e6ef; background: var(--sidebar); border: 1px solid var(--line); }
+.type-hover pre, .type-hover p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.type-hover p { margin-top: 6px; color: var(--muted); }

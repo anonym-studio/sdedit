@@ -136,6 +136,71 @@ function symbolsIn(tree: ts.NavigationTree, source: ts.SourceFile) {
   return symbols.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 
+function runAction(service: ts.LanguageService, path: string, request: LanguageRequest) {
+  const program = service.getProgram();
+  switch (request.action) {
+    case 'hover': {
+      const info = service.getQuickInfoAtPosition(path, request.input);
+      return info ? {
+        from: info.textSpan.start,
+        to: info.textSpan.start + info.textSpan.length,
+        text: ts.displayPartsToString(info.displayParts),
+        documentation: ts.displayPartsToString(info.documentation),
+      } : null;
+    }
+    case 'completion': {
+      const completions = service.getCompletionsAtPosition(path, request.input, {});
+      return completions?.entries.slice(0, 300).map(entry => {
+        const span = entry.replacementSpan ?? completions.optionalReplacementSpan;
+        return {
+          name: entry.name, kind: entry.kind, insert: entry.insertText,
+          from: span?.start, to: span && span.start + span.length,
+        };
+      }) ?? [];
+    }
+    case 'definition':
+    case 'references': {
+      const definitions = request.action === 'definition'
+        ? service.getDefinitionAtPosition(path, request.input)
+        : service.getReferencesAtPosition(path, request.input);
+      const prefix = workspace + '/';
+      return definitions?.flatMap(target => {
+        const source = program?.getSourceFile(target.fileName);
+        if (!source || !target.fileName.startsWith(prefix)) return [];
+        const { line, character } = source.getLineAndCharacterOfPosition(target.textSpan.start);
+        return [{ relativePath: target.fileName.slice(prefix.length), line: line + 1, column: character + 1 }];
+      }) ?? [];
+    }
+    case 'format':
+      return service.getFormattingEditsForDocument(path, {
+        indentSize: 2, tabSize: 2, convertTabsToSpaces: true,
+        newLineCharacter: '\n', indentStyle: ts.IndentStyle.Smart,
+        insertSpaceAfterCommaDelimiter: true, insertSpaceBeforeAndAfterBinaryOperators: true,
+        insertSpaceAfterKeywordsInControlFlowStatements: true,
+        insertSpaceAfterOpeningAndBeforeClosingNonemptyBraces: true,
+      }).map(edit => ({
+        from: edit.span.start, to: edit.span.start + edit.span.length, insert: edit.newText,
+      })).sort((a, b) => a.from - b.from);
+    case 'analyze': {
+      const diagnostics: TypeDiagnostic[] = service.getSemanticDiagnostics(path).flatMap(diagnostic => {
+        if (diagnostic.start === undefined || diagnostic.length === undefined) return [];
+        return [{
+          from: diagnostic.start,
+          to: diagnostic.start + diagnostic.length,
+          severity: diagnostic.category === ts.DiagnosticCategory.Error ? 'error' : 'warning',
+          message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n') + ` (TS${diagnostic.code})`,
+        }];
+      });
+      const source = service.getProgram()?.getSourceFile(path);
+      return {
+        diagnostics,
+        symbols: source ? symbolsIn(service.getNavigationTree(path), source) : [],
+        limited: truncated,
+      };
+    }
+  }
+}
+
 self.addEventListener('message', (event: MessageEvent<LanguageRequest>) => {
   const request = event.data;
   const response: LanguageResponse = { id: request.id };
@@ -149,21 +214,7 @@ self.addEventListener('message', (event: MessageEvent<LanguageRequest>) => {
 
     const path = filePath(request.path);
     const service = languageService(path);
-    const diagnostics: TypeDiagnostic[] = service.getSemanticDiagnostics(path).flatMap(diagnostic => {
-      if (diagnostic.start === undefined || diagnostic.length === undefined) return [];
-      return [{
-        from: diagnostic.start,
-        to: diagnostic.start + diagnostic.length,
-        severity: diagnostic.category === ts.DiagnosticCategory.Error ? 'error' : 'warning',
-        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n') + ` (TS${diagnostic.code})`,
-      }];
-    });
-    const source = service.getProgram()?.getSourceFile(path);
-    response.result = {
-      diagnostics,
-      symbols: source ? symbolsIn(service.getNavigationTree(path), source) : [],
-      limited: truncated,
-    };
+    response.result = runAction(service, path, request);
   } catch (error) {
     response.error = error instanceof Error ? error.message : String(error);
   }

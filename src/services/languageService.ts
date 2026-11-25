@@ -1,7 +1,7 @@
 import { invoke } from './tauriBridge';
 import {
   isTypeScriptOrJavaScript,
-  type LanguageProject, type LanguageRequest, type LanguageResponse, type LanguageResult, type ProjectFile,
+  type LanguageProject, type LanguageRequest, type LanguageResponse, type LanguageAction, type LanguageActions, type ProjectFile,
 } from './languageProtocol';
 import type { EditorDocument } from './editorDocument';
 
@@ -10,7 +10,7 @@ export class WorkspaceLanguageService {
   private project?: Promise<LanguageProject>;
   private sent?: LanguageProject;
   private sequence = 0;
-  private pending = new Map<number, { resolve(result: LanguageResult): void; reject(error: Error): void }>();
+  private pending = new Map<number, { resolve(result: LanguageActions[LanguageAction]['output']): void; reject(error: Error): void }>();
   private revision = 0;
   private listeners = new Set<() => void>();
   private disposed = false;
@@ -49,7 +49,7 @@ export class WorkspaceLanguageService {
       const pending = this.pending.get(data.id);
       if (!pending) return;
       this.pending.delete(data.id);
-      if (data.result) pending.resolve(data.result);
+      if (data.result !== undefined) pending.resolve(data.result);
       else pending.reject(new Error(data.error ?? 'TypeScript analysis failed.'));
     };
     worker.onerror = () => {
@@ -63,7 +63,20 @@ export class WorkspaceLanguageService {
     return worker;
   }
 
-  async analyze(document: EditorDocument, content: string): Promise<LanguageResult> {
+  analyze(document: EditorDocument, content: string) {
+    return this.request(document, content, 'analyze', undefined);
+  }
+
+  absolutePath(relative: string) {
+    const windows = /^(?:[A-Za-z]:|\\\\)/.test(this.root);
+    return windows
+      ? this.root.replace(/[/\\]$/, '') + '\\' + relative.replaceAll('/', '\\')
+      : this.root.replace(/\/$/, '') + '/' + relative;
+  }
+
+  async request<Action extends LanguageAction>(
+    document: EditorDocument, content: string, action: Action, input: LanguageActions[Action]['input'],
+  ): Promise<LanguageActions[Action]['output']> {
     const path = this.relativePath(document.path);
     if (!path) throw new Error('File is outside the current language project.');
     const project = this.project ??= invoke<LanguageProject>('language_project');
@@ -72,7 +85,7 @@ export class WorkspaceLanguageService {
       throw error;
     });
     if (this.disposed) throw new Error('Language project was closed.');
-    if (this.project !== project) return this.analyze(document, content);
+    if (this.project !== project) return this.request(document, content, action, input);
     const overlays: ProjectFile[] = [];
     for (const other of this.documents()) {
       if (other === document || !other.getSnapshot().loaded) continue;
@@ -84,9 +97,9 @@ export class WorkspaceLanguageService {
     overlays.push({ path, content });
     const worker = this.startWorker();
     const id = ++this.sequence;
-    const request: LanguageRequest = { id, project: this.sent === snapshot ? undefined : snapshot, overlays, path };
+    const request = { id, project: this.sent === snapshot ? undefined : snapshot, overlays, path, action, input } as LanguageRequest;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { resolve: result => resolve(result as LanguageActions[Action]['output']), reject });
       try {
         worker.postMessage(request);
         this.sent = snapshot;

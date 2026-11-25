@@ -143,7 +143,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       ?? new EditorDocument(file.path);
     api.addPanel({
       id: String(++nextId.current), component: 'editor', title: file.name,
-      params: { path: file.path, name: file.name, file: document, preview, location, languageService }, renderer: 'always',
+      params: { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch }, renderer: 'always',
       position: active ? { referencePanel: active.id, direction: 'within' } : undefined,
     });
     previousPreview?.api.close();
