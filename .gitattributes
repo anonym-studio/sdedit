@@ -1,0 +1,6 @@
+# Store detected text with LF line endings and use LF on checkout.
+* text=auto eol=lf
+
+# Windows command scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf

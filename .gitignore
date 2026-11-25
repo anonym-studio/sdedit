@@ -1,0 +1,28 @@
+# JavaScript dependencies and build output
+node_modules/
+/dist/
+/coverage/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Rust and Tauri build output
+/target/
+/src-tauri/target/
+/cli/target/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+/.workspace/
+
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
