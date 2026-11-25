@@ -54,16 +54,35 @@ type MatchFiles = (path: string, extensions: readonly string[] | undefined,
   realpath: (path: string) => string) => string[];
 const matchFiles = (ts as typeof ts & { matchFiles: MatchFiles }).matchFiles;
 
-function entries(directory: string) {
-  const files: string[] = [];
-  const directories = new Set<string>();
-  for (const path of filesUnder(directory)) {
-    const relative = path.slice(directory.replace(/\/$/, '').length + 1);
-    const separator = relative.indexOf('/');
-    if (separator === -1) files.push(relative);
-    else directories.add(relative.slice(0, separator));
+type DirectoryEntries = { files: string[]; directories: string[] };
+let projectDirectories = new Map<string, DirectoryEntries>();
+
+function indexDirectories(paths: Iterable<string>) {
+  const directories = new Map<string, { files: string[]; directories: Set<string> }>();
+  function get(directory: string) {
+    let entry = directories.get(directory);
+    if (!entry) {
+      entry = { files: [], directories: new Set() };
+      directories.set(directory, entry);
+    }
+    return entry;
   }
-  return { files, directories: [...directories] };
+  for (const path of paths) {
+    let directory = parent(path);
+    get(directory).files.push(path.slice(directory.length + 1));
+    while (directory.startsWith(workspace + '/')) {
+      const ancestor = parent(directory);
+      get(ancestor).directories.add(directory.slice(ancestor.length + 1));
+      directory = ancestor;
+    }
+  }
+  return new Map([...directories].map(([path, entry]) => [
+    path, { files: entry.files, directories: [...entry.directories] },
+  ]));
+}
+
+function entries(directory: string): DirectoryEntries {
+  return projectDirectories.get(directory.replace(/\/$/, '')) ?? { files: [], directories: [] };
 }
 
 const sessions = new Map<string, ts.LanguageService>();
@@ -77,6 +96,7 @@ function setProject(value: LanguageProject) {
   sessions.clear();
   versions.clear();
   overlays.clear();
+  projectDirectories = indexDirectories(project.keys());
 }
 
 function languageService(path: string) {
@@ -99,11 +119,12 @@ function languageService(path: string) {
     ? ts.parseJsonConfigFileContent(config.config, sys, directory, undefined, configPath)
     : undefined;
   const options = { ...defaults, ...parsed?.options, noEmit: true, plugins: undefined };
-  const roots = parsed?.fileNames ?? filesUnder(directory).filter(isTypeScriptOrJavaScript);
+  const roots = (parsed?.fileNames ?? filesUnder(directory))
+    .filter(file => isTypeScriptOrJavaScript(file) && !file.split('/').includes('node_modules'));
   const service = ts.createLanguageService({
     ...sys,
     useCaseSensitiveFileNames: () => true,
-    directoryExists: path => path === libraries || filesUnder(path).length > 0,
+    directoryExists: path => path === libraries || projectDirectories.has(path.replace(/\/$/, '')),
     getDirectories: path => entries(path).directories,
     getCompilationSettings: () => options,
     getScriptFileNames: () => [...new Set([...roots, ...overlays.keys()].filter(file => isTypeScriptOrJavaScript(file)))],
@@ -247,7 +268,10 @@ self.addEventListener('message', (event: MessageEvent<LanguageRequest>) => {
     for (const file of new Set([...overlays.keys(), ...next.keys()])) {
       if (overlays.get(file) !== next.get(file)) versions.set(file, ++generation);
     }
+    const pathsChanged = [...new Set([...overlays.keys(), ...next.keys()])].some(file =>
+      !project.has(file) && overlays.has(file) !== next.has(file));
     overlays = next;
+    if (pathsChanged) projectDirectories = indexDirectories(new Set([...project.keys(), ...overlays.keys()]));
 
     const path = filePath(request.path);
     const service = languageService(path);
