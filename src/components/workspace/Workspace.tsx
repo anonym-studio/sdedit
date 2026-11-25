@@ -119,7 +119,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   function panelParams(kind: string, cwd = root) {
     switch (kind) {
-      case 'terminal': return { cwd, output, fallbackToRoot: cwd !== root, persistLayout };
+      case 'terminal': return { cwd, output, fallbackToRoot: cwd !== root, persistLayout, openSource: openMatch };
       case 'search': return { openMatch, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
       case 'diff': return { root, openSource: openMatch };
       case 'problems': return { service: languageService, openSource: openMatch };

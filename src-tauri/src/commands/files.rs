@@ -93,3 +93,21 @@ pub(crate) async fn confirm_document_reload(app: tauri::AppHandle, name: String)
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
 }
+
+#[tauri::command]
+pub(crate) async fn resolve_terminal_file(
+    workspace: State<'_, Workspace>,
+    cwd: PathBuf,
+    path: PathBuf,
+) -> Result<PathBuf, String> {
+    let path = if path.is_absolute() {
+        path
+    } else {
+        cwd.join(path)
+    };
+    let path = crate::workspace_path(&workspace, path)?;
+    if !path.is_file() {
+        return Err("Select a regular file inside the workspace.".into());
+    }
+    Ok(path)
+}

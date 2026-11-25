@@ -141,6 +141,7 @@ fn main() {
             exit_workspace,
             fs_read_dir,
             fs_read_file,
+            resolve_terminal_file,
             fs_write_file,
             fs_create_dir,
             fs_find_files,

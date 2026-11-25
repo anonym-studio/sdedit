@@ -6,11 +6,12 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import { Channel, errorMessage, getCurrentWebview, invoke } from '../../services/tauriBridge';
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
+import { terminalLinkProvider } from '../../services/terminalLinks';
 import { droppedText, quotePaths, workspacePathsType } from '../../services/terminalPaste';
 
 type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
 
@@ -18,7 +19,14 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     const element = host.current!;
     const cwd = params.cwd;
     if (!cwd) return;
-    const terminal = new Terminal({ cursorBlink: true, fontSize: 14, theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
+    const openUrl = (url: string) => {
+      if (/^https?:\/\//i.test(url)) void invoke('open_http_url', { url }).catch(error => {
+        if (!disposed) setError(errorMessage(error));
+      });
+    };
+    const terminal = new Terminal({
+      linkHandler: { activate: (event, url) => { if (event.metaKey || event.ctrlKey) openUrl(url); } },
+      cursorBlink: true, fontSize: 14, theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
@@ -180,6 +188,19 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     const resize = new ResizeObserver(layout);
     resize.observe(element);
     const subscriptions = [
+      terminalLinkProvider(terminal, target => {
+        if ('url' in target) {
+          openUrl(target.url);
+          return;
+        }
+        if (!params.openSource) return;
+        void invoke<string>('resolve_terminal_file', { cwd: terminalCwd, path: target.path }).then(
+          path => {
+            if (!disposed) params.openSource?.({ ...target, path, relativePath: path });
+          },
+          error => { if (!disposed) setError(errorMessage(error)); },
+        );
+      }),
       terminal.onData(data => enqueue('pty_write', { data })),
       terminal.onResize(size => { if (ready) enqueue('pty_resize', size); }),
       terminal.onTitleChange(title => {
@@ -220,7 +241,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       terminal.dispose();
       void creation?.then(() => invoke('pty_kill', { sessionId })).catch(() => undefined);
     };
-  }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout]);
+  }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout, params.openSource]);
 
   return <div className="terminal-panel">
     {error && <p className="notice" role="alert">{error}</p>}

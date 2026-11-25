@@ -101,7 +101,8 @@ export interface PersistedWorkspaceState {
 | `fs_find_files` | `{ query }` | `{ name, path, relativePath }[]` | 名前または相対パスに一致するファイルを最大100件取得。除外設定を尊重 |
 | `confirm_document_close` | `{ name }` | `save \| discard \| cancel` | 未保存の変更を閉じる前に確認 |
 | `confirm_document_reload` | `{ name }` | `boolean` | 未保存内容を破棄して再読み込みする前に確認 |
-| `open_http_url` | `{ url }` | `void` | Markdown の HTTP(S) リンクを既定ブラウザーで開く |
+| `resolve_terminal_file` | `{ cwd, path }` | `string` | ターミナルの絶対パスまたは CWD 相対パスを解決し、ワークスペース内の既存の通常ファイルのパスを返す |
+| `open_http_url` | `{ url }` | `void` | Markdown やターミナルの HTTP(S) リンクを既定ブラウザーで開く |
 | `fs_create_dir` | `{ path }` | `void` | ディレクトリを新規作成 |
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
 | `fs_remove` | `{ path }` | `void` | 確認済みのファイルまたはディレクトリを削除 |
