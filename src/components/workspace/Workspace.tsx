@@ -102,7 +102,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     const terminal = kind === 'terminal';
     api?.addPanel({
       id: String(++nextId.current), component: kind, title: titles[kind],
-      params: terminal ? { cwd: root } : kind === 'search' ? { openMatch } : kind === 'diff' ? { openSource: openMatch } : undefined,
+      params: terminal ? { cwd: root } : kind === 'search' ? { openMatch } : kind === 'diff' ? { root, openSource: openMatch } : undefined,
       renderer: kind === 'settings' ? undefined : 'always',
     });
     if (kind !== 'settings') api?.focus();

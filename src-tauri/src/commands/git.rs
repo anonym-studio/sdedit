@@ -1,6 +1,7 @@
 use crate::{core::git, Workspace};
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 fn active_root(workspace: &Workspace) -> Result<PathBuf, String> {
     workspace
@@ -28,6 +29,65 @@ pub(crate) async fn git_diff(
 ) -> Result<String, String> {
     let root = active_root(&workspace)?;
     tauri::async_runtime::spawn_blocking(move || git::diff(&root, &file_path, staged, untracked))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn git_set_staged(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    file_path: PathBuf,
+    staged: bool,
+) -> Result<(), String> {
+    let root = active_root(&workspace)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace = app.state::<Workspace>();
+        let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+        if current_root.as_ref() != Some(&root) {
+            return Err("The workspace has changed.".into());
+        }
+        git::set_staged(&root, &file_path, staged)?;
+        let _ = app.emit("git:changed", &root);
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn git_pick_comparison_file(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+) -> Result<Option<PathBuf>, String> {
+    let root = active_root(&workspace)?;
+    let Some(file) = app
+        .dialog()
+        .file()
+        .set_directory(&root)
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let file = file
+        .into_path()
+        .map_err(|error| error.to_string())?
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    if !file.starts_with(root) || !file.is_file() {
+        return Err("Select a regular file inside the workspace.".into());
+    }
+    Ok(Some(file))
+}
+
+#[tauri::command]
+pub(crate) async fn git_compare_files(
+    workspace: State<'_, Workspace>,
+    before: PathBuf,
+    after: PathBuf,
+) -> Result<String, String> {
+    let root = active_root(&workspace)?;
+    tauri::async_runtime::spawn_blocking(move || git::compare(&root, &before, &after))
         .await
         .map_err(|error| error.to_string())?
 }

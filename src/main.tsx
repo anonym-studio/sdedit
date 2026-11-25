@@ -5,6 +5,7 @@ import { Workspace, type WorkspaceHandle } from './components/workspace/Workspac
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
+import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { parentPath } from './services/filePaths';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { quotePaths, workspacePathsType } from './services/terminalPaste';
@@ -13,13 +14,14 @@ import './style.css';
 type FileNode = { name: string; path: string; isDirectory: boolean };
 type DirectoryState = { nodes: FileNode[] } | { error: string } | 'loading';
 
-function FileTree({ path, directories, expanded, toggle, open, selected, select }: {
+function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles }: {
   path: string;
   directories: Record<string, DirectoryState>;
   expanded: Set<string>;
   toggle: (path: string) => void;
   open: (file: FileNode, preview: boolean) => void;
   selected: Set<string>;
+  gitFiles: ReadonlyMap<string, GitFile>;
   select: (path: string, additive: boolean) => void;
 }) {
   const directory = directories[path];
@@ -29,40 +31,45 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select 
 
   return (
     <ul>
-      {directory.nodes.map(file => (
-        <li key={file.path}>
-          <button
-            title={file.path}
-            aria-expanded={file.isDirectory ? expanded.has(file.path) : undefined}
-            data-selected={selected.has(file.path)}
-            draggable
-            onDragStart={event => {
-              const paths = selected.has(file.path) ? [...selected] : [file.path];
-              event.dataTransfer.effectAllowed = 'copy';
-              event.dataTransfer.setData(workspacePathsType, JSON.stringify(paths));
-              event.dataTransfer.setData('text/plain', quotePaths(paths));
-            }}
-            onDoubleClick={() => { if (!file.isDirectory) open(file, false); }}
-            onClick={event => {
-              const additive = event.ctrlKey || event.metaKey || event.shiftKey;
-              select(file.path, additive);
-              if (!additive) {
-                if (file.isDirectory) toggle(file.path);
-                else open(file, true);
-              }
-            }}
-          >
-            <ChevronRight aria-hidden="true" className="tree-chevron" />
-            {file.isDirectory ? (
-              expanded.has(file.path) ? <FolderOpen aria-hidden="true" className="tree-folder" /> : <Folder aria-hidden="true" className="tree-folder" />
-            ) : <FileText aria-hidden="true" className="tree-file" />}
-            <span className="tree-name">{file.name}</span>
-          </button>
-          {file.isDirectory && expanded.has(file.path) && (
-            <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select }} />
-          )}
-        </li>
-      ))}
+      {directory.nodes.map(file => {
+        const status = gitFiles.get(file.path);
+        const badge = status && gitBadge(status);
+        return (
+          <li key={file.path}>
+            <button
+              title={file.path}
+              aria-expanded={file.isDirectory ? expanded.has(file.path) : undefined}
+              data-selected={selected.has(file.path)}
+              draggable
+              onDragStart={event => {
+                const paths = selected.has(file.path) ? [...selected] : [file.path];
+                event.dataTransfer.effectAllowed = 'copy';
+                event.dataTransfer.setData(workspacePathsType, JSON.stringify(paths));
+                event.dataTransfer.setData('text/plain', quotePaths(paths));
+              }}
+              onDoubleClick={() => { if (!file.isDirectory) open(file, false); }}
+              onClick={event => {
+                const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+                select(file.path, additive);
+                if (!additive) {
+                  if (file.isDirectory) toggle(file.path);
+                  else open(file, true);
+                }
+              }}
+            >
+              <ChevronRight aria-hidden="true" className="tree-chevron" />
+              {file.isDirectory ? (
+                expanded.has(file.path) ? <FolderOpen aria-hidden="true" className="tree-folder" /> : <Folder aria-hidden="true" className="tree-folder" />
+              ) : <FileText aria-hidden="true" className="tree-file" />}
+              <span className="tree-name">{file.name}</span>
+              {badge && <span className="git-badge" data-status={badge.mark} title={badge.label} aria-label={badge.label}>{badge.mark}</span>}
+            </button>
+            {file.isDirectory && expanded.has(file.path) && (
+              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles }} />
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -73,6 +80,7 @@ function App() {
   const [choosing, setChoosing] = useState(false);
   const [sidebar, setSidebar] = useState(true);
   const [directoryUpdates, setDirectoryUpdates] = useState(new Set<string>());
+  const [gitFiles, setGitFiles] = useState<ReadonlyMap<string, GitFile>>(new Map());
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>({});
   const [expanded, setExpanded] = useState(new Set<string>());
   const [selected, setSelected] = useState(new Set<string>());
@@ -187,6 +195,44 @@ function App() {
     setDirectoryUpdates(new Set());
   }, [directoryUpdates, root, expanded]);
 
+  useEffect(() => {
+    if (!root) return;
+    let disposed = false;
+    let version = 0;
+    let timer: number | undefined;
+
+    function refresh() {
+      window.clearTimeout(timer);
+      const request = ++version;
+      timer = window.setTimeout(async () => {
+        try {
+          const result = await invoke<GitStatus>('git_status');
+          if (!disposed && version === request) {
+            setGitFiles(new Map(result.files.map(file => [file.path, file])));
+          }
+        } catch {
+          if (!disposed && version === request) setGitFiles(new Map());
+        }
+      }, 150);
+    }
+
+    refresh();
+    window.addEventListener('focus', refresh);
+    const subscriptions = [
+      listen<string>('git:changed', ({ payload }) => { if (payload === root) refresh(); }),
+      listen<{ root: string }>('fs:changed', ({ payload }) => { if (payload.root === root) refresh(); }),
+    ];
+    for (const subscription of subscriptions) void subscription.catch(() => undefined);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+      for (const subscription of subscriptions) {
+        void subscription.then(unlisten => unlisten()).catch(() => undefined);
+      }
+    };
+  }, [root, workspaceVersion]);
+
   async function chooseFolder() {
     setChoosing(true);
     setError(undefined);
@@ -198,6 +244,7 @@ function App() {
       setRoot(path);
       setSidebar(true);
       setDirectories({});
+      setGitFiles(new Map());
       setDirectoryUpdates(new Set());
       setExpanded(new Set());
       setSelected(new Set());
@@ -259,7 +306,7 @@ function App() {
                 <button className="icon-button" title="New Folder" aria-label="New Folder" onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
               </div>
             </div>
-            <FileTree path={root} directories={directories} expanded={expanded}
+            <FileTree path={root} directories={directories} expanded={expanded} gitFiles={gitFiles}
               toggle={toggleDirectory} open={(file, preview) => workspace.current?.openFile(file, preview)}
               selected={selected} select={(path, additive) => setSelected(previous => {
                 if (!additive) return new Set([path]);

@@ -108,6 +108,9 @@ export interface PersistedWorkspaceState {
 | `search_text` | `{ query, isRegex, caseSensitive }` | `{ matches: SearchMatch[], truncated: boolean }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定に従って検索。最大500件 |
 | `git_status` | `{ rootPath }` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
+| `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
+| `git_pick_comparison_file` | `{}` | `string \| null` | 現在のワークスペースから比較対象を選択する |
+| `git_compare_files` | `{ before, after }` | `string` | 選んだ2ファイルの保存済み内容を Unified Diff で返す |
 
 `GitFileStatus` は `{ path, relativePath, index, worktree }`。ステータスは Git porcelain v1 の各1文字。Git コマンドは現在のワークスペースを基準に実行する。
 
@@ -124,6 +127,7 @@ export interface PersistedWorkspaceState {
 | `pty:meta:{sessionId}` | `Partial<TerminalMetadata>` | CWD・プロセス名・ポート・Attention状態変化 |
 | `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
 | `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove' }` | ワークスペース内のファイル変更通知。UI 側でパスを約120 ms 単位で集約する |
+| `git:changed` | `string` | アプリのステージ操作が成功したワークスペースのルートパス |
 | `control:action` | `ControlActionPayload` | 外部CLIソケット経由で受信したUI操作指示 |
 
 ### 2.3 PTY 出力チャネル

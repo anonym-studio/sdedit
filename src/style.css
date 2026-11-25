@@ -195,3 +195,11 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .diff-lines code { white-space: pre; }
 .diff-lines button, .diff-line-number { position: sticky; left: 0; width: 44px; flex: none; padding: 1px 4px; text-align: right; color: var(--muted); background: var(--canvas); }
 .diff-lines button { justify-content: end; }
+
+.git-badge { flex: none; margin-left: auto; padding-inline: 3px; color: #efcb96; font: 11px/1.4 ui-monospace, monospace; }
+.git-badge[data-status="?"] { color: #a9d9b3; }
+.git-badge[data-status="!"] { color: var(--danger); }
+@container (max-width: 310px) {
+  .workspace-actions { flex-wrap: wrap; }
+  .workspace-actions .toolbar-divider { display: none; }
+}

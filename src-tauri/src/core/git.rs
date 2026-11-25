@@ -54,6 +54,7 @@ pub(crate) fn status(root: &Path) -> Result<GitStatus, String> {
             "--porcelain=v1",
             "-z",
             "--untracked-files=all",
+            "--no-renames",
             "--",
             ".",
         ],
@@ -74,7 +75,7 @@ pub(crate) fn status(root: &Path) -> Result<GitStatus, String> {
             continue;
         };
         files.push(GitFileStatus {
-            path: root.join(relative_path),
+            path: root.join(relative_path.split('/').collect::<PathBuf>()),
             relative_path: relative_path.to_owned(),
             index: *index as char,
             worktree: *worktree as char,
@@ -83,12 +84,7 @@ pub(crate) fn status(root: &Path) -> Result<GitStatus, String> {
     Ok(GitStatus { branch, files })
 }
 
-pub(crate) fn diff(
-    root: &Path,
-    file: &Path,
-    staged: bool,
-    untracked: bool,
-) -> Result<String, String> {
+fn workspace_file<'a>(root: &Path, file: &'a Path) -> Result<&'a Path, String> {
     let relative = file
         .strip_prefix(root)
         .map_err(|_| "Path is outside the workspace.")?;
@@ -109,6 +105,37 @@ pub(crate) fn diff(
             Err(error) => return Err(error.to_string()),
         }
     }
+
+    Ok(relative)
+}
+
+pub(crate) fn set_staged(root: &Path, file: &Path, staged: bool) -> Result<(), String> {
+    let relative = workspace_file(root, file)?;
+    if file.is_dir() || !status(root)?.files.iter().any(|entry| entry.path == file) {
+        return Err("Select a changed file.".into());
+    }
+
+    let args: &[&str] = if staged {
+        &["add", "--"]
+    } else if git(root, ["rev-parse", "--verify", "HEAD"])?
+        .status
+        .success()
+    {
+        &["reset", "--quiet", "HEAD", "--"]
+    } else {
+        &["rm", "--cached", "--force", "--ignore-unmatch", "--"]
+    };
+    let args = args.iter().map(OsStr::new).chain([relative.as_os_str()]);
+    stdout(git(root, args)?).map(|_| ())
+}
+
+pub(crate) fn diff(
+    root: &Path,
+    file: &Path,
+    staged: bool,
+    untracked: bool,
+) -> Result<String, String> {
+    let relative = workspace_file(root, file)?;
 
     let mut args: Vec<&OsStr> = [
         "diff",
@@ -141,6 +168,34 @@ pub(crate) fn diff(
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+pub(crate) fn compare(root: &Path, before: &Path, after: &Path) -> Result<String, String> {
+    let before_path = workspace_file(root, before)?;
+    let after_path = workspace_file(root, after)?;
+    if !before.is_file() || !after.is_file() {
+        return Err("Select two regular files.".into());
+    }
+    let args = [
+        "diff",
+        "--no-index",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--",
+    ];
+    let output = git(
+        root,
+        args.into_iter()
+            .map(OsStr::new)
+            .chain([before_path.as_os_str(), after_path.as_os_str()]),
+    )?;
+    let bytes = if output.status.code() == Some(1) {
+        output.stdout
+    } else {
+        stdout(output)?
+    };
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,12 +214,43 @@ mod tests {
         assert_eq!(status.files.len(), 1);
         assert_eq!(status.files[0].relative_path, "[日本語].txt");
         assert!(diff(&root, &file, false, true).unwrap().contains("+first"));
-        stdout(git(&root, ["add", "--", "[日本語].txt"]).unwrap()).unwrap();
+        set_staged(&root, &file, true).unwrap();
         fs::write(&file, "second\n").unwrap();
         assert!(diff(&root, &file, true, false).unwrap().contains("+first"));
         assert!(diff(&root, &file, false, false)
             .unwrap()
             .contains("+second"));
+        let comparison = root.join("comparison.txt");
+        fs::write(&comparison, "comparison\n").unwrap();
+        let patch = compare(&root, &file, &comparison).unwrap();
+        assert!(patch.contains("-second") && patch.contains("+comparison"));
+        assert!(compare(&root, &file, &repository).is_err());
+        fs::remove_file(comparison).unwrap();
         assert!(diff(&root, &root.join("../other"), false, false).is_err());
+        set_staged(&root, &file, false).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "second\n");
+        assert_eq!(super::status(&root).unwrap().files[0].index, '?');
+        set_staged(&root, &file, true).unwrap();
+        stdout(
+            git(
+                &repository,
+                [
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-qm",
+                    "Initial",
+                ],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        fs::write(&file, "third\n").unwrap();
+        set_staged(&root, &file, true).unwrap();
+        set_staged(&root, &file, false).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "third\n");
+        assert_eq!(super::status(&root).unwrap().files[0].index, ' ');
     }
 }
