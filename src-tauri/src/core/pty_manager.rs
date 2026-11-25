@@ -1,0 +1,273 @@
+use super::pty_metadata::PtyMetadata;
+use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    io::{Read, Write},
+    path::Path,
+    sync::{Arc, Mutex},
+    thread,
+};
+
+type Sessions = Arc<Mutex<HashMap<String, Session>>>;
+
+#[derive(Clone, Default)]
+pub struct PtyManager {
+    sessions: Sessions,
+}
+
+struct Session {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    shell_pid: Option<u32>,
+    master: Box<dyn MasterPty + Send>,
+    input: Arc<Mutex<Box<dyn Write + Send>>>,
+    killer: Box<dyn ChildKiller + Send + Sync>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "code", content = "params", rename_all = "snake_case")]
+pub enum PtyError {
+    SessionEnded,
+    InvalidSize,
+    OperationFailed(String),
+}
+
+fn failed(error: impl ToString) -> PtyError {
+    PtyError::OperationFailed(error.to_string())
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PtyEvent {
+    Output { data: Vec<u8> },
+    Exit { exit_code: Option<u32> },
+}
+
+fn size(cols: u16, rows: u16) -> Result<PtySize, PtyError> {
+    if cols == 0 || rows == 0 {
+        return Err(PtyError::InvalidSize);
+    }
+    Ok(PtySize {
+        cols,
+        rows,
+        pixel_width: 0,
+        pixel_height: 0,
+    })
+}
+
+impl PtyManager {
+    pub fn create(
+        &self,
+        id: String,
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        send: impl Fn(PtyEvent) -> bool + Send + 'static,
+    ) -> Result<(), PtyError> {
+        let mut command = if cfg!(windows) {
+            let mut command = CommandBuilder::new("powershell.exe");
+            command.arg("-NoLogo");
+            command
+        } else {
+            CommandBuilder::new_default_prog()
+        };
+        command.cwd(cwd);
+        command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
+        self.spawn(id, cols, rows, command, send)
+    }
+
+    fn spawn(
+        &self,
+        id: String,
+        cols: u16,
+        rows: u16,
+        command: CommandBuilder,
+        send: impl Fn(PtyEvent) -> bool + Send + 'static,
+    ) -> Result<(), PtyError> {
+        let mut sessions = self.sessions.lock().map_err(failed)?;
+        if sessions.contains_key(&id) {
+            return Err(failed("Duplicate terminal session ID."));
+        }
+        let pair = native_pty_system()
+            .openpty(size(cols, rows)?)
+            .map_err(failed)?;
+        let mut reader = pair.master.try_clone_reader().map_err(failed)?;
+        let input = pair.master.take_writer().map_err(failed)?;
+        let mut child = pair.slave.spawn_command(command).map_err(failed)?;
+        drop(pair.slave);
+        let mut reader_killer = child.clone_killer();
+        let input = Arc::new(Mutex::new(input));
+        let worker_input = Arc::downgrade(&input);
+        sessions.insert(
+            id.clone(),
+            Session {
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                shell_pid: child.process_id(),
+                master: pair.master,
+                input,
+                killer: child.clone_killer(),
+            },
+        );
+
+        let sessions_ref = Arc::clone(&self.sessions);
+        let worker_id = id.clone();
+        let result = thread::Builder::new()
+            .name("sdedit-pty".into())
+            .spawn(move || {
+                let exit_code = thread::scope(|scope| {
+                    let waiter = scope.spawn(move || {
+                        let exit_code = child.wait().ok().map(|status| status.exit_code());
+                        if let Ok(mut sessions) = sessions_ref.lock() {
+                            if sessions.get(&worker_id).is_some_and(|session| {
+                                std::ptr::eq(Arc::as_ptr(&session.input), worker_input.as_ptr())
+                            }) {
+                                let session = sessions.remove(&worker_id);
+                                drop(sessions);
+                                // Closing the ConPTY master lets the output-reader reach EOF on Windows.
+                                drop(session);
+                            }
+                        }
+                        exit_code
+                    });
+                    let mut buffer = [0; 8192];
+                    loop {
+                        match reader.read(&mut buffer) {
+                            Ok(0) => break,
+                            Ok(count) => {
+                                if !send(PtyEvent::Output {
+                                    data: buffer[..count].to_vec(),
+                                }) {
+                                    let _ = reader_killer.kill();
+                                    break;
+                                }
+                            }
+                            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                                continue
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    drop(reader);
+                    waiter.join().ok().flatten()
+                });
+                send(PtyEvent::Exit { exit_code });
+            });
+        if let Err(error) = result {
+            if let Some(mut session) = sessions.remove(&id) {
+                let _ = session.killer.kill();
+            }
+            return Err(failed(error));
+        }
+        Ok(())
+    }
+
+    pub fn write(&self, id: &str, data: &str) -> Result<(), PtyError> {
+        let input = {
+            let sessions = self.sessions.lock().map_err(failed)?;
+            Arc::clone(&sessions.get(id).ok_or(PtyError::SessionEnded)?.input)
+        };
+        let mut input = input.lock().map_err(failed)?;
+        input.write_all(data.as_bytes()).map_err(failed)
+    }
+
+    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), PtyError> {
+        let sessions = self.sessions.lock().map_err(failed)?;
+        sessions
+            .get(id)
+            .ok_or(PtyError::SessionEnded)?
+            .master
+            .resize(size(cols, rows)?)
+            .map_err(failed)
+    }
+
+    pub fn metadata(&self, id: &str) -> Result<PtyMetadata, PtyError> {
+        let sessions = self.sessions.lock().map_err(failed)?;
+        let _session = sessions.get(id).ok_or(PtyError::SessionEnded)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(shell) = _session.shell_pid {
+            let foreground = _session
+                .master
+                .process_group_leader()
+                .map(|id| id as u32)
+                .unwrap_or(shell);
+            return Ok(super::pty_metadata::read(shell, foreground));
+        }
+        Ok(PtyMetadata::default())
+    }
+
+    pub fn kill(&self, id: &str) -> Result<(), PtyError> {
+        let session = self.sessions.lock().map_err(failed)?.remove(id);
+        if let Some(mut session) = session {
+            session.killer.kill().map_err(failed)?;
+        }
+        Ok(())
+    }
+
+    pub fn has_sessions(&self) -> bool {
+        self.sessions
+            .lock()
+            .is_ok_and(|sessions| !sessions.is_empty())
+    }
+
+    pub fn kill_all(&self) {
+        let sessions = self
+            .sessions
+            .lock()
+            .map(|mut sessions| std::mem::take(&mut *sessions));
+        if let Ok(sessions) = sessions {
+            for (_, mut session) in sessions {
+                let _ = session.killer.kill();
+            }
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn streams_startup_and_final_output_and_resizes_the_session() {
+        let manager = PtyManager::default();
+        let (send, receive) = mpsc::channel();
+        let mut shell = CommandBuilder::new("/bin/sh");
+        shell.args([
+            "-c",
+            "printf 'startup\\n'; IFS= read -r line; stty size; printf '%s\\n' \"$line\"; exit 7",
+        ]);
+        manager
+            .spawn("test".into(), 80, 24, shell, move |event| {
+                send.send(event).is_ok()
+            })
+            .unwrap();
+        manager.resize("test", 100, 35).unwrap();
+        manager.write("test", "日本語\n").unwrap();
+
+        let mut output = Vec::new();
+        loop {
+            match receive.recv_timeout(Duration::from_secs(5)).unwrap() {
+                PtyEvent::Output { data } => output.extend(data),
+                PtyEvent::Exit { exit_code } => {
+                    assert_eq!(exit_code, Some(7));
+                    break;
+                }
+            }
+        }
+
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("startup"), "{output:?}");
+        assert!(output.contains("35 100"), "{output:?}");
+        assert!(output.trim_end().ends_with("日本語"), "{output:?}");
+        assert!(matches!(
+            manager.write("test", "ignored"),
+            Err(PtyError::SessionEnded)
+        ));
+        manager.kill("test").unwrap();
+    }
+}

@@ -2,13 +2,13 @@
 
 ## プロジェクト構成
 
-現在のチェックアウトには、`docs/` に設計文書があります。まず `requirements.md` で開発範囲を、`phase_1_mvp.md` で実装順序と完了条件を確認してください。モジュールの責務分担は `architecture.md`、データモデルと IPC のコマンド・イベント仕様は `ipc_api.md`、主な設計判断の背景は `design_decisions.md` を参照してください。
+設計文書は `docs/`、初期実装は `src/` と `src-tauri/` にあります。まず `requirements.md` で開発範囲を、`phase_1_mvp.md` で実装順序と完了条件を確認してください。モジュールの責務分担は `architecture.md`、データモデルと IPC のコマンド・イベント仕様は `ipc_api.md`、主な設計判断の背景は `design_decisions.md` を参照してください。
 
 Tauri v2 アプリでは、React と TypeScript の UI を `src/`、Rust バックエンドを `src-tauri/`、Rust 製の制御 CLI を `cli/` に配置する予定です。IPC ハンドラーは `src-tauri/src/commands/`、バックエンドのロジックは `src-tauri/src/core/` に置いてください。フロントエンドの IPC は `src/services/tauriBridge.ts` を経由させます。IPC のペイロードやイベントを変更する場合は、`docs/ipc_api.md` も更新してください。
 
 ## ビルドと開発
 
-アプリのひな形、パッケージスクリプト、Cargo マニフェストは今後整備します。バックエンドのマニフェストが追加されたら、`cargo check --manifest-path src-tauri/Cargo.toml` でコンパイルを確認し、`cargo test --manifest-path src-tauri/Cargo.toml` でバックエンドのテストを実行してください。フロントエンドでは、定義されたパッケージスクリプトを使用してください。
+`npm ci` で依存関係を準備し、`npm run build` で型検査とフロントエンドのビルドを実行してください。`cargo check --manifest-path src-tauri/Cargo.toml` でコンパイルを確認し、`cargo test --manifest-path src-tauri/Cargo.toml` でバックエンドのテストを実行してください。デスクトップアプリの起動手順は `README.md` を参照してください。
 
 ## コーディングスタイル
 

@@ -1,0 +1,21 @@
+{
+  "productName": "sdedit",
+  "version": "0.1.0",
+  "identifier": "studio.anonym.sdedit",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:5173",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "title": "sdedit", "width": 1152, "height": 760, "minWidth": 480, "minHeight": 400 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": { "active": false }
+}

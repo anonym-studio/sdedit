@@ -1,0 +1,206 @@
+import { useEffect, useRef, useState } from 'react';
+import type { IDockviewPanelProps } from 'dockview-react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
+import '@xterm/xterm/css/xterm.css';
+import { Channel, errorMessage, getCurrentWebview, invoke } from '../../services/tauriBridge';
+import { droppedText, quotePaths, workspacePathsType } from '../../services/terminalPaste';
+
+type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
+
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string }>) {
+  const host = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    const element = host.current!;
+    const cwd = params.cwd;
+    if (!cwd) return;
+    const terminal = new Terminal({ cursorBlink: true, fontSize: 14, theme: { background: '#131923' } });
+    const fit = new FitAddon();
+    terminal.loadAddon(fit);
+    terminal.open(element);
+    try {
+      const renderer = new WebglAddon();
+      renderer.onContextLoss(() => renderer.dispose());
+      terminal.loadAddon(renderer);
+    } catch {
+      // Keep xterm's default renderer when the WebView has no WebGL context.
+    }
+
+    const sessionId = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
+    const events = new Channel<PtyEvent>();
+    let disposed = false;
+    let ready = false;
+    let exited = false;
+    let operations = Promise.resolve();
+    let terminalCwd = cwd;
+    let processName = '';
+    let shellTitle = '';
+
+    function updateTitle() {
+      const label = [processName || shellTitle || 'Terminal', terminalCwd].filter(Boolean).join(' · ');
+      if (api.title !== label) api.setTitle(label);
+    }
+
+    async function refreshMetadata() {
+      if (!ready || disposed || exited || !api.isVisible) return;
+      try {
+        const metadata = await invoke<{ cwd: string | null; process: string | null }>('pty_metadata', { sessionId });
+        if (disposed || exited) return;
+        terminalCwd = metadata.cwd || terminalCwd;
+        processName = metadata.process || processName;
+        updateTitle();
+      } catch {
+        // The session can end while the metadata request is in flight.
+      }
+    }
+
+    const metadataTimer = window.setInterval(() => { void refreshMetadata(); }, 1000);
+    updateTitle();
+    
+    const enqueue = (command: string, args: object) => {
+      operations = operations.then(async () => {
+        if (!ready || exited || disposed) return;
+        try {
+          await invoke(command, { sessionId, ...args });
+        } catch (error) {
+          if (!disposed && !exited && errorMessage(error) !== 'session_ended') setError(errorMessage(error));
+        }
+      });
+    };
+    events.onmessage = event => {
+      if (disposed) return;
+      if (event.type === 'output') {
+        terminal.write(Uint8Array.from(event.data));
+      } else {
+        exited = true;
+        terminal.writeln('\r\n[Process exited' + (event.exitCode === null ? '' : ' with code ' + event.exitCode) + ']');
+      }
+    };
+
+    let creation: Promise<unknown> | undefined;
+    function layout() {
+      if (!api.isVisible || !element.clientWidth || !element.clientHeight) return;
+      fit.fit();
+      if (creation) return;
+      const initialSize = { cols: terminal.cols, rows: terminal.rows };
+      creation = invoke('pty_create', { cwd, sessionId, ...initialSize, events }).then(() => {
+        if (disposed) return;
+        ready = true;
+        void refreshMetadata();
+        if (initialSize.cols !== terminal.cols || initialSize.rows !== terminal.rows) {
+          enqueue('pty_resize', { cols: terminal.cols, rows: terminal.rows });
+        }
+      }).catch(error => {
+        if (!disposed) setError(errorMessage(error));
+      });
+    }
+
+    function paste(text: string) {
+      if (!text || !ready || disposed || exited) return;
+      if (/[\r\n]/.test(text) && !window.confirm('Paste this text with line breaks?\n\n' + text)) return;
+      api.setActive();
+      terminal.focus();
+      terminal.paste(text);
+    }
+
+    function onPaste(event: ClipboardEvent) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      paste(event.clipboardData?.getData('text/plain') ?? '');
+    }
+
+    function onDragOver(event: DragEvent) {
+      if (event.dataTransfer?.types.some(type => type === workspacePathsType || type === 'text/plain')) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        element.dataset.dropTarget = 'true';
+      }
+    }
+
+    function clearDropTarget() {
+      delete element.dataset.dropTarget;
+    }
+
+    function onDragLeave(event: DragEvent) {
+      if (!(event.relatedTarget instanceof Node && element.contains(event.relatedTarget))) clearDropTarget();
+    }
+
+    function onDrop(event: DragEvent) {
+      clearDropTarget();
+      if (!event.dataTransfer || !event.dataTransfer.types.some(type => type === workspacePathsType || type === 'text/plain')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      paste(droppedText(event.dataTransfer));
+    }
+
+    const nativeDrop = window.__TAURI__ && getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (disposed) return;
+      if (payload.type === 'leave' || !api.isVisible) {
+        clearDropTarget();
+        return;
+      }
+      const target = document.elementFromPoint(
+        payload.position.x / devicePixelRatio, payload.position.y / devicePixelRatio,
+      );
+      const over = element.contains(target);
+      clearDropTarget();
+      if (payload.type === 'drop') {
+        if (over) paste(quotePaths(payload.paths));
+      } else if (over) {
+        element.dataset.dropTarget = 'true';
+      }
+    }).catch(() => undefined);
+
+    const resize = new ResizeObserver(layout);
+    resize.observe(element);
+    const subscriptions = [
+      terminal.onData(data => enqueue('pty_write', { data })),
+      terminal.onResize(size => { if (ready) enqueue('pty_resize', size); }),
+      terminal.onTitleChange(title => {
+        shellTitle = title.trim();
+        updateTitle();
+      }),
+      terminal.parser.registerOscHandler(7, data => {
+        try {
+          const uri = new URL(data);
+          if (uri.protocol === 'file:') {
+            terminalCwd = decodeURIComponent(uri.pathname);
+            updateTitle();
+          }
+        } catch {
+          // Ignore malformed shell integration sequences.
+        }
+        return true;
+      }),
+      api.onDidVisibilityChange(layout),
+      api.onDidFocusChange(event => { if (event.isFocused) terminal.focus(); }),
+    ];
+    element.addEventListener('paste', onPaste, true);
+    element.addEventListener('dragover', onDragOver);
+    element.addEventListener('dragleave', onDragLeave);
+    element.addEventListener('drop', onDrop);
+    layout();
+
+    return () => {
+      disposed = true;
+      resize.disconnect();
+      window.clearInterval(metadataTimer);
+      subscriptions.forEach(subscription => subscription.dispose());
+      element.removeEventListener('paste', onPaste, true);
+      element.removeEventListener('dragover', onDragOver);
+      element.removeEventListener('dragleave', onDragLeave);
+      element.removeEventListener('drop', onDrop);
+      void nativeDrop?.then(unlisten => unlisten?.());
+      terminal.dispose();
+      void creation?.then(() => invoke('pty_kill', { sessionId })).catch(() => undefined);
+    };
+  }, [api, params.cwd]);
+
+  return <div className="terminal-panel">
+    {error && <p className="notice" role="alert">{error}</p>}
+    <div className="terminal-host" ref={host} />
+  </div>;
+}

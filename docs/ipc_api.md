@@ -88,9 +88,10 @@ export interface PersistedWorkspaceState {
 
 | コマンド名 | 引数 | 戻り値 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `pty_create` | `{ cwd, shell?, env? }` | `{ sessionId }` | 新規PTYセッションを生成・起動 |
+| `pty_create` | `{ cwd, sessionId, cols, rows, events }` | `void` | ワークスペース内のディレクトリで新規PTYを起動。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
 | `pty_write` | `{ sessionId, data }` | `void` | PTY標準入力へキー入力・文字列を送信 |
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
+| `pty_metadata` | `{ sessionId }` | `{ cwd: string \| null, process: string \| null }` | シェルのCWDとフォアグラウンドプロセス名を取得（macOS・Linux） |
 | `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了 |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
 | `fs_read_file` | `{ path }` | `{ content, revision }` | テキストファイル内容の取得 |
@@ -108,13 +109,21 @@ export interface PersistedWorkspaceState {
 
 | イベント名 | ペイロード | 説明 |
 | :--- | :--- | :--- |
-| `pty:output:{sessionId}` | `{ data: number[] }` | 順序を保持したPTY出力バイト列 |
-| `pty:exit:{sessionId}` | `{ exitCode: number \| null }` | PTYプロセス終了通知 |
 | `pty:meta:{sessionId}` | `Partial<TerminalMetadata>` | CWD・プロセス名・ポート・Attention状態変化 |
 | `fs:changed` | `{ paths: string[], kind: 'create'\|'modify'\|'remove' }` | ワークスペース内のファイル変更通知 |
 | `control:action` | `ControlActionPayload` | 外部CLIソケット経由で受信したUI操作指示 |
 
-フロントエンドが最初の出力を受信できる状態になってからPTYの出力配信を開始する。終了イベントは最終出力の後に送る。セッションIDが無効または終了済みの場合、書き込みとリサイズは構造化エラーを返す。終了済みセッションの再終了は成功扱いとする。
+### 2.3 PTY 出力チャネル
+
+`pty_create` の `events` に `Channel<PtyEvent>` を渡す。呼び出し前に受信ハンドラーを登録する。出力はバイト列として送り、チャンクをまたぐUTF-8文字は受信側でデコードする。
+
+```ts
+type PtyEvent =
+  | { type: 'output'; data: number[] }
+  | { type: 'exit'; exitCode: number | null };
+```
+
+`exit` は最終出力の後に送る。セッションIDが無効または終了済みの場合、書き込み、リサイズ、メタデータ取得は `{ code: 'session_ended' }` を返す。終了済みセッションの再終了は成功扱いとする。
 
 IPCの失敗は `{ code, params? }` で返し、UIがコードに対応する翻訳を表示する。ファイル読み込みでは `unsupported_encoding` と `unsupported_file_type` を区別する。開いていたファイルの削除は `missing`、未保存変更のあるファイルのディスク上での更新は `conflict` として扱う。
 

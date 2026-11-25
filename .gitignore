@@ -12,6 +12,7 @@ pnpm-debug.log*
 # Rust and Tauri build output
 /target/
 /src-tauri/target/
+/src-tauri/gen/schemas/
 /cli/target/
 
 # Local configuration
