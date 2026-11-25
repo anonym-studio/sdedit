@@ -112,6 +112,7 @@ export class WorkspaceLanguageService {
 
   dispose() {
     this.disposed = true;
+    this.revision += 1;
     this.worker?.terminate();
     for (const pending of this.pending.values()) pending.reject(new Error('Language project was closed.'));
     this.pending.clear();

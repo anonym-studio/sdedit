@@ -1,3 +1,4 @@
+import { ChangeSet } from '@codemirror/state';
 import { ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
 import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
@@ -10,6 +11,7 @@ import { SearchTab, type SearchMatch } from './SearchTab';
 import { TerminalTab } from './TerminalTab';
 import type { EditorParams } from './EditorTab';
 import { parentPath } from '../../services/filePaths';
+import type { RenamePlan } from '../../services/languageProtocol';
 import { WorkspaceLanguageService } from '../../services/languageService';
 import { EditorDocument } from '../../services/editorDocument';
 
@@ -127,7 +129,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
   }
 
-  function openFile(file: File, preview = false, location?: { line: number; column: number }) {
+  function openFile(file: File, preview = false, location?: { line: number; column: number }, prepared?: EditorDocument) {
     if (!api) return;
     const active = api.activePanel;
     const existing = api.panels.find(panel => panel.group === api.activeGroup && panel.params?.path === file.path);
@@ -140,13 +142,45 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     const previousPreview = preview ? api.activeGroup?.panels.find(panel =>
       panel.params?.preview && !panel.params.file?.getSnapshot().dirty) : undefined;
     const document = api.panels.find(panel => panel.params?.path === file.path)?.params?.file
-      ?? new EditorDocument(file.path);
+      ?? prepared ?? new EditorDocument(file.path);
     api.addPanel({
       id: String(++nextId.current), component: 'editor', title: file.name,
-      params: { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch }, renderer: 'always',
+      params: { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch, applyRename }, renderer: 'always',
       position: active ? { referencePanel: active.id, direction: 'within' } : undefined,
     });
     previousPreview?.api.close();
+  }
+
+  async function applyRename(plan: RenamePlan, revision: number) {
+    if (!api || !languageService || languageService.getRevision() !== revision) {
+      throw new Error('The project changed. Preview the rename again.');
+    }
+    const byPath = new Map([...openDocuments()].map(document => [document.path, document]));
+    const edits = await Promise.all(plan.files.map(async file => {
+      const path = languageService.absolutePath(file.relativePath);
+      const document = byPath.get(path) ?? new EditorDocument(path);
+      await document.ready;
+      if (!document.canApply(file.expected) || !await document.matchesDisk()) {
+        throw new Error(`The contents of ${file.relativePath} changed. Preview the rename again.`);
+      }
+      return { file, document, changes: ChangeSet.of(file.edits, file.expected.length) };
+    }));
+
+    const current = new Map([...openDocuments()].map(document => [document.path, document]));
+    if (languageService.getRevision() !== revision || edits.some(({ file, document }) =>
+      current.get(document.path) !== byPath.get(document.path) || !document.canApply(file.expected))) {
+      throw new Error('The project changed. Preview the rename again.');
+    }
+
+    for (const { document, changes } of edits) document.applyChanges(changes);
+    languageService.changed();
+    const origin = api.activePanel;
+    for (const { file, document } of edits) {
+      const panel = api.panels.find(panel => panel.params?.file === document);
+      if (panel) panel.api.updateParameters({ preview: false });
+      else openFile({ path: document.path, name: file.relativePath.split('/').at(-1)! }, false, undefined, document);
+    }
+    origin?.api.setActive();
   }
 
   useImperativeHandle(ref, () => ({

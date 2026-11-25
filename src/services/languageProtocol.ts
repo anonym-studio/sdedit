@@ -4,13 +4,17 @@ export type SymbolLocation = { name: string; line: number; column: number };
 export type TypeDiagnostic = { from: number; to: number; severity: 'error' | 'warning'; message: string };
 export type LanguageResult = { diagnostics: TypeDiagnostic[]; symbols: SymbolLocation[]; limited: boolean };
 export type SourceLocation = { relativePath: string; line: number; column: number };
+export type LanguageEdit = { from: number; to: number; insert: string };
+export type RenameFile = { relativePath: string; expected: string; edits: LanguageEdit[] };
+export type RenamePlan = { files: RenameFile[]; error?: string };
 export type LanguageActions = {
   analyze: { input: undefined; output: LanguageResult };
   hover: { input: number; output: { from: number; to: number; text: string; documentation: string } | null };
   completion: { input: number; output: { name: string; kind: string; from?: number; to?: number; insert?: string }[] };
   definition: { input: number; output: SourceLocation[] };
   references: { input: number; output: SourceLocation[] };
-  format: { input: undefined; output: { from: number; to: number; insert: string }[] };
+  format: { input: undefined; output: LanguageEdit[] };
+  rename: { input: { position: number; name: string }; output: RenamePlan };
 };
 export type LanguageAction = keyof LanguageActions;
 export type LanguageRequest = {

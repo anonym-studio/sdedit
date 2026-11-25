@@ -215,3 +215,8 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .type-hover { max-width: min(480px, 70vw); padding: 7px 10px; color: #e7e6ef; background: var(--sidebar); border: 1px solid var(--line); }
 .type-hover pre, .type-hover p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .type-hover p { margin-top: 6px; color: var(--muted); }
+
+.rename-preview { max-height: 42vh; overflow: auto; padding-left: 22px; }
+.rename-preview ul { padding-left: 16px; }
+.rename-preview del { color: var(--danger); }
+.rename-preview ins { color: #a9d9b3; }

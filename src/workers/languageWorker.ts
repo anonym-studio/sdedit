@@ -2,7 +2,7 @@ import ts from 'typescript';
 import {
   isTypeScriptOrJavaScript,
   type LanguageProject, type LanguageRequest, type LanguageResponse,
-  type SymbolLocation, type TypeDiagnostic,
+  type SymbolLocation, type TypeDiagnostic, type RenameFile, type RenamePlan,
 } from '../services/languageProtocol';
 
 const workspace = '/workspace';
@@ -71,7 +71,7 @@ let generation = 0;
 const versions = new Map<string, number>();
 
 function setProject(value: LanguageProject) {
-  project = new Map(value.files.map(file => [filePath(file.path), file.content]));
+  project = new Map(value.files.map(file => [filePath(file.path), file.content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')]));
   truncated = value.truncated;
   for (const service of sessions.values()) service.dispose();
   sessions.clear();
@@ -170,6 +170,43 @@ function runAction(service: ts.LanguageService, path: string, request: LanguageR
         const { line, character } = source.getLineAndCharacterOfPosition(target.textSpan.start);
         return [{ relativePath: target.fileName.slice(prefix.length), line: line + 1, column: character + 1 }];
       }) ?? [];
+    }
+    case 'rename': {
+      const { position, name } = request.input;
+      const token = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, name).scan();
+      const reserved = (token >= ts.SyntaxKind.FirstReservedWord && token <= ts.SyntaxKind.LastReservedWord)
+        || (token >= ts.SyntaxKind.FirstFutureReservedWord && token <= ts.SyntaxKind.LastFutureReservedWord)
+        || token === ts.SyntaxKind.AwaitKeyword || token === ts.SyntaxKind.LetKeyword;
+      if (!/^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*$/u.test(name)
+        || reserved) {
+        return { files: [], error: 'Enter a valid JavaScript identifier.' } satisfies RenamePlan;
+      }
+      const info = service.getRenameInfo(path, position, { allowRenameOfImportPath: false });
+      if (!info.canRename) return { files: [], error: info.localizedErrorMessage } satisfies RenamePlan;
+      if (truncated) return { files: [], error: 'Rename requires a complete workspace snapshot.' } satisfies RenamePlan;
+      const targets = service.findRenameLocations(path, position, false, false, { providePrefixAndSuffixTextForRename: true });
+      const files = new Map<string, RenameFile>();
+      for (const target of targets ?? []) {
+        const prefix = workspace + '/';
+        const expected = readFile(target.fileName);
+        if (!target.fileName.startsWith(prefix) || expected === undefined
+          || target.fileName.slice(prefix.length).split('/').includes('node_modules')) {
+          return { files: [], error: 'This rename includes a file outside the editable workspace.' } satisfies RenamePlan;
+        }
+        const relativePath = target.fileName.slice(prefix.length);
+        let file = files.get(relativePath);
+        if (!file) {
+          file = { relativePath, expected, edits: [] };
+          files.set(relativePath, file);
+        }
+        file.edits.push({
+          from: target.textSpan.start,
+          to: target.textSpan.start + target.textSpan.length,
+          insert: (target.prefixText ?? '') + name + (target.suffixText ?? ''),
+        });
+      }
+      for (const file of files.values()) file.edits.sort((a, b) => a.from - b.from);
+      return { files: [...files.values()] } satisfies RenamePlan;
     }
     case 'format':
       return service.getFormattingEditsForDocument(path, {

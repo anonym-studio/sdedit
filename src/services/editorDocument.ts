@@ -1,4 +1,4 @@
-import { ChangeSet } from '@codemirror/state';
+import { ChangeSet, Text } from '@codemirror/state';
 import { errorMessage, invoke } from './tauriBridge';
 
 type FileContent = { content: string; revision: string };
@@ -18,7 +18,7 @@ export class EditorDocument {
     content: '', dirty: false, loading: true, loaded: false, saving: false, mixedLineEndings: false,
   };
   private listeners = new Set<() => void>();
-  private viewListeners = new Set<(changes: ChangeSet, source: object) => void>();
+  private viewListeners = new Set<(changes: ChangeSet, source: object | undefined) => void>();
   private revision = '';
   private savedContent = '';
   private bom = '';
@@ -26,8 +26,25 @@ export class EditorDocument {
   private pendingSave?: Promise<boolean>;
   private refreshVersion = 0;
 
+  readonly ready: Promise<void>;
+
   constructor(readonly path: string) {
-    void this.load();
+    this.ready = this.load();
+  }
+
+  canApply(expected: string) {
+    const status = this.snapshot;
+    return status.loaded && !status.saving && !status.diskChanged && status.content === expected;
+  }
+
+  async matchesDisk() {
+    const expectedRevision = this.revision;
+    const { revision } = await invoke<FileContent>('fs_read_file', { path: this.path });
+    return expectedRevision === revision && this.revision === revision;
+  }
+
+  applyChanges(changes: ChangeSet) {
+    this.edit(changes, changes.apply(Text.of(this.snapshot.content.split('\n'))).toString(), undefined);
   }
 
   getSnapshot = () => this.snapshot;
@@ -37,7 +54,7 @@ export class EditorDocument {
     return () => { this.listeners.delete(listener); };
   };
 
-  subscribeView(listener: (changes: ChangeSet, source: object) => void) {
+  subscribeView(listener: (changes: ChangeSet, source: object | undefined) => void) {
     this.viewListeners.add(listener);
     return () => { this.viewListeners.delete(listener); };
   }
@@ -114,7 +131,7 @@ export class EditorDocument {
     }
   }
 
-  edit(changes: ChangeSet, content: string, source: object) {
+  edit(changes: ChangeSet, content: string, source: object | undefined) {
     this.update({ content, dirty: content !== this.savedContent });
     for (const listener of this.viewListeners) listener(changes, source);
   }

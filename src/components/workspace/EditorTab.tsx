@@ -13,12 +13,13 @@ import rehypeSlug from 'rehype-slug';
 import remarkGfm from 'remark-gfm';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { editorLanguage } from '../../services/editorLanguage';
-import { isTypeScriptOrJavaScript, type LanguageResult, type SourceLocation } from '../../services/languageProtocol';
+import { isTypeScriptOrJavaScript, type LanguageResult, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
+import { RenameSymbol } from './RenameSymbol';
 import { projectLanguageFeatures } from '../../services/editorLanguageFeatures';
 import type { WorkspaceLanguageService } from '../../services/languageService';
 import type { EditorDocument } from '../../services/editorDocument';
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; preview?: boolean; languageService?: WorkspaceLanguageService; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number } };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number } };
 const sharedChange = Annotation.define<boolean>();
 
 const theme = EditorView.theme({
@@ -59,16 +60,17 @@ function syntaxDiagnostics(view: EditorView) {
 
 export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} location={params.location} languageService={params.languageService} openSource={params.openSource} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
-function EditorBody({ file, name, api, location, languageService, openSource }: {
+function EditorBody({ file, name, api, location, languageService, openSource, applyRename }: {
   file: EditorDocument;
   name: string;
   languageService?: WorkspaceLanguageService;
   location?: EditorParams['location'];
   openSource?: EditorParams['openSource'];
+  applyRename?: EditorParams['applyRename'];
   api: IDockviewPanelProps['api'];
 }) {
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
@@ -87,6 +89,13 @@ function EditorBody({ file, name, api, location, languageService, openSource }: 
   const [languageMessage, setLanguageMessage] = useState<string>();
   const [references, setReferences] = useState<SourceLocation[]>();
   const actionSequence = useRef(0);
+
+  const [renameTarget, setRenameTarget] = useState<{ position: number; content: string }>();
+
+  function startRename() {
+    const state = view.current?.state;
+    if (state) setRenameTarget({ position: state.selection.main.head, content: state.doc.toString() });
+  }
 
   function navigate(source: SourceLocation) {
     if (service) openSource?.({ ...source, path: service.absolutePath(source.relativePath) });
@@ -133,6 +142,7 @@ function EditorBody({ file, name, api, location, languageService, openSource }: 
             { key: 'Mod-s', run: () => { void file.save(); return true; } },
             { key: 'Mod-Shift-d', run: copyLineDown },
             ...(service ? [
+              { key: 'F2', run: () => { startRename(); return true; } },
               { key: 'F12', run: () => { void performLanguageAction('definition'); return true; } },
               { key: 'Shift-F12', run: () => { void performLanguageAction('references'); return true; } },
               { key: 'Alt-Shift-f', run: () => { void performLanguageAction('format'); return true; } },
@@ -153,7 +163,7 @@ function EditorBody({ file, name, api, location, languageService, openSource }: 
     view.current = editor;
     const unsubscribe = file.subscribeView((changes, source) => {
       if (source === editor) return;
-      editor.dispatch({ changes, annotations: [sharedChange.of(true), Transaction.addToHistory.of(false)] });
+      editor.dispatch({ changes, annotations: [sharedChange.of(true), Transaction.addToHistory.of(source === undefined)] });
     });
     const focus = api.onDidFocusChange(event => {
       if (event.isFocused && !editor.dom.parentElement?.hidden) editor.focus();
@@ -238,11 +248,13 @@ function EditorBody({ file, name, api, location, languageService, openSource }: 
         {service && <div className="editor-language-actions">
           <button onClick={() => void performLanguageAction('format')}>Format Document</button>
           <select aria-label="Symbol actions" value="" onChange={event => {
+            if (event.target.value === 'rename') startRename();
             if (event.target.value === 'references' || event.target.value === 'definition') void performLanguageAction(event.target.value);
           }}>
             <option value="" disabled>Symbol Actions</option>
             <option value="definition">Go to Definition</option>
             <option value="references">Find References</option>
+            <option value="rename">Rename Symbol</option>
           </select>
         </div>}
         {service && <select className="editor-symbols" aria-label="Go to Symbol" value=""
@@ -263,6 +275,8 @@ function EditorBody({ file, name, api, location, languageService, openSource }: 
           <button aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>
         </div>}
       </div>
+      {renameTarget && service && applyRename && <RenameSymbol file={file} target={renameTarget}
+        service={service} apply={applyRename} onClose={() => setRenameTarget(undefined)} />}
       {references && <div className="editor-references" aria-label="Symbol locations">
         <button onClick={() => setReferences(undefined)}>Close Results</button>
         <ol className="search-results">
