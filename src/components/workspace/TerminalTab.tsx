@@ -5,11 +5,12 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import { Channel, errorMessage, getCurrentWebview, invoke } from '../../services/tauriBridge';
+import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { droppedText, quotePaths, workspacePathsType } from '../../services/terminalPaste';
 
 type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; output?: WorkspaceOutput }>) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
 
@@ -31,6 +32,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string }
 
     const sessionId = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
     const events = new Channel<PtyEvent>();
+    const decoder = new TerminalOutputDecoder();
+    const output = params.output;
+    const channel = `Terminal ${api.id}`;
+    function log(text: string) { output?.append(sessionId, channel, text); }
     let disposed = false;
     let ready = false;
     let exited = false;
@@ -73,10 +78,14 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string }
     events.onmessage = event => {
       if (disposed) return;
       if (event.type === 'output') {
-        terminal.write(Uint8Array.from(event.data));
+        const bytes = Uint8Array.from(event.data);
+        terminal.write(bytes);
+        if (output) log(decoder.decode(bytes));
       } else {
         exited = true;
-        terminal.writeln('\r\n[Process exited' + (event.exitCode === null ? '' : ' with code ' + event.exitCode) + ']');
+        const message = '[Process exited' + (event.exitCode === null ? '' : ' with code ' + event.exitCode) + ']';
+        terminal.writeln('\r\n' + message);
+        if (output) log(decoder.decode() + '\n' + message + '\n');
       }
     };
 
@@ -94,7 +103,11 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string }
           enqueue('pty_resize', { cols: terminal.cols, rows: terminal.rows });
         }
       }).catch(error => {
-        if (!disposed) setError(errorMessage(error));
+        if (!disposed) {
+          const message = errorMessage(error);
+          setError(message);
+          output?.append('system', 'System', `Could not start ${channel}: ${message}\n`);
+        }
       });
     }
 
@@ -197,7 +210,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string }
       terminal.dispose();
       void creation?.then(() => invoke('pty_kill', { sessionId })).catch(() => undefined);
     };
-  }, [api, params.cwd]);
+  }, [api, params.cwd, params.output]);
 
   return <div className="terminal-panel">
     {error && <p className="notice" role="alert">{error}</p>}

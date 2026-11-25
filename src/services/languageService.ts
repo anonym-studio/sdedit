@@ -74,11 +74,15 @@ export class WorkspaceLanguageService {
       : this.root.replace(/\/$/, '') + '/' + relative;
   }
 
+  problems() {
+    return this.request(undefined, '', 'problems', undefined);
+  }
+
   async request<Action extends LanguageAction>(
-    document: EditorDocument, content: string, action: Action, input: LanguageActions[Action]['input'],
+    document: EditorDocument | undefined, content: string, action: Action, input: LanguageActions[Action]['input'],
   ): Promise<LanguageActions[Action]['output']> {
-    const path = this.relativePath(document.path);
-    if (!path) throw new Error('File is outside the current language project.');
+    const path = document ? this.relativePath(document.path) : '';
+    if (path === undefined) throw new Error('File is outside the current language project.');
     const project = this.project ??= invoke<LanguageProject>('language_project');
     const snapshot = await project.catch(error => {
       if (this.project === project) this.project = undefined;
@@ -94,7 +98,7 @@ export class WorkspaceLanguageService {
         overlays.push({ path: relative, content: other.getSnapshot().content });
       }
     }
-    overlays.push({ path, content });
+    if (document) overlays.push({ path, content });
     const worker = this.startWorker();
     const id = ++this.sequence;
     const request = { id, project: this.sent === snapshot ? undefined : snapshot, overlays, path, action, input } as LanguageRequest;

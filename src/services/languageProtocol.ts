@@ -7,7 +7,10 @@ export type SourceLocation = { relativePath: string; line: number; column: numbe
 export type LanguageEdit = { from: number; to: number; insert: string };
 export type RenameFile = { relativePath: string; expected: string; edits: LanguageEdit[] };
 export type RenamePlan = { files: RenameFile[]; error?: string };
+export type ProjectProblem = SourceLocation & Pick<TypeDiagnostic, 'severity' | 'message'>;
+export type ProjectProblems = { problems: ProjectProblem[]; limited: boolean };
 export type LanguageActions = {
+  problems: { input: undefined; output: ProjectProblems };
   analyze: { input: undefined; output: LanguageResult };
   hover: { input: number; output: { from: number; to: number; text: string; documentation: string } | null };
   completion: { input: number; output: { name: string; kind: string; from?: number; to?: number; insert?: string }[] };

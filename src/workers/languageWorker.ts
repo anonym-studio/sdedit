@@ -2,7 +2,7 @@ import ts from 'typescript';
 import {
   isTypeScriptOrJavaScript,
   type LanguageProject, type LanguageRequest, type LanguageResponse,
-  type SymbolLocation, type TypeDiagnostic, type RenameFile, type RenamePlan,
+  type SymbolLocation, type TypeDiagnostic, type ProjectProblems, type RenameFile, type RenamePlan,
 } from '../services/languageProtocol';
 
 const workspace = '/workspace';
@@ -157,7 +157,35 @@ function symbolsIn(tree: ts.NavigationTree, source: ts.SourceFile) {
   return symbols.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 
-function runAction(service: ts.LanguageService, path: string, request: LanguageRequest) {
+function projectProblems(): ProjectProblems {
+  const problems: ProjectProblems['problems'] = [];
+  const prefix = workspace + '/';
+  const paths = [...new Set([...project.keys(), ...overlays.keys()])]
+    .filter(path => isTypeScriptOrJavaScript(path) && !path.split('/').includes('node_modules'))
+    .sort();
+  for (const path of paths) {
+    const service = languageService(path);
+    const source = service.getProgram()?.getSourceFile(path);
+    if (!source) continue;
+    const diagnostics = [...service.getSyntacticDiagnostics(path), ...service.getSemanticDiagnostics(path)];
+    for (const diagnostic of diagnostics) {
+      if (diagnostic.start === undefined || (diagnostic.category !== ts.DiagnosticCategory.Error
+        && diagnostic.category !== ts.DiagnosticCategory.Warning)) continue;
+      if (problems.length === 500) return { problems, limited: true };
+      const { line, character } = source.getLineAndCharacterOfPosition(diagnostic.start);
+      problems.push({
+        relativePath: path.slice(prefix.length),
+        line: line + 1,
+        column: character + 1,
+        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n') + ` (TS${diagnostic.code})`,
+        severity: diagnostic.category === ts.DiagnosticCategory.Error ? 'error' : 'warning',
+      });
+    }
+  }
+  return { problems, limited: truncated };
+}
+
+function runAction(service: ts.LanguageService, path: string, request: Exclude<LanguageRequest, { action: 'problems' }>) {
   const program = service.getProgram();
   switch (request.action) {
     case 'hover': {
@@ -274,8 +302,7 @@ self.addEventListener('message', (event: MessageEvent<LanguageRequest>) => {
     if (pathsChanged) projectDirectories = indexDirectories(new Set([...project.keys(), ...overlays.keys()]));
 
     const path = filePath(request.path);
-    const service = languageService(path);
-    response.result = runAction(service, path, request);
+    response.result = request.action === 'problems' ? projectProblems() : runAction(languageService(path), path, request);
   } catch (error) {
     response.error = error instanceof Error ? error.message : String(error);
   }

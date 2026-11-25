@@ -1,11 +1,14 @@
 import { ChangeSet } from '@codemirror/state';
-import { ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
+import { ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
 import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
   DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
   type IDockviewPanelHeaderProps, type IDockviewPanelProps,
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
+import { OutputTab } from './OutputTab';
+import { WorkspaceOutput } from '../../services/workspaceOutput';
+import { ProblemsTab } from './ProblemsTab';
 import { DiffTab } from './DiffTab';
 import { SearchTab, type SearchMatch } from './SearchTab';
 import { TerminalTab } from './TerminalTab';
@@ -57,10 +60,12 @@ const components = {
   terminal: TerminalTab,
   search: SearchTab,
   diff: DiffTab,
+  problems: ProblemsTab,
+  output: OutputTab,
   settings: () => <p className="notice">Workspace settings are coming in a later step.</p>,
 };
 
-const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes' };
+const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
 
 const splitKeys: Partial<Record<string, Direction>> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'above', ArrowDown: 'below',
@@ -78,6 +83,12 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   const [hasPanel, setHasPanel] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const nextId = useRef(0);
+
+  const output = useMemo(() => new WorkspaceOutput(), []);
+  useEffect(() => {
+    if (root) output.append('system', 'System', `Opened workspace: ${root}\n`);
+    return () => output.dispose();
+  }, [output, root]);
 
   const editorDocuments = useRef<() => Iterable<EditorDocument>>(() => []);
   const languageService = useMemo(() =>
@@ -100,7 +111,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   }, [api]);
 
   function addTab(kind: keyof typeof titles) {
-    if (kind === 'search' || kind === 'diff') {
+    if (kind === 'problems' && !languageService) return;
+    if (kind !== 'terminal' && kind !== 'settings') {
       const existing = api?.panels.find(panel => panel.view.contentComponent === kind);
       if (existing) {
         existing.api.setActive();
@@ -111,7 +123,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     const terminal = kind === 'terminal';
     api?.addPanel({
       id: String(++nextId.current), component: kind, title: titles[kind],
-      params: terminal ? { cwd: root } : kind === 'search' ? { openMatch } : kind === 'diff' ? { root, openSource: openMatch } : undefined,
+      params: terminal ? { cwd: root, output } : kind === 'search' ? { openMatch } : kind === 'diff' ? { root, openSource: openMatch }
+        : kind === 'problems' ? { service: languageService, openSource: openMatch } : kind === 'output' ? { output } : undefined,
       renderer: kind === 'settings' ? undefined : 'always',
     });
     if (kind !== 'settings') api?.focus();
@@ -268,6 +281,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             onClick={() => addTab('search')}><Search aria-hidden="true" /></button>
           <button className="icon-button" title="Git Changes" aria-label="Git Changes" disabled={!api}
             onClick={() => addTab('diff')}><FileDiff aria-hidden="true" /></button>
+          <button className="icon-button" title="Problems" aria-label="Problems" disabled={!api}
+            onClick={() => addTab('problems')}><CircleAlert aria-hidden="true" /></button>
+          <button className="icon-button" title="Output" aria-label="Output" disabled={!api}
+            onClick={() => addTab('output')}><ListTree aria-hidden="true" /></button>
           <span className="toolbar-divider" aria-hidden="true" />
           <label className="split-control">
             <PanelsTopLeft aria-hidden="true" />

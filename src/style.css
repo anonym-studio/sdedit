@@ -220,3 +220,12 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .rename-preview ul { padding-left: 16px; }
 .rename-preview del { color: var(--danger); }
 .rename-preview ins { color: #a9d9b3; }
+
+.problems-panel .search-results button { grid-template-columns: 16px minmax(0, 1fr); align-items: start; }
+.problems-panel .search-results button svg { color: var(--danger); }
+.problems-panel .search-results button svg[aria-label="Warning"] { color: #efcb96; }
+.problems-panel .search-results button span { grid-column: 2; overflow-wrap: anywhere; }
+
+.output-toolbar input:not([type="checkbox"]) { min-width: 80px; flex: 1; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--sidebar); }
+.output-toolbar label { display: inline-flex; align-items: center; gap: 4px; }
+.output-content { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 9px; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
