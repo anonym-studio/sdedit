@@ -1,0 +1,171 @@
+import ts from 'typescript';
+import {
+  isTypeScriptOrJavaScript,
+  type LanguageProject, type LanguageRequest, type LanguageResponse,
+  type SymbolLocation, type TypeDiagnostic,
+} from '../services/languageProtocol';
+
+const workspace = '/workspace';
+const libraries = '/typescript';
+const bundled = import.meta.glob('/node_modules/typescript/lib/lib.*.d.ts', {
+  query: '?raw', import: 'default', eager: true,
+}) as Record<string, string>;
+
+const libraryFiles = new Map(Object.entries(bundled).map(([path, content]) => [
+  libraries + '/' + path.slice(path.lastIndexOf('/') + 1), content,
+]));
+let project = new Map<string, string>();
+let overlays = new Map<string, string>();
+let truncated = false;
+
+function filePath(path: string) { return workspace + '/' + path; }
+function readFile(path: string) { return overlays.get(path) ?? project.get(path) ?? libraryFiles.get(path); }
+
+function filesUnder(directory: string) {
+  const prefix = directory.replace(/\/$/, '') + '/';
+  return [...new Set([...project.keys(), ...overlays.keys()])].filter(path => path.startsWith(prefix));
+}
+
+function parent(path: string) { return path.slice(0, path.lastIndexOf('/')); }
+
+function nearestConfig(path: string) {
+  for (let directory = parent(path); directory.startsWith(workspace); directory = parent(directory)) {
+    for (const name of ['tsconfig.json', 'jsconfig.json']) {
+      if (readFile(directory + '/' + name) !== undefined) return directory + '/' + name;
+    }
+  }
+}
+
+const defaults: ts.CompilerOptions = {
+  target: ts.ScriptTarget.ES2022,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  allowJs: true,
+  checkJs: true,
+  jsx: ts.JsxEmit.Preserve,
+  noEmit: true,
+};
+
+// The bundled compiler uses this matcher for tsconfig include and exclude rules.
+type MatchFiles = (path: string, extensions: readonly string[] | undefined,
+  excludes: readonly string[] | undefined, includes: readonly string[] | undefined,
+  caseSensitive: boolean, currentDirectory: string, depth: number | undefined,
+  entries: (path: string) => { files: string[]; directories: string[] },
+  realpath: (path: string) => string) => string[];
+const matchFiles = (ts as typeof ts & { matchFiles: MatchFiles }).matchFiles;
+
+function entries(directory: string) {
+  const files: string[] = [];
+  const directories = new Set<string>();
+  for (const path of filesUnder(directory)) {
+    const relative = path.slice(directory.replace(/\/$/, '').length + 1);
+    const separator = relative.indexOf('/');
+    if (separator === -1) files.push(relative);
+    else directories.add(relative.slice(0, separator));
+  }
+  return { files, directories: [...directories] };
+}
+
+const sessions = new Map<string, ts.LanguageService>();
+let generation = 0;
+const versions = new Map<string, number>();
+
+function setProject(value: LanguageProject) {
+  project = new Map(value.files.map(file => [filePath(file.path), file.content]));
+  truncated = value.truncated;
+  for (const service of sessions.values()) service.dispose();
+  sessions.clear();
+  versions.clear();
+  overlays.clear();
+}
+
+function languageService(path: string) {
+  const configPath = nearestConfig(path);
+  const key = configPath ?? workspace;
+  const existing = sessions.get(key);
+  if (existing) return existing;
+  const directory = configPath ? parent(configPath) : workspace;
+  const sys = {
+    useCaseSensitiveFileNames: true,
+    fileExists: (file: string) => readFile(file) !== undefined,
+    readFile,
+    readDirectory: (root: string, extensions?: readonly string[], excludes?: readonly string[],
+      includes?: readonly string[], depth?: number) =>
+      matchFiles(root, extensions, excludes, includes, true, directory, depth, entries, path => path),
+  };
+
+  const config = configPath && ts.readConfigFile(configPath, readFile);
+  const parsed = config && !config.error
+    ? ts.parseJsonConfigFileContent(config.config, sys, directory, undefined, configPath)
+    : undefined;
+  const options = { ...defaults, ...parsed?.options, noEmit: true, plugins: undefined };
+  const roots = parsed?.fileNames ?? filesUnder(directory).filter(isTypeScriptOrJavaScript);
+  const service = ts.createLanguageService({
+    ...sys,
+    useCaseSensitiveFileNames: () => true,
+    directoryExists: path => path === libraries || filesUnder(path).length > 0,
+    getDirectories: path => entries(path).directories,
+    getCompilationSettings: () => options,
+    getScriptFileNames: () => [...new Set([...roots, ...overlays.keys()].filter(file => isTypeScriptOrJavaScript(file)))],
+    getScriptVersion: file => String(versions.get(file) ?? 0),
+    getProjectVersion: () => String(generation),
+    getScriptSnapshot: file => {
+      const content = readFile(file);
+      return content === undefined ? undefined : ts.ScriptSnapshot.fromString(content);
+    },
+    getCurrentDirectory: () => directory,
+    getDefaultLibFileName: opts => libraries + '/' + ts.getDefaultLibFileName(opts),
+  });
+  sessions.set(key, service);
+  return service;
+}
+
+function symbolsIn(tree: ts.NavigationTree, source: ts.SourceFile) {
+  const symbols: SymbolLocation[] = [];
+  function visit(item: ts.NavigationTree, name: string) {
+    for (const child of item.childItems ?? []) {
+      const start = child.nameSpan?.start ?? child.spans[0]?.start;
+      if (start === undefined) continue;
+      const location = source.getLineAndCharacterOfPosition(start);
+      const title = name ? name + '.' + child.text : child.text;
+      symbols.push({ name: title, line: location.line + 1, column: location.character + 1 });
+      visit(child, title);
+    }
+  }
+  visit(tree, '');
+  return symbols.sort((a, b) => a.line - b.line || a.column - b.column);
+}
+
+self.addEventListener('message', (event: MessageEvent<LanguageRequest>) => {
+  const request = event.data;
+  const response: LanguageResponse = { id: request.id };
+  try {
+    if (request.project) setProject(request.project);
+    const next = new Map(request.overlays.map(file => [filePath(file.path), file.content]));
+    for (const file of new Set([...overlays.keys(), ...next.keys()])) {
+      if (overlays.get(file) !== next.get(file)) versions.set(file, ++generation);
+    }
+    overlays = next;
+
+    const path = filePath(request.path);
+    const service = languageService(path);
+    const diagnostics: TypeDiagnostic[] = service.getSemanticDiagnostics(path).flatMap(diagnostic => {
+      if (diagnostic.start === undefined || diagnostic.length === undefined) return [];
+      return [{
+        from: diagnostic.start,
+        to: diagnostic.start + diagnostic.length,
+        severity: diagnostic.category === ts.DiagnosticCategory.Error ? 'error' : 'warning',
+        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n') + ` (TS${diagnostic.code})`,
+      }];
+    });
+    const source = service.getProgram()?.getSourceFile(path);
+    response.result = {
+      diagnostics,
+      symbols: source ? symbolsIn(service.getNavigationTree(path), source) : [],
+      limited: truncated,
+    };
+  } catch (error) {
+    response.error = error instanceof Error ? error.message : String(error);
+  }
+  self.postMessage(response);
+});

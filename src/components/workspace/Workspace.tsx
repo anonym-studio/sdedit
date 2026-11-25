@@ -1,5 +1,5 @@
 import { ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
-import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
   DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
   type IDockviewPanelHeaderProps, type IDockviewPanelProps,
@@ -10,6 +10,7 @@ import { SearchTab, type SearchMatch } from './SearchTab';
 import { TerminalTab } from './TerminalTab';
 import type { EditorParams } from './EditorTab';
 import { parentPath } from '../../services/filePaths';
+import { WorkspaceLanguageService } from '../../services/languageService';
 import { EditorDocument } from '../../services/editorDocument';
 
 type File = { name: string; path: string };
@@ -76,6 +77,12 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   const [maximized, setMaximized] = useState(false);
   const nextId = useRef(0);
 
+  const editorDocuments = useRef<() => Iterable<EditorDocument>>(() => []);
+  const languageService = useMemo(() =>
+    root ? new WorkspaceLanguageService(root, () => editorDocuments.current()) : undefined, [root]);
+  useEffect(() => { editorDocuments.current = openDocuments; }, [api]);
+  useEffect(() => () => languageService?.dispose(), [languageService]);
+
   function onReady(event: DockviewReadyEvent) {
     setApi(event.api);
   }
@@ -136,7 +143,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       ?? new EditorDocument(file.path);
     api.addPanel({
       id: String(++nextId.current), component: 'editor', title: file.name,
-      params: { path: file.path, name: file.name, file: document, preview, location }, renderer: 'always',
+      params: { path: file.path, name: file.name, file: document, preview, location, languageService }, renderer: 'always',
       position: active ? { referencePanel: active.id, direction: 'within' } : undefined,
     });
     previousPreview?.api.close();
@@ -150,6 +157,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       return true;
     },
     refreshFiles(paths) {
+      languageService?.invalidate();
       for (const file of openDocuments()) {
         const parent = parentPath(file.path);
         if (paths.has(file.path) || paths.has(parent) || [...paths].some(path =>

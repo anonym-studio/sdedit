@@ -145,6 +145,7 @@ fn main() {
             fs_create_dir,
             fs_find_files,
             commands::search::search_text,
+            commands::language::language_project,
             commands::git::git_status,
             commands::git::git_diff,
             commands::git::git_set_staged,

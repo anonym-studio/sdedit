@@ -7,15 +7,17 @@ import { copyLineDown } from '@codemirror/commands';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
-import { linter, type Diagnostic } from '@codemirror/lint';
+import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import Markdown from 'react-markdown';
 import rehypeSlug from 'rehype-slug';
 import remarkGfm from 'remark-gfm';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { editorLanguage } from '../../services/editorLanguage';
+import { isTypeScriptOrJavaScript, type LanguageResult } from '../../services/languageProtocol';
+import type { WorkspaceLanguageService } from '../../services/languageService';
 import type { EditorDocument } from '../../services/editorDocument';
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; preview?: boolean; location?: { line: number; column: number } };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; preview?: boolean; languageService?: WorkspaceLanguageService; location?: { line: number; column: number } };
 const sharedChange = Annotation.define<boolean>();
 
 const theme = EditorView.theme({
@@ -43,7 +45,7 @@ const syntaxColors = HighlightStyle.define([
   { tag: tags.invalid, color: '#ffbcac' },
 ]);
 
-const syntaxErrors = linter(view => {
+function syntaxDiagnostics(view: EditorView) {
   const tree = ensureSyntaxTree(view.state, view.state.doc.length, 30) ?? syntaxTree(view.state);
   const diagnostics: Diagnostic[] = [];
   tree.iterate({ enter(node) {
@@ -52,21 +54,27 @@ const syntaxErrors = linter(view => {
     }
   } });
   return diagnostics;
-});
+}
 
 export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} location={params.location} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} location={params.location} languageService={params.languageService} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
-function EditorBody({ file, name, api, location }: {
+function EditorBody({ file, name, api, location, languageService }: {
   file: EditorDocument;
   name: string;
+  languageService?: WorkspaceLanguageService;
   location?: EditorParams['location'];
   api: IDockviewPanelProps['api'];
 }) {
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
+  const service = isTypeScriptOrJavaScript(name) ? languageService : undefined;
+  const revision = useSyncExternalStore(service?.subscribe ?? (() => () => {}), service?.getRevision ?? (() => 0));
+  const [analysis, setAnalysis] = useState<LanguageResult>();
+  const [analysisError, setAnalysisError] = useState<string>();
+  const typeDiagnostics = useRef<Diagnostic[]>([]);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const [preview, setPreview] = useState(false);
@@ -90,6 +98,7 @@ function EditorBody({ file, name, api, location }: {
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(sharedChange))) {
               file.edit(update.changes, update.state.doc.toString(), editor);
+              service?.changed();
             }
           }),
         ],
@@ -107,7 +116,7 @@ function EditorBody({ file, name, api, location }: {
 
     let disposed = false;
     void editorLanguage(name).then(support => {
-      if (!disposed && support) editor.dispatch({ effects: language.reconfigure([support, syntaxErrors]) });
+      if (!disposed && support) editor.dispatch({ effects: language.reconfigure([support, linter(editor => [...syntaxDiagnostics(editor), ...typeDiagnostics.current])]) });
     }).catch(() => undefined);
 
     return () => {
@@ -117,7 +126,33 @@ function EditorBody({ file, name, api, location }: {
       view.current = null;
       editor.destroy();
     };
-  }, [api, file, name, snapshot.loaded]);
+  }, [api, file, name, snapshot.loaded, service]);
+
+  useEffect(() => {
+    if (!service || !snapshot.loaded) return;
+    let cancelled = false;
+    if (typeDiagnostics.current.length && view.current) {
+      view.current.dispatch(setDiagnostics(view.current.state, syntaxDiagnostics(view.current)));
+    }
+    typeDiagnostics.current = [];
+    setAnalysis(undefined);
+    setAnalysisError(undefined);
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await service.analyze(file, snapshot.content);
+        if (cancelled) return;
+        typeDiagnostics.current = result.diagnostics;
+        setAnalysis(result);
+        if (view.current) {
+          const editor = view.current;
+          editor.dispatch(setDiagnostics(editor.state, [...syntaxDiagnostics(editor), ...result.diagnostics]));
+        }
+      } catch (error) {
+        if (!cancelled) setAnalysisError(errorMessage(error));
+      }
+    }, 220);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [file, service, revision, snapshot.loaded, snapshot.content]);
 
   useEffect(() => {
     if (!location || !snapshot.loaded || !view.current) return;
@@ -145,12 +180,27 @@ function EditorBody({ file, name, api, location }: {
       {snapshot.diskChanged && snapshot.loaded &&
         <button disabled={snapshot.saving} onClick={() => void file.reload()}>Reload from Disk</button>}
     </div>}
+    {analysisError && <p className="notice" role="status">TypeScript analysis: {analysisError}</p>}
+    {analysis?.limited && <p className="notice">TypeScript analysis is using a partial workspace snapshot.</p>}
     {snapshot.mixedLineEndings && <p className="notice">Mixed line endings will be normalized on save.</p>}
     {snapshot.loaded && <>
       <div className="editor-toolbar">
         <button disabled={!snapshot.dirty || snapshot.saving} onClick={() => void file.save()}>
           <Save aria-hidden="true" />{snapshot.saving ? 'Saving…' : 'Save'}
         </button>
+        {service && <select className="editor-symbols" aria-label="Go to Symbol" value=""
+          disabled={!analysis?.symbols.length} onChange={event => {
+            const symbol = analysis?.symbols[Number(event.target.value)];
+            const editor = view.current;
+            if (!symbol || !editor) return;
+            const line = editor.state.doc.line(symbol.line);
+            const position = line.from + symbol.column - 1;
+            editor.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: 'center' }) });
+            editor.focus();
+          }}>
+          <option value="" disabled>Go to Symbol</option>
+          {analysis?.symbols.map((symbol, index) => <option value={index} key={index}>{symbol.name}</option>)}
+        </select>}
         {markdown && <div role="group" aria-label="Markdown view">
           <button aria-pressed={!preview} onClick={() => { setPreview(false); requestAnimationFrame(() => view.current?.focus()); }}>Source</button>
           <button aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>

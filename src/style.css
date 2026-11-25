@@ -203,3 +203,6 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
   .workspace-actions { flex-wrap: wrap; }
   .workspace-actions .toolbar-divider { display: none; }
 }
+
+.editor-symbols { max-width: 60%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--sidebar); }
+.editor-symbols:disabled { opacity: .5; }

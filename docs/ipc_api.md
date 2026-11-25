@@ -105,6 +105,7 @@ export interface PersistedWorkspaceState {
 | `fs_create_dir` | `{ path }` | `void` | ディレクトリを新規作成 |
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
 | `fs_remove` | `{ path }` | `void` | 確認済みのファイルまたはディレクトリを削除 |
+| `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。最大4,000件・合計16 MiB、各ファイル1 MiBまで |
 | `search_text` | `{ query, isRegex, caseSensitive }` | `{ matches: SearchMatch[], truncated: boolean }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定に従って検索。最大500件 |
 | `git_status` | `{ rootPath }` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
