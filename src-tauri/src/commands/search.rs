@@ -10,6 +10,7 @@ pub(crate) async fn search_text(
     query: String,
     is_regex: bool,
     case_sensitive: bool,
+    replacement: Option<String>,
 ) -> Result<SearchResult, String> {
     let root = workspace
         .0
@@ -17,7 +18,15 @@ pub(crate) async fn search_text(
         .map_err(|error| error.to_string())?
         .clone()
         .ok_or("No workspace is open.")?;
-    tauri::async_runtime::spawn_blocking(move || search(&root, &query, is_regex, case_sensitive))
-        .await
-        .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        search(
+            &root,
+            &query,
+            is_regex,
+            case_sensitive,
+            replacement.as_deref(),
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

@@ -8,6 +8,7 @@ use std::{
 
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_MATCHES: usize = 500;
+const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,12 +18,35 @@ pub(crate) struct SearchMatch {
     line: usize,
     column: usize,
     text: String,
+    replacement: Option<ReplacementPreview>,
+}
+
+#[derive(Serialize)]
+struct ReplacementPreview {
+    before: String,
+    after: String,
+}
+
+#[derive(Serialize)]
+struct ReplacementEdit {
+    from: usize,
+    to: usize,
+    insert: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReplacementFile {
+    relative_path: String,
+    expected: String,
+    edits: Vec<ReplacementEdit>,
 }
 
 #[derive(Serialize)]
 pub(crate) struct SearchResult {
     matches: Vec<SearchMatch>,
     truncated: bool,
+    replacements: Vec<ReplacementFile>,
 }
 
 pub(crate) fn search(
@@ -30,10 +54,12 @@ pub(crate) fn search(
     query: &str,
     is_regex: bool,
     case_sensitive: bool,
+    replacement: Option<&str>,
 ) -> Result<SearchResult, String> {
     let mut result = SearchResult {
         matches: Vec::new(),
         truncated: false,
+        replacements: Vec::new(),
     };
     if query.is_empty() {
         return Ok(result);
@@ -47,6 +73,7 @@ pub(crate) fn search(
         .case_insensitive(!case_sensitive)
         .build()
         .map_err(|error| error.to_string())?;
+    let mut preview_bytes = 0;
     for entry in ignore::WalkBuilder::new(root)
         .require_git(false)
         .build()
@@ -69,20 +96,83 @@ pub(crate) fn search(
         };
         let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
         let content = content.replace("\r\n", "\n").replace('\r', "\n");
+        let mut offset = 0;
+        let mut edits = Vec::new();
         for (index, line) in content.split('\n').enumerate() {
-            for found in regex.find_iter(line) {
+            // Convert byte offsets once per matching line, including surrogate pairs.
+            let mut cursor = 0;
+            let mut column = 0;
+            for captures in regex.captures_iter(line) {
+                let found = captures.get(0).expect("a match always has a full capture");
+                column += line[cursor..found.start()].encode_utf16().count();
+                let length = found.as_str().encode_utf16().count();
+                cursor = found.end();
                 if result.matches.len() == MAX_MATCHES {
                     result.truncated = true;
                     return Ok(result);
                 }
+                if replacement.is_some_and(|value| {
+                    let budget = MAX_PREVIEW_BYTES.saturating_sub(preview_bytes);
+                    value.len() > budget
+                        || (is_regex
+                            && value.contains('$')
+                            && value.len().saturating_mul(found.as_str().len().max(1)) > budget)
+                }) {
+                    result.truncated = true;
+                    return Ok(result);
+                }
+                let replacement_preview = replacement.map(|replacement| {
+                    let mut insert = String::new();
+                    if is_regex {
+                        captures.expand(replacement, &mut insert);
+                    } else {
+                        insert.push_str(replacement);
+                    }
+                    let insert = insert.replace("\r\n", "\n").replace('\r', "\n");
+                    let preview = ReplacementPreview {
+                        before: found.as_str().chars().take(240).collect(),
+                        after: insert.chars().take(240).collect(),
+                    };
+                    preview_bytes += insert.len();
+                    edits.push(ReplacementEdit {
+                        from: offset + column,
+                        to: offset + column + length,
+                        insert,
+                    });
+                    preview
+                });
                 result.matches.push(SearchMatch {
                     path: path.clone(),
                     relative_path: relative_path.to_owned(),
                     line: index + 1,
-                    column: line[..found.start()].encode_utf16().count() + 1,
+                    column: column + 1,
                     text: line.trim().chars().take(240).collect(),
+                    replacement: replacement_preview,
                 });
+                column += length;
+                if preview_bytes > MAX_PREVIEW_BYTES {
+                    result.truncated = true;
+                    return Ok(result);
+                }
             }
+            offset += line.encode_utf16().count() + 1;
+        }
+        if !edits.is_empty() {
+            preview_bytes += content.len();
+            if preview_bytes > MAX_PREVIEW_BYTES {
+                result.truncated = true;
+                return Ok(result);
+            }
+            let relative_path = if cfg!(windows) {
+                relative_path.replace('\\', "/")
+            } else {
+                relative_path.to_owned()
+            };
+            result.replacements.push(ReplacementFile {
+                relative_path,
+                expected: content,
+                edits,
+            });
         }
     }
     Ok(result)
@@ -114,14 +204,41 @@ mod tests {
         fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
         fs::write(root.join("ignored.txt"), "a.b").unwrap();
         fs::write(root.join("file.txt"), "\u{feff}😀a.B\r\naXb\r\n").unwrap();
-        let result = search(&root, "a.b", false, false).unwrap();
+        let result = search(&root, "a.b", false, false, None).unwrap();
         assert_eq!(result.matches.len(), 1);
         let found = &result.matches[0];
         assert_eq!(
             (&*found.relative_path, found.line, found.column),
             ("file.txt", 1, 3)
         );
-        assert_eq!(search(&root, "a.b", true, true).unwrap().matches.len(), 1);
-        assert!(search(&root, "[", true, true).is_err());
+        assert_eq!(
+            search(&root, "a.b", true, true, None)
+                .unwrap()
+                .matches
+                .len(),
+            1
+        );
+        assert!(search(&root, "[", true, true, None).is_err());
+    }
+    #[test]
+    fn replacement_preview_expands_captures_with_normalized_utf16_offsets() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let path = root.join("file.txt");
+        fs::write(&path, "\u{feff}😀a12\r\na34").unwrap();
+        let result = search(&root, "a(\\d+)", true, true, Some("b$1")).unwrap();
+        let file = &result.replacements[0];
+        assert_eq!(file.expected, "😀a12\na34");
+        assert_eq!(
+            (
+                file.edits[0].from,
+                file.edits[0].to,
+                file.edits[0].insert.as_str()
+            ),
+            (2, 5, "b12")
+        );
+        assert_eq!(file.edits[1].from, 6);
+        assert!(!result.truncated);
+        assert_eq!(fs::read_to_string(path).unwrap(), "\u{feff}😀a12\r\na34");
     }
 }

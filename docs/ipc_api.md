@@ -106,7 +106,7 @@ export interface PersistedWorkspaceState {
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
 | `fs_remove` | `{ path }` | `void` | 確認済みのファイルまたはディレクトリを削除 |
 | `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB。ワークスペース内の `node_modules` にある型定義と設定は別枠で最大8,000件・合計32 MiB。各ファイル1 MiBまで |
-| `search_text` | `{ query, isRegex, caseSensitive }` | `{ matches: SearchMatch[], truncated: boolean }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定に従って検索。最大500件 |
+| `search_text` | `{ query, isRegex, caseSensitive, replacement? }` | `{ matches: SearchMatch[], truncated: boolean, replacements: WorkspaceEditFile[] }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定に従って検索。最大500件。置換プレビューの編集データは最大8 MiB |
 | `git_status` | `{ rootPath }` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
@@ -115,7 +115,7 @@ export interface PersistedWorkspaceState {
 
 `GitFileStatus` は `{ path, relativePath, index, worktree }`。ステータスは Git porcelain v1 の各1文字。Git コマンドは現在のワークスペースを基準に実行する。
 
-`SearchMatch` は `{ path, relativePath, line, column, text }`。行と列は1始まりで、列は UTF-16 コード単位。
+`SearchMatch` は `{ path, relativePath, line, column, text, replacement }`。置換モードでは `replacement` に変更前後の表示用テキストが入る。置換計画の `WorkspaceEditFile` は `{ relativePath, expected, edits: { from, to, insert }[] }`。正規表現の置換文字列では `$1` などのキャプチャー参照が使え、`from`・`to` は BOM と改行を正規化したファイル内容に対する0始まりの UTF-16 オフセット。行と列は1始まりで、列は UTF-16 コード単位。
 
 テキストファイルの読み書きは UTF-8（最大 1 MiB）を対象とする。`content` には BOM と改行を含め、IPC では変換せずに扱う。
 

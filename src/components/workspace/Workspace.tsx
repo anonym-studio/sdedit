@@ -120,7 +120,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   function panelParams(kind: string, cwd = root) {
     switch (kind) {
       case 'terminal': return { cwd, output, fallbackToRoot: cwd !== root, persistLayout };
-      case 'search': return { openMatch };
+      case 'search': return { openMatch, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
       case 'diff': return { root, openSource: openMatch };
       case 'problems': return { service: languageService, openSource: openMatch };
       case 'output': return { output };
@@ -128,7 +128,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   }
 
   function editorParams(file: File, document: EditorDocument, preview = false, location?: { line: number; column: number }) {
-    return { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch, applyRename };
+    return { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch, applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision) };
   }
 
   function persistLayout() {
@@ -240,17 +240,18 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     previousPreview?.api.close();
   }
 
-  async function applyRename(plan: RenamePlan, revision: number) {
+  async function applyWorkspaceEdits(files: RenamePlan['files'], revision?: number) {
     if (!api || !languageService || languageService.getRevision() !== revision) {
-      throw new Error('The project changed. Preview the rename again.');
+      throw new Error('The project changed. Preview the edits again.');
     }
     const byPath = new Map([...openDocuments()].map(document => [document.path, document]));
-    const edits = await Promise.all(plan.files.map(async file => {
+    const edits = await Promise.all(files.map(async file => {
       const path = languageService.absolutePath(file.relativePath);
+      if (!root || !workspacePathContains(root, path)) throw new Error('An edit targets a file outside the workspace.');
       const document = byPath.get(path) ?? new EditorDocument(path);
       await document.ready;
       if (!document.canApply(file.expected) || !await document.matchesDisk()) {
-        throw new Error(`The contents of ${file.relativePath} changed. Preview the rename again.`);
+        throw new Error(`The contents of ${file.relativePath} changed. Preview the edits again.`);
       }
       return { file, document, changes: ChangeSet.of(file.edits, file.expected.length) };
     }));
@@ -258,7 +259,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     const current = new Map([...openDocuments()].map(document => [document.path, document]));
     if (languageService.getRevision() !== revision || edits.some(({ file, document }) =>
       current.get(document.path) !== byPath.get(document.path) || !document.canApply(file.expected))) {
-      throw new Error('The project changed. Preview the rename again.');
+      throw new Error('The project changed. Preview the edits again.');
     }
 
     for (const { document, changes } of edits) document.applyChanges(changes);

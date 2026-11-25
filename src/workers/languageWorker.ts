@@ -2,7 +2,7 @@ import ts from 'typescript';
 import {
   isTypeScriptOrJavaScript,
   type LanguageProject, type LanguageRequest, type LanguageResponse,
-  type SymbolLocation, type TypeDiagnostic, type ProjectProblems, type RenameFile, type RenamePlan,
+  type SymbolLocation, type TypeDiagnostic, type ProjectProblems, type WorkspaceEditFile, type RenamePlan,
 } from '../services/languageProtocol';
 
 const workspace = '/workspace';
@@ -234,7 +234,7 @@ function runAction(service: ts.LanguageService, path: string, request: Exclude<L
       if (!info.canRename) return { files: [], error: info.localizedErrorMessage } satisfies RenamePlan;
       if (truncated) return { files: [], error: 'Rename requires a complete workspace snapshot.' } satisfies RenamePlan;
       const targets = service.findRenameLocations(path, position, false, false, { providePrefixAndSuffixTextForRename: true });
-      const files = new Map<string, RenameFile>();
+      const files = new Map<string, WorkspaceEditFile>();
       for (const target of targets ?? []) {
         const prefix = workspace + '/';
         const expected = readFile(target.fileName);
