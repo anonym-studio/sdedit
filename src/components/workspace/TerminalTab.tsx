@@ -10,7 +10,7 @@ import { droppedText, quotePaths, workspacePathsType } from '../../services/term
 
 type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; output?: WorkspaceOutput }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void }>) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
 
@@ -47,6 +47,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     function updateTitle() {
       const label = [processName || shellTitle || 'Terminal', terminalCwd].filter(Boolean).join(' · ');
       if (api.title !== label) api.setTitle(label);
+      if (api.getParameters()?.restoreCwd !== terminalCwd) {
+        api.updateParameters({ restoreCwd: terminalCwd });
+        params.persistLayout?.();
+      }
     }
 
     async function refreshMetadata() {
@@ -95,9 +99,15 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       fit.fit();
       if (creation) return;
       const initialSize = { cols: terminal.cols, rows: terminal.rows };
-      creation = invoke('pty_create', { cwd, sessionId, ...initialSize, events }).then(() => {
+      creation = invoke<string>('pty_create', {
+        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot,
+      }).then(startedCwd => {
         if (disposed) return;
         ready = true;
+        if (startedCwd && terminalCwd === cwd) {
+          terminalCwd = startedCwd;
+          updateTitle();
+        }
         void refreshMetadata();
         if (initialSize.cols !== terminal.cols || initialSize.rows !== terminal.rows) {
           enqueue('pty_resize', { cols: terminal.cols, rows: terminal.rows });
@@ -210,7 +220,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       terminal.dispose();
       void creation?.then(() => invoke('pty_kill', { sessionId })).catch(() => undefined);
     };
-  }, [api, params.cwd, params.output]);
+  }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout]);
 
   return <div className="terminal-panel">
     {error && <p className="notice" role="alert">{error}</p>}

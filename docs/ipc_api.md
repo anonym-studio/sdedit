@@ -60,7 +60,7 @@ export interface TabItem {
 
 ### 1.2 ワークスペース永続化スキーマ（Phase 2）
 
-レイアウトはプロジェクトルートをキーとしてアプリのユーザーデータ領域に保存する。復元時は `initialCwd` で新規シェルを起動する。
+レイアウトはプロジェクトルートをキーとして、アプリの WebView のローカルストレージに保存する。復元時は `initialCwd` で新規シェルを起動し、作業ディレクトリが使えないときはワークスペースのルートを使用する。保存対象はペイン配置、タブの種類と開いているファイルのパス、ターミナルの開始ディレクトリ、Explorer の幅と表示状態。
 
 ```typescript
 export interface PersistedWorkspaceState {
@@ -88,7 +88,7 @@ export interface PersistedWorkspaceState {
 
 | コマンド名 | 引数 | 戻り値 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `pty_create` | `{ cwd, sessionId, cols, rows, events }` | `void` | ワークスペース内のディレクトリで新規PTYを起動。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
+| `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
 | `pty_write` | `{ sessionId, data }` | `void` | PTY標準入力へキー入力・文字列を送信 |
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
 | `pty_metadata` | `{ sessionId }` | `{ cwd: string \| null, process: string \| null }` | シェルのCWDとフォアグラウンドプロセス名を取得（macOS・Linux） |

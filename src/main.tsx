@@ -6,6 +6,7 @@ import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry'
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
+import { readWorkspaceState } from './services/workspaceState';
 import { parentPath } from './services/filePaths';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { quotePaths, workspacePathsType } from './services/terminalPaste';
@@ -100,6 +101,7 @@ function App() {
       closing = true;
       try {
         if (!workspace.current || await workspace.current.confirmClose()) {
+          workspace.current?.persistLayout();
           await invoke('exit_workspace');
         }
       } catch (error) {
@@ -238,11 +240,14 @@ function App() {
     setError(undefined);
     try {
       if (workspace.current && !await workspace.current.confirmClose()) return;
+      workspace.current?.persistLayout();
       const path = await invoke<string | null>('open_workspace');
       if (path === null) return;
       generation.current += 1;
       setRoot(path);
-      setSidebar(true);
+      const saved = readWorkspaceState(path);
+      setSidebar(saved?.sidebarVisible !== false);
+      setSidebarWidth(typeof saved?.sidebarWidth === 'number' && saved.sidebarWidth >= 130 && saved.sidebarWidth <= 360 ? saved.sidebarWidth : 240);
       setDirectories({});
       setGitFiles(new Map());
       setDirectoryUpdates(new Set());
@@ -319,7 +324,7 @@ function App() {
         {root && sidebar && <SidebarResize width={sidebarWidth} onResize={setSidebarWidth} />}
         <Workspace key={workspaceVersion} ref={workspace} root={root}
           openQuickly={() => setQuickOpen(true)}
-          chooseFolder={chooseFolder} choosing={choosing}
+          chooseFolder={chooseFolder} choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
       {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}

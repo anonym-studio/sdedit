@@ -12,24 +12,31 @@ pub async fn pty_create(
     cols: u16,
     rows: u16,
     events: Channel<PtyEvent>,
+    fallback_to_root: Option<bool>,
     workspace: State<'_, Workspace>,
     ptys: State<'_, PtyManager>,
-) -> Result<(), PtyError> {
+) -> Result<PathBuf, PtyError> {
     let root = workspace
         .0
         .lock()
         .map_err(|error| PtyError::OperationFailed(error.to_string()))?;
-    let cwd = cwd
-        .canonicalize()
-        .map_err(|error| PtyError::OperationFailed(error.to_string()))?;
-    if !cwd.is_dir() || !root.as_ref().is_some_and(|root| cwd.starts_with(root)) {
-        return Err(PtyError::OperationFailed(
-            "Select a directory in the workspace.".into(),
-        ));
-    }
+    let root = root
+        .as_ref()
+        .ok_or_else(|| PtyError::OperationFailed("No workspace is open.".into()))?;
+    let cwd = match cwd.canonicalize() {
+        Ok(path) if path.is_dir() && path.starts_with(root) => path,
+        _ if fallback_to_root == Some(true) => root.clone(),
+        Err(error) => return Err(PtyError::OperationFailed(error.to_string())),
+        Ok(_) => {
+            return Err(PtyError::OperationFailed(
+                "Select a directory in the workspace.".into(),
+            ))
+        }
+    };
     ptys.create(session_id, &cwd, cols, rows, move |event| {
         events.send(event).is_ok()
-    })
+    })?;
+    Ok(cwd)
 }
 
 #[tauri::command]

@@ -15,6 +15,7 @@ import { TerminalTab } from './TerminalTab';
 import type { EditorParams } from './EditorTab';
 import { parentPath } from '../../services/filePaths';
 import type { RenamePlan } from '../../services/languageProtocol';
+import { readWorkspaceState, workspacePathContains, writeWorkspaceState } from '../../services/workspaceState';
 import { WorkspaceLanguageService } from '../../services/languageService';
 import { EditorDocument } from '../../services/editorDocument';
 
@@ -25,6 +26,7 @@ export type WorkspaceHandle = {
   openFile(file: File, preview?: boolean): void;
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
+  persistLayout(): void;
 };
 
 function FileTab(props: IDockviewPanelHeaderProps<EditorParams>) {
@@ -71,18 +73,23 @@ const splitKeys: Partial<Record<string, Direction>> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'above', ArrowDown: 'below',
 };
 
-export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, choosing }: {
+export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
   root?: string;
   openQuickly: () => void;
   chooseFolder: () => void;
   choosing: boolean;
+  sidebarVisible: boolean;
+  sidebarWidth: number;
   toggleSidebar?: () => void;
 }) {
   const [api, setApi] = useState<DockviewApi>();
   const [hasPanel, setHasPanel] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const nextId = useRef(0);
+  const restored = useRef(false);
+  const sidebarState = useRef({ sidebarVisible, sidebarWidth });
+  useEffect(() => { sidebarState.current = { sidebarVisible, sidebarWidth }; }, [sidebarVisible, sidebarWidth]);
 
   const output = useMemo(() => new WorkspaceOutput(), []);
   useEffect(() => {
@@ -110,6 +117,77 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     };
   }, [api]);
 
+  function panelParams(kind: string, cwd = root) {
+    switch (kind) {
+      case 'terminal': return { cwd, output, fallbackToRoot: cwd !== root, persistLayout };
+      case 'search': return { openMatch };
+      case 'diff': return { root, openSource: openMatch };
+      case 'problems': return { service: languageService, openSource: openMatch };
+      case 'output': return { output };
+    }
+  }
+
+  function editorParams(file: File, document: EditorDocument, preview = false, location?: { line: number; column: number }) {
+    return { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch, applyRename };
+  }
+
+  function persistLayout() {
+    if (!api || !root || !restored.current) return;
+    const sidebar = sidebarState.current;
+    writeWorkspaceState(api, root, sidebar.sidebarVisible, sidebar.sidebarWidth);
+  }
+
+  useEffect(() => {
+    if (!api || !root) return;
+    const saved = readWorkspaceState(root);
+    if (saved && !api.panels.length) {
+      try {
+        const documents = new Map<string, EditorDocument>();
+        const layout = saved.dockviewLayout;
+        if (Object.keys(layout.panels).length !== saved.tabs.length || new Set(saved.tabs.map(tab => tab.id)).size !== saved.tabs.length) {
+          throw new Error('Invalid workspace layout.');
+        }
+        for (const tab of saved.tabs) {
+          const state = layout.panels[tab.id];
+          if (!Object.hasOwn(layout.panels, tab.id) || state.contentComponent !== tab.kind || (tab.kind !== 'editor' && !Object.hasOwn(titles, tab.kind))) throw new Error('Invalid workspace layout.');
+          if (tab.kind === 'editor') {
+            const path = tab.filePath;
+            if (!path || !workspacePathContains(root, path)) throw new Error('Invalid editor path.');
+            const document = documents.get(path) ?? new EditorDocument(path);
+            documents.set(path, document);
+            state.params = editorParams({ path, name: tab.title }, document);
+          } else {
+            const cwd = tab.initialCwd && workspacePathContains(root, tab.initialCwd) ? tab.initialCwd : root;
+            state.params = panelParams(tab.kind, cwd);
+          }
+          const id = Number(tab.id);
+          if (Number.isSafeInteger(id) && id < Number.MAX_SAFE_INTEGER) nextId.current = Math.max(nextId.current, id);
+        }
+        api.fromJSON(layout);
+      } catch {
+        api.clear();
+      }
+    }
+    restored.current = true;
+    setHasPanel(Boolean(api.activePanel));
+    let timer: number | undefined;
+    const queueSave = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(persistLayout, 180);
+    };
+    const layout = api.onDidLayoutChange(queueSave);
+    const active = api.onDidActivePanelChange(queueSave);
+    window.addEventListener('pagehide', persistLayout);
+    return () => {
+      layout.dispose();
+      active.dispose();
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', persistLayout);
+    };
+  }, [api, root]);
+
+  useEffect(() => { persistLayout(); }, [sidebarVisible, sidebarWidth]);
+
   function addTab(kind: keyof typeof titles) {
     if (kind === 'problems' && !languageService) return;
     if (kind !== 'terminal' && kind !== 'settings') {
@@ -120,11 +198,9 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         return;
       }
     }
-    const terminal = kind === 'terminal';
     api?.addPanel({
       id: String(++nextId.current), component: kind, title: titles[kind],
-      params: terminal ? { cwd: root, output } : kind === 'search' ? { openMatch } : kind === 'diff' ? { root, openSource: openMatch }
-        : kind === 'problems' ? { service: languageService, openSource: openMatch } : kind === 'output' ? { output } : undefined,
+      params: panelParams(kind),
       renderer: kind === 'settings' ? undefined : 'always',
     });
     if (kind !== 'settings') api?.focus();
@@ -158,7 +234,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       ?? prepared ?? new EditorDocument(file.path);
     api.addPanel({
       id: String(++nextId.current), component: 'editor', title: file.name,
-      params: { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch, applyRename }, renderer: 'always',
+      params: editorParams(file, document, preview, location), renderer: 'always',
       position: active ? { referencePanel: active.id, direction: 'within' } : undefined,
     });
     previousPreview?.api.close();
@@ -214,6 +290,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       }
     },
     openFile,
+    persistLayout,
   }), [api]);
 
   function split(direction: Direction) {
