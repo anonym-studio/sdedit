@@ -9,7 +9,7 @@ import { Channel, errorMessage, getCurrentWebview, invoke, listen } from '../../
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
-import { quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
+import { hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
 export type TerminalLaunch = { program: string; args: string[] };
 
@@ -201,7 +201,12 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     function paste(text: string) {
       if (!text || !ready || disposed || exited) return;
+      if (hasTerminalInputControls(text)) {
+        setError('Cannot paste text that contains terminal control characters.');
+        return;
+      }
       if (/[\r\n]/.test(text) && !window.confirm('Paste this text with line breaks?\n\n' + text)) return;
+      setError(undefined);
       api.setActive();
       terminal.focus();
       terminal.paste(text);

@@ -42,3 +42,4 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - ドロップ修正を含む macOS arm64 の `sdedit.app` を `npm run bundle:macos` で生成し、署名の検証が通過した。
 - Windows CI の初回 PowerShell テストでは、終了処理のタイムアウトが通知の検証結果を覆っていた。Windows で作業ディレクトリの通知に使われる OSC 9;9 を既定 PowerShell から送り、OSC 7 も受理するようにした。ConPTY テストは通知に失敗した場合の端末出力を表示するようにした。[最初の失敗ログ](https://github.com/anonym-studio/sdedit/actions/runs/45868326844) · [Windows Terminal のシェル連携仕様](https://github.com/MicrosoftDocs/terminal/blob/main/TerminalDocs/tutorials/shell-integration.md)
 - 利用者が macOS 実機でターミナルへのパス入力を確認した。通常の絶対パスはクオートせず、空白やシェルの特殊文字を含むパスは1つの引数として渡すためにクオートするよう変更した。ユーザーが示した実例、日本語のみ、空白・シェル展開文字を含むケースを比較し、Windows PowerShell の形式も検証した。
+- ターミナルへのドロップとクリップボード貼り付けで、NUL・ESC などの端末制御文字を拒否し、画面に理由を表示するようにした。通常の日本語とタブは入力でき、改行のある入力は確認する。制御文字の判定を Node.js で検証した。
