@@ -33,7 +33,16 @@ pub async fn pty_create(
             ))
         }
     };
-    ptys.create(session_id, &cwd, cols, rows, move |event| {
+    #[cfg(unix)]
+    let control = workspace
+        .2
+        .lock()
+        .map_err(|error| PtyError::OperationFailed(error.to_string()))?
+        .as_ref()
+        .map(|server| server.socket_path());
+    #[cfg(not(unix))]
+    let control = None;
+    ptys.create(session_id, &cwd, cols, rows, control, move |event| {
         events.send(event).is_ok()
     })?;
     Ok(cwd)

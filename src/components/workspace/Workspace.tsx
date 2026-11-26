@@ -1,3 +1,4 @@
+import { listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
 import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
 import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
@@ -223,6 +224,23 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     }
     return files;
   }
+
+  useEffect(() => {
+    if (!root || !api || !window.__TAURI__) return;
+    let disposed = false;
+    const subscription = listen<{ action: 'open'; root: string; path: string; line: number; column: number }>(
+      'control:action', ({ payload }) => {
+        if (!disposed && payload.root === root && payload.action === 'open') {
+          openMatch({ ...payload, relativePath: payload.path });
+        }
+      },
+    );
+    void subscription.catch(() => undefined);
+    return () => {
+      disposed = true;
+      void subscription.then(unlisten => unlisten()).catch(() => undefined);
+    };
+  }, [api, root]);
 
   function openMatch({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });

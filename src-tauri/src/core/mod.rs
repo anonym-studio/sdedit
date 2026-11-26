@@ -1,3 +1,5 @@
+#[cfg(unix)]
+pub mod control_server;
 pub mod file_watcher;
 pub mod files;
 pub mod git;

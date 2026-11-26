@@ -16,6 +16,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 struct Workspace(
     Mutex<Option<PathBuf>>,
     Mutex<Option<notify::RecommendedWatcher>>,
+    #[cfg(unix)] Mutex<Option<core::control_server::ControlServer>>,
 );
 
 #[derive(Serialize)]
@@ -49,12 +50,59 @@ async fn open_workspace(
         return Ok(None);
     }
     let watcher = watch_workspace(app.clone(), &root)?;
+    #[cfg(unix)]
+    let control = start_control(&app, &root)?;
     let mut active_root = workspace.0.lock().map_err(|error| error.to_string())?;
     let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
     ptys.kill_all();
     *active_root = Some(root.clone());
     *active_watcher = Some(watcher);
+    #[cfg(unix)]
+    {
+        *workspace.2.lock().map_err(|error| error.to_string())? = Some(control);
+    }
     Ok(Some(root))
+}
+
+#[cfg(unix)]
+fn start_control(
+    app: &tauri::AppHandle,
+    root: &std::path::Path,
+) -> Result<core::control_server::ControlServer, String> {
+    use sdedit_control::Request;
+    let app = app.clone();
+    let root = root.to_path_buf();
+    core::control_server::ControlServer::start(move |request| {
+        let workspace = app.state::<Workspace>();
+        let current = workspace.0.lock().map_err(|error| error.to_string())?;
+        if current.as_ref() != Some(&root) {
+            return Err("The workspace has changed.".into());
+        }
+        match request {
+            Request::Ping => Ok(()),
+            Request::Open { path, line, column } => {
+                if !path.is_absolute() {
+                    return Err("Expected an absolute file path.".into());
+                }
+                let path = path.canonicalize().map_err(|error| error.to_string())?;
+                if !path.starts_with(&root) || !path.is_file() {
+                    return Err("Select a file inside the workspace.".into());
+                }
+                if line == Some(0) || column == Some(0) {
+                    return Err("Line and column start at 1.".into());
+                }
+                app.emit(
+                    "control:action",
+                    serde_json::json!({
+                        "action": "open", "root": root, "path": path,
+                        "line": line.unwrap_or(1), "column": column.unwrap_or(1),
+                    }),
+                )
+                .map_err(|error| error.to_string())
+            }
+        }
+    })
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -172,7 +220,13 @@ fn main() {
                 api.prevent_exit();
                 let _ = app.emit("workspace:close-requested", ());
             }
-            tauri::RunEvent::Exit => app.state::<PtyManager>().kill_all(),
+            tauri::RunEvent::Exit => {
+                app.state::<PtyManager>().kill_all();
+                #[cfg(unix)]
+                if let Ok(mut control) = app.state::<Workspace>().2.lock() {
+                    control.take();
+                }
+            }
             _ => {}
         });
 }

@@ -131,7 +131,7 @@ export interface PersistedWorkspaceState {
 | `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
 | `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove' }` | ワークスペース内のファイル変更通知。UI 側でパスを約120 ms 単位で集約する |
 | `git:changed` | `string` | アプリのステージ操作が成功したワークスペースのルートパス |
-| `control:action` | `ControlActionPayload` | 外部CLIソケット経由で受信したUI操作指示 |
+| `control:action` | `{ action: "open", root, path, line, column }` | ローカルソケットが受理したファイル表示要求。行・列は1始まり |
 
 ### 2.3 PTY 出力チャネル
 

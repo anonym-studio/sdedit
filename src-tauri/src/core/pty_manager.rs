@@ -66,6 +66,7 @@ impl PtyManager {
         cwd: &Path,
         cols: u16,
         rows: u16,
+        control: Option<std::path::PathBuf>,
         send: impl Fn(PtyEvent) -> bool + Send + 'static,
     ) -> Result<(), PtyError> {
         let mut command = if cfg!(windows) {
@@ -78,6 +79,11 @@ impl PtyManager {
         command.cwd(cwd);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
+        command.env_remove(sdedit_control::SOCKET_ENV);
+        if let Some(socket) = control {
+            command.env(sdedit_control::SOCKET_ENV, socket);
+            command.env("APP_PANE_ID", &id);
+        }
         self.spawn(id, cols, rows, command, send)
     }
 

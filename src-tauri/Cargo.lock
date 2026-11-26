@@ -3286,13 +3286,23 @@ dependencies = [
  "open",
  "portable-pty",
  "regex",
+ "sdedit-control",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tempfile",
+]
+
+[[package]]
+name = "sdedit-control"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

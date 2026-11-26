@@ -49,6 +49,10 @@ cargo run --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
 `npm run dev` ではブラウザーで基本画面を確認できます。ローカルのフォルダーとファイルを開くにはデスクトップアプリを起動してください。
 
+## ローカル制御 CLI
+
+macOS／Linux では `cargo install --path cli` で `wsctl` をインストールできます。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを指定行・列に開きます。
+
 ## 設計資料
 
 - [要件定義](docs/requirements.md) — 機能と開発フェーズ
