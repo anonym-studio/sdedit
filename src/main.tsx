@@ -10,7 +10,7 @@ import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readWorkspaceState } from './services/workspaceState';
 import { parentPath } from './services/filePaths';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
-import { quotePaths, workspacePathsType } from './services/terminalPaste';
+import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
 import './style.css';
 
 type FileNode = { name: string; path: string; isDirectory: boolean };
@@ -47,10 +47,12 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
               draggable
               onDragStart={event => {
                 const paths = selected.has(file.path) ? [...selected] : [file.path];
+                startWorkspacePathDrag(paths);
                 event.dataTransfer.effectAllowed = 'copy';
                 event.dataTransfer.setData(workspacePathsType, JSON.stringify(paths));
                 event.dataTransfer.setData('text/plain', quotePaths(paths));
               }}
+              onDragEnd={endWorkspacePathDrag}
               onDoubleClick={() => { if (!file.isDirectory) open(file, false); }}
               onClick={event => {
                 const additive = event.ctrlKey || event.metaKey || event.shiftKey;

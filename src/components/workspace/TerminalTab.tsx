@@ -9,7 +9,7 @@ import { Channel, errorMessage, getCurrentWebview, invoke, listen } from '../../
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
-import { droppedText, quotePaths, workspacePathsType } from '../../services/terminalPaste';
+import { quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
 export type TerminalLaunch = { program: string; args: string[] };
 
@@ -232,7 +232,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (!event.dataTransfer || !event.dataTransfer.types.some(type => type === workspacePathsType || type === 'text/plain')) return;
       event.preventDefault();
       event.stopPropagation();
-      paste(droppedText(event.dataTransfer));
+      const text = event.dataTransfer.types.includes(workspacePathsType)
+        ? quotePaths(takeWorkspacePathDrag()) : event.dataTransfer.getData('text/plain');
+      paste(text);
     }
 
     const nativeDrop = window.__TAURI__ && getCurrentWebview().onDragDropEvent(({ payload }) => {
@@ -241,13 +243,16 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         clearDropTarget();
         return;
       }
-      const target = document.elementFromPoint(
-        payload.position.x / devicePixelRatio, payload.position.y / devicePixelRatio,
-      );
+      // Wry's WKWebView reports AppKit points even though the Tauri payload calls them physical pixels.
+      const scale = /Mac/.test(navigator.platform) ? 1 : devicePixelRatio;
+      const target = document.elementFromPoint(payload.position.x / scale, payload.position.y / scale);
       const over = element.contains(target);
       clearDropTarget();
       if (payload.type === 'drop') {
-        if (over) paste(quotePaths(payload.paths));
+        if (over) {
+          const paths = payload.paths.length ? payload.paths : takeWorkspacePathDrag();
+          paste(quotePaths(paths));
+        }
       } else if (over) {
         element.dataset.dropTarget = 'true';
       }
