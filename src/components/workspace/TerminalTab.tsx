@@ -70,10 +70,19 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     let shellTitle = '';
     let metadataPending = false;
     let nextDetails = 0;
+    const recentNotifications = new Map<Attention['kind'], number>();
 
     function notify(kind: Attention['kind'], message: string) {
-      if (api.isActive && api.isGroupActive && document.hasFocus()) return;
+      const focused = document.hasFocus();
+      if (api.isActive && api.isGroupActive && focused) return;
       params.attention?.set(api.id, { kind, message });
+      const now = performance.now();
+      if (!focused && now - (recentNotifications.get(kind) ?? -Infinity) >= 3000) {
+        recentNotifications.set(kind, now);
+        void invoke('notify_terminal_background', { kind }).catch(error => {
+          if (!disposed) output?.append('system', 'System', `Could not send OS notification: ${errorMessage(error)}\n`);
+        });
+      }
     }
 
     function acknowledge() {

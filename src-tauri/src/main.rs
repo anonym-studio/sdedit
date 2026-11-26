@@ -128,6 +128,7 @@ async fn open_http_url(url: String) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(Workspace::default())
         .manage(PtyManager::default())
         .on_window_event(|window, event| {
@@ -155,6 +156,7 @@ fn main() {
             confirm_document_close,
             confirm_document_reload,
             open_http_url,
+            commands::notification::notify_terminal_background,
             pty_create,
             pty_write,
             pty_resize,
