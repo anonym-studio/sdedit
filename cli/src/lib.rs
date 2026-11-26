@@ -1,9 +1,36 @@
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::{
+    io::{self, BufRead, BufReader, Read, Write},
+    path::PathBuf,
+};
 
 pub const MAX_MESSAGE: u64 = 16 * 1024;
 pub const PANE_ENV: &str = "APP_PANE_ID";
 pub const SOCKET_ENV: &str = "APP_CONTROL_SOCKET";
+
+pub fn read_message<T: DeserializeOwned>(stream: impl Read) -> io::Result<T> {
+    let mut line = Vec::new();
+    BufReader::new(stream.take(MAX_MESSAGE)).read_until(b'\n', &mut line)?;
+    if line.pop() != Some(b'\n') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Missing newline or message exceeds size limit.",
+        ));
+    }
+    serde_json::from_slice(&line).map_err(io::Error::other)
+}
+
+pub fn write_message(mut stream: impl Write, message: &impl Serialize) -> io::Result<()> {
+    let mut line = serde_json::to_vec(message).map_err(io::Error::other)?;
+    if line.len() as u64 >= MAX_MESSAGE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Message is too large.",
+        ));
+    }
+    line.push(b'\n');
+    stream.write_all(&line)
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -59,4 +86,22 @@ pub enum Direction {
 pub struct Launch {
     pub program: String,
     pub args: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounds_frames_including_the_required_newline() {
+        let value = "x".repeat(MAX_MESSAGE as usize - 3);
+        let mut frame = Vec::new();
+        write_message(&mut frame, &value).unwrap();
+        assert_eq!(frame.len() as u64, MAX_MESSAGE);
+        assert_eq!(read_message::<String>(&frame[..]).unwrap(), value);
+        assert!(read_message::<String>(&frame[..frame.len() - 1]).is_err());
+        assert!(write_message(Vec::new(), &(value + "x")).is_err());
+        frame.insert(1, b'x');
+        assert!(read_message::<String>(&frame[..]).is_err());
+    }
 }

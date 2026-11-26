@@ -1,13 +1,10 @@
 #[cfg(unix)]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     use sdedit_control::{
-        Direction, Launch, NoticeKind, Request, Response, MAX_MESSAGE, PANE_ENV, SOCKET_ENV,
+        read_message, write_message, Direction, Launch, NoticeKind, Request, Response, PANE_ENV,
+        SOCKET_ENV,
     };
-    use std::{
-        io::{BufRead, BufReader, Read, Write},
-        os::unix::net::UnixStream,
-        time::Duration,
-    };
+    use std::{os::unix::net::UnixStream, time::Duration};
 
     let mut args = std::env::args_os().skip(1);
     let command = args.next();
@@ -80,17 +77,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut stream = UnixStream::connect(path)?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
-    let message = serde_json::to_vec(&request)?;
-    if message.len() as u64 >= MAX_MESSAGE {
-        return Err("Request is too large.".into());
-    }
-    stream.write_all(&message)?;
-    stream.write_all(b"\n")?;
-    let mut response = String::new();
-    BufReader::new(stream)
-        .take(MAX_MESSAGE)
-        .read_line(&mut response)?;
-    let response: Response = serde_json::from_str(&response)?;
+    write_message(&mut stream, &request)?;
+    let response: Response = read_message(stream)?;
     if let Some(error) = response.error {
         return Err(error.into());
     }

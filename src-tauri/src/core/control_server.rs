@@ -1,6 +1,5 @@
-use sdedit_control::{Request, Response, MAX_MESSAGE};
+use sdedit_control::{read_message, write_message, Request, Response};
 use std::{
-    io::{BufRead, BufReader, Read, Write},
     os::unix::{
         fs::PermissionsExt,
         net::{UnixListener, UnixStream},
@@ -72,29 +71,21 @@ fn serve(
     let timeout = Some(Duration::from_secs(1));
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
-    let mut line = Vec::new();
-    BufReader::new(&stream)
-        .take(MAX_MESSAGE)
-        .read_until(b'\n', &mut line)?;
-    let outcome = if line.last() == Some(&b'\n') {
-        serde_json::from_slice(&line)
-            .map_err(|error| error.to_string())
-            .and_then(handle)
-    } else {
-        Err("Missing newline or request exceeds size limit.".into())
-    };
-    serde_json::to_writer(
+    let outcome = read_message(&stream)
+        .map_err(|error| error.to_string())
+        .and_then(handle);
+    write_message(
         &mut stream,
         &Response {
             error: outcome.err(),
         },
-    )?;
-    stream.write_all(b"\n")
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
 
     #[test]
     fn accepts_one_json_request_and_removes_the_socket_on_drop() {
