@@ -247,12 +247,17 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           const terminal = api.panels.find(panel => panel.view.contentComponent === 'terminal'
             && panel.params?.sessionId === payload.pane);
           if (!terminal) return;
-          const groupId = controlEditorGroups.current.get(terminal.group.id);
-          const reference = groupId && api.getGroup(groupId)?.panels[0];
           if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+          const groupId = controlEditorGroups.current.get(terminal.group.id);
+          const group = groupId ? api.getGroup(groupId) : undefined;
+          const reference = group?.panels.find(panel => panel.view.contentComponent === 'editor');
+          const terminalBounds = terminal.group.element.getBoundingClientRect();
+          const editorBounds = reference?.group.element.getBoundingClientRect();
+          const adjacent = editorBounds && Math.abs(terminalBounds.right - editorBounds.left) <= 2
+            && terminalBounds.top < editorBounds.bottom && editorBounds.top < terminalBounds.bottom;
           const file = { path: payload.path, name: payload.path.split(/[/\\]/).at(-1) ?? payload.path };
           const editor = openFile(file, false, { line: payload.line, column: payload.column }, undefined,
-            reference ? { reference, direction: 'within' } : { reference: terminal, direction: 'right' });
+            reference && adjacent ? { reference, direction: 'within' } : { reference: terminal, direction: 'right' });
           if (editor) controlEditorGroups.current.set(terminal.group.id, editor.group.id);
         } else {
           const parent = api.panels.find(panel => panel.view.contentComponent === 'terminal' && panel.params?.sessionId === payload.pane);
