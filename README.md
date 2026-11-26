@@ -37,17 +37,53 @@ Git がインストールされている環境では、Git Changes タブで作�
 | 次のターミナル通知へ移動 | `Cmd/Ctrl+Shift+J` |
 | Explorer を表示・非表示 | `Cmd/Ctrl+B` |
 
-## ローカル起動
+## 環境別のビルド
 
-Node.js 22とRustを使用します。OSごとのTauriのビルド依存関係を用意してから、リポジトリのルートで実行してください。
+共通で Node.js 22.12 以降の 22.x（npm 同梱）と、rustup で導入した Rust stable を用意してください。Rust 1.95 で確認しています。以下のコマンドは、依存関係のインストールを除き、リポジトリのルートで実行します。
+
+### macOS
+
+Xcode Command Line Tools を用意します。macOS のシステム WebView を使用します。
+
+```sh
+xcode-select --install
+```
+
+### Windows
+
+Visual Studio Build Tools の「C++ によるデスクトップ開発」ワークロードと Microsoft Edge WebView2 Runtime を用意します。Rust は MSVC ツールチェーンを使用します。次は x64 の PowerShell で作業する場合の例です。
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-msvc
+rustup override set stable-x86_64-pc-windows-msvc
+```
+
+### Linux
+
+グラフィカルなデスクトップ環境と WebKitGTK 4.1 の開発ライブラリを用意します。Debian／Ubuntu 系では以下の依存関係をインストールします。ほかのディストリビューションのパッケージ名や Windows のツール導入手順は、[Tauri v2 の前提条件](https://v2.tauri.app/start/prerequisites/) を参照してください。
+
+```sh
+sudo apt update
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev \
+  libssl-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev curl wget file
+```
+
+### 共通のビルドと起動
 
 ```sh
 npm ci
 npm run build
-cargo run --manifest-path src-tauri/Cargo.toml --features custom-protocol
+cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol
 ```
 
-`npm run dev` ではブラウザーで基本画面を確認できます。ローカルのフォルダーとファイルを開くにはデスクトップアプリを起動してください。
+| 環境 | 生成ファイル | 起動コマンド |
+| --- | --- | --- |
+| macOS／Linux | `src-tauri/target/release/sdedit` | `./src-tauri/target/release/sdedit` |
+| Windows（PowerShell） | `src-tauri/target/release/sdedit.exe` | `.\src-tauri\target\release\sdedit.exe` |
+
+現在の設定（`bundle.active: false`）では、Cargo は実行ファイルを生成します。配布用のアプリバンドルやインストーラーの生成は無効です。
+
+開発中は `npm run build` の後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` でデバッグビルドを起動できます。`npm run dev` はブラウザーでの UI 確認に使えます。ローカルのフォルダーとファイルを開くにはデスクトップアプリを起動してください。
 
 ## ローカル制御 CLI
 
