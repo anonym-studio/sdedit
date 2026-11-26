@@ -79,7 +79,12 @@ impl PtyManager {
             command
         } else if cfg!(windows) {
             let mut command = CommandBuilder::new("powershell.exe");
-            command.arg("-NoLogo");
+            command.args([
+                "-NoLogo",
+                "-NoExit",
+                "-Command",
+                include_str!("powershell_prompt.ps1"),
+            ]);
             command
         } else {
             CommandBuilder::new_default_prog()
@@ -280,6 +285,57 @@ fn bundled_control_path(
             .chain(inherited_paths.filter(|path| path != directory)),
     )
     .ok()
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn default_powershell_reports_directory_changes() {
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+
+    let manager = PtyManager::default();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("sub dir")).unwrap();
+    let (send, receive) = mpsc::channel();
+    manager
+        .create(
+            "prompt".into(),
+            root.path(),
+            100,
+            30,
+            None,
+            None,
+            move |event| send.send(event).is_ok(),
+        )
+        .unwrap();
+
+    let wait_for = |needle: &str| {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let mut output = Vec::new();
+        while let Ok(PtyEvent::Output { data }) =
+            receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            output.extend(data);
+            if String::from_utf8_lossy(&output).contains(needle) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+        }
+        false
+    };
+    let first = wait_for("\u{1b}]7;file:///");
+    let changed = first
+        && manager
+            .write("prompt", "Set-Location -LiteralPath 'sub dir'\r")
+            .is_ok()
+        && wait_for("/sub%20dir");
+    manager.kill("prompt").unwrap();
+    assert!(first, "PowerShell did not report its initial directory");
+    assert!(changed, "PowerShell did not report the changed directory");
 }
 
 #[cfg(all(test, unix))]

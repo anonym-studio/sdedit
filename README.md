@@ -96,7 +96,7 @@ open src-tauri/target/release/bundle/macos/sdedit.app
 
 ## Windows の端末メタデータ
 
-Windows 版は、シェルが `OSC 7` でローカルのファイル URI を通知すると、ワークスペース内の作業ディレクトリと Git 情報を端末に反映します。PowerShell で一度通知するには、ワークスペース内のディレクトリで次を実行します。ディレクトリの変更に合わせて更新する場合は、使用中のプロンプトから同じ通知を送ります。
+Windows 版の既定 PowerShell は、プロンプトの表示時に `OSC 7` で作業ディレクトリを通知します。sdedit はワークスペース内の作業ディレクトリと Git 情報を端末に反映します。明示的に起動した PowerShell から同じ通知を送るには、ワークスペース内のディレクトリで次を実行します。
 
 ```powershell
 $uri = [uri]::new((Get-Location).ProviderPath).AbsoluteUri
