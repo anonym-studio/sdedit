@@ -12,6 +12,14 @@ import { droppedText, quotePaths, workspacePathsType } from '../../services/term
 
 type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
 
+type PtyMetadata = {
+  cwd: string | null;
+  process: string | null;
+  gitBranch: string | null;
+  gitWorktree: string | null;
+  ports: number[] | null;
+};
+
 const emptyAttention = new Map<string, Attention>();
 const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
@@ -19,6 +27,7 @@ const noSubscription = () => () => {};
 export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
+  const [details, setDetails] = useState<Pick<PtyMetadata, 'gitBranch' | 'gitWorktree' | 'ports'>>();
   const attention = useSyncExternalStore(
     params.attention?.subscribe ?? noSubscription, params.attention?.getSnapshot ?? noAttention,
   ).get(api.id);
@@ -59,6 +68,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     let terminalCwd = cwd;
     let processName = '';
     let shellTitle = '';
+    let metadataPending = false;
+    let nextDetails = 0;
 
     function notify(kind: Attention['kind'], message: string) {
       if (api.isActive && api.isGroupActive && document.hasFocus()) return;
@@ -79,15 +90,26 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
 
     async function refreshMetadata() {
-      if (!ready || disposed || exited || !api.isVisible) return;
+      if (!ready || disposed || exited || !api.isVisible || metadataPending) return;
+      metadataPending = true;
+      const includeDetails = performance.now() >= nextDetails;
       try {
-        const metadata = await invoke<{ cwd: string | null; process: string | null }>('pty_metadata', { sessionId });
+        const metadata = await invoke<PtyMetadata>('pty_metadata', { sessionId, includeDetails });
         if (disposed || exited) return;
-        terminalCwd = metadata.cwd || terminalCwd;
-        processName = metadata.process || processName;
+        if (includeDetails) {
+          nextDetails = performance.now() + 5000;
+          setDetails({ gitBranch: metadata.gitBranch, gitWorktree: metadata.gitWorktree, ports: metadata.ports });
+        } else if (metadata.cwd && metadata.cwd !== terminalCwd) {
+          nextDetails = 0;
+          setDetails(undefined);
+        }
+        terminalCwd = metadata.cwd ?? terminalCwd;
+        processName = metadata.process ?? '';
         updateTitle();
       } catch {
         // The session can end while the metadata request is in flight.
+      } finally {
+        metadataPending = false;
       }
     }
 
@@ -248,7 +270,12 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         try {
           const uri = new URL(data);
           if (uri.protocol === 'file:') {
-            terminalCwd = decodeURIComponent(uri.pathname);
+            const path = decodeURIComponent(uri.pathname);
+            if (terminalCwd !== path) {
+              nextDetails = 0;
+              setDetails(undefined);
+            }
+            terminalCwd = path;
             updateTitle();
           }
         } catch {
@@ -287,6 +314,12 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
   return <div className="terminal-panel" data-attention={attention?.kind}>
     {error && <p className="notice" role="alert">{error}</p>}
+    {(details?.gitWorktree || details?.gitBranch || Boolean(details?.ports?.length)) &&
+      <div className="terminal-details" aria-label="Terminal details">
+        {details?.gitBranch && <span title={`Git branch: ${details.gitBranch}`}>{details.gitBranch}</span>}
+        {details?.gitWorktree && <span title={`Git worktree: ${details.gitWorktree}`}>{details.gitWorktree}</span>}
+        {details?.ports?.map(port => <span title={`Listening TCP port: ${port}`} key={port}>:{port}</span>)}
+      </div>}
     <div className="terminal-host" ref={host} />
   </div>;
 }

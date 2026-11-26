@@ -185,7 +185,7 @@ impl PtyManager {
             .map_err(failed)
     }
 
-    pub fn metadata(&self, id: &str) -> Result<PtyMetadata, PtyError> {
+    pub fn metadata(&self, id: &str, _include_details: bool) -> Result<PtyMetadata, PtyError> {
         let sessions = self.sessions.lock().map_err(failed)?;
         let _session = sessions.get(id).ok_or(PtyError::SessionEnded)?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -195,7 +195,12 @@ impl PtyManager {
                 .process_group_leader()
                 .map(|id| id as u32)
                 .unwrap_or(shell);
-            return Ok(super::pty_metadata::read(shell, foreground));
+            drop(sessions);
+            let mut metadata = super::pty_metadata::read(shell, foreground);
+            if _include_details {
+                super::pty_metadata::add_details(&mut metadata, shell, foreground);
+            }
+            return Ok(metadata);
         }
         Ok(PtyMetadata::default())
     }

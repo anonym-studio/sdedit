@@ -38,15 +38,54 @@ fn stdout(output: Output) -> Result<Vec<u8>, String> {
     }
 }
 
+fn branch(root: &Path) -> Option<String> {
+    let bytes = stdout(git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()?).ok()?;
+    String::from_utf8(bytes)
+        .ok()
+        .map(|name| name.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+pub(crate) fn worktree(root: &Path) -> (Option<String>, Option<String>) {
+    let metadata = git(
+        root,
+        [
+            "rev-parse",
+            "--absolute-git-dir",
+            "--git-common-dir",
+            "--show-toplevel",
+        ],
+    )
+    .ok()
+    .and_then(|output| stdout(output).ok())
+    .and_then(|bytes| String::from_utf8(bytes).ok());
+    let Some(metadata) = metadata else {
+        return (None, None);
+    };
+    let mut lines = metadata.lines();
+    let (Some(git_dir), Some(common), Some(top_level)) = (lines.next(), lines.next(), lines.next())
+    else {
+        return (None, None);
+    };
+    let common = root.join(common).canonicalize().ok();
+    let directory = Path::new(git_dir);
+    let name = if common
+        .as_deref()
+        .is_some_and(|common| directory.starts_with(common.join("worktrees")))
+    {
+        directory.file_name()
+    } else {
+        Path::new(top_level).file_name()
+    };
+    (
+        branch(root),
+        name.and_then(OsStr::to_str).map(str::to_owned),
+    )
+}
+
 pub(crate) fn status(root: &Path) -> Result<GitStatus, String> {
     let prefix = stdout(git(root, ["rev-parse", "--show-prefix"])?)?;
     let prefix = prefix.strip_suffix(b"\n").unwrap_or(&prefix);
-    let branch_command = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"])?;
-    let branch = branch_command.status.success().then(|| {
-        String::from_utf8_lossy(&branch_command.stdout)
-            .trim_end_matches(['\r', '\n'])
-            .to_owned()
-    });
+    let branch = branch(root);
     let records = stdout(git(
         root,
         [
@@ -252,5 +291,25 @@ mod tests {
         set_staged(&root, &file, false).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "third\n");
         assert_eq!(super::status(&root).unwrap().files[0].index, ' ');
+        let checkout = tempfile::tempdir().unwrap();
+        let linked = checkout.path().join("linked");
+        stdout(
+            git(
+                &repository,
+                [
+                    OsStr::new("worktree"),
+                    OsStr::new("add"),
+                    OsStr::new("-qb"),
+                    OsStr::new("test-branch"),
+                    linked.as_os_str(),
+                ],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            worktree(&linked),
+            (Some("test-branch".into()), Some("linked".into()))
+        );
     }
 }

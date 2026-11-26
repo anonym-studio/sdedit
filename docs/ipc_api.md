@@ -91,7 +91,7 @@ export interface PersistedWorkspaceState {
 | `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
 | `pty_write` | `{ sessionId, data }` | `void` | PTY標準入力へキー入力・文字列を送信 |
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
-| `pty_metadata` | `{ sessionId }` | `{ cwd: string \| null, process: string \| null }` | シェルのCWDとフォアグラウンドプロセス名を取得（macOS・Linux） |
+| `pty_metadata` | `{ sessionId, includeDetails? }` | `{ cwd, process, gitBranch, gitWorktree, ports }` | macOS・Linux のシェル CWD とフォアグラウンドプロセス。詳細指定時は Git ブランチ・Worktree と、端末配下の待ち受け TCP ポートも取得する。取得できない値は `null` |
 | `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了 |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |

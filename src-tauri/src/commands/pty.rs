@@ -69,7 +69,13 @@ pub async fn pty_kill(session_id: String, ptys: State<'_, PtyManager>) -> Result
 #[tauri::command]
 pub async fn pty_metadata(
     session_id: String,
+    include_details: Option<bool>,
     ptys: State<'_, PtyManager>,
 ) -> Result<crate::core::pty_metadata::PtyMetadata, PtyError> {
-    ptys.metadata(&session_id)
+    let ptys = ptys.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        ptys.metadata(&session_id, include_details.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| PtyError::OperationFailed(error.to_string()))?
 }
