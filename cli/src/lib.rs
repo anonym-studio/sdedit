@@ -9,6 +9,12 @@ pub const SOCKET_ENV: &str = "APP_CONTROL_SOCKET";
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Request {
     Ping,
+    Split {
+        pane: String,
+        direction: Direction,
+        cwd: PathBuf,
+        launch: Option<Launch>,
+    },
     Notify {
         pane: String,
         kind: NoticeKind,
@@ -36,4 +42,19 @@ pub enum NoticeKind {
     Notice,
     Completed,
     Error,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Left,
+    Right,
+    Above,
+    Below,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Launch {
+    pub program: String,
+    pub args: Vec<String>,
 }

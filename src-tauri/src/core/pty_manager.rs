@@ -67,9 +67,17 @@ impl PtyManager {
         cols: u16,
         rows: u16,
         control: Option<std::path::PathBuf>,
+        launch: Option<sdedit_control::Launch>,
         send: impl Fn(PtyEvent) -> bool + Send + 'static,
     ) -> Result<(), PtyError> {
-        let mut command = if cfg!(windows) {
+        let mut command = if let Some(launch) = launch {
+            if launch.program.is_empty() {
+                return Err(failed("Expected an executable name."));
+            }
+            let mut command = CommandBuilder::new(launch.program);
+            command.args(launch.args);
+            command
+        } else if cfg!(windows) {
             let mut command = CommandBuilder::new("powershell.exe");
             command.arg("-NoLogo");
             command
@@ -287,5 +295,37 @@ mod tests {
             Err(PtyError::SessionEnded)
         ));
         manager.kill("test").unwrap();
+    }
+    #[test]
+    fn launches_a_program_with_literal_arguments() {
+        let manager = PtyManager::default();
+        let (send, receive) = mpsc::channel();
+        let root = tempfile::tempdir().unwrap();
+        manager
+            .create(
+                "launch".into(),
+                root.path(),
+                80,
+                24,
+                None,
+                Some(sdedit_control::Launch {
+                    program: "/usr/bin/printf".into(),
+                    args: vec!["%s".into(), "日本語 ; $HOME".into()],
+                }),
+                move |event| send.send(event).is_ok(),
+            )
+            .unwrap();
+
+        let mut output = Vec::new();
+        loop {
+            match receive.recv_timeout(Duration::from_secs(5)).unwrap() {
+                PtyEvent::Output { data } => output.extend(data),
+                PtyEvent::Exit { exit_code } => {
+                    assert_eq!(exit_code, Some(0));
+                    break;
+                }
+            }
+        }
+        assert_eq!(String::from_utf8(output).unwrap(), "日本語 ; $HOME");
     }
 }

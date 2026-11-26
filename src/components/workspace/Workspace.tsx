@@ -13,7 +13,7 @@ import { WorkspaceOutput } from '../../services/workspaceOutput';
 import { ProblemsTab } from './ProblemsTab';
 import { DiffTab } from './DiffTab';
 import { SearchTab, type SearchMatch } from './SearchTab';
-import { TerminalTab } from './TerminalTab';
+import { TerminalTab, type TerminalLaunch } from './TerminalTab';
 import type { EditorParams } from './EditorTab';
 import { parentPath } from '../../services/filePaths';
 import type { RenamePlan } from '../../services/languageProtocol';
@@ -228,10 +228,24 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   useEffect(() => {
     if (!root || !api || !window.__TAURI__) return;
     let disposed = false;
-    const subscription = listen<{ action: 'open'; root: string; path: string; line: number; column: number }>(
+    type ControlAction = { root: string } & (
+      { action: 'open'; path: string; line: number; column: number }
+      | { action: 'split'; pane: string; direction: Direction; cwd: string; launch: TerminalLaunch | null }
+    );
+    const subscription = listen<ControlAction>(
       'control:action', ({ payload }) => {
-        if (!disposed && payload.root === root && payload.action === 'open') {
+        if (disposed || payload.root !== root) return;
+        if (payload.action === 'open') {
           openMatch({ ...payload, relativePath: payload.path });
+        } else {
+          const parent = api.panels.find(panel => panel.view.contentComponent === 'terminal' && panel.params?.sessionId === payload.pane);
+          if (!parent) return;
+          if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+          api.addPanel({
+            id: String(++nextId.current), component: 'terminal', title: titles.terminal, renderer: 'always',
+            position: { referencePanel: parent.id, direction: payload.direction },
+            params: { ...panelParams('terminal', payload.cwd), launch: payload.launch ?? undefined, fallbackToRoot: false },
+          });
         }
       },
     );
@@ -329,7 +343,9 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     api.addPanel({
       id: String(++nextId.current), component: panel.view.contentComponent,
       title: panel.view.contentComponent === 'terminal' ? titles.terminal : panel.title,
-      params: panel.params?.file ? { ...panel.params, preview: false } : panel.params,
+      params: panel.view.contentComponent === 'terminal'
+        ? panelParams('terminal', panel.params?.cwd)
+        : panel.params?.file ? { ...panel.params, preview: false } : panel.params,
       renderer: panel.view.contentComponent === 'settings' ? undefined : 'always',
       position: { referencePanel: panel.id, direction },
     });

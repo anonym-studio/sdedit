@@ -1,6 +1,8 @@
 #[cfg(unix)]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    use sdedit_control::{NoticeKind, Request, Response, MAX_MESSAGE, PANE_ENV, SOCKET_ENV};
+    use sdedit_control::{
+        Direction, Launch, NoticeKind, Request, Response, MAX_MESSAGE, PANE_ENV, SOCKET_ENV,
+    };
     use std::{
         io::{BufRead, BufReader, Read, Write},
         os::unix::net::UnixStream,
@@ -47,12 +49,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             };
             Request::Notify { pane, kind, message }
         }
+        Some("split") => {
+            let direction = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+                Some("left") => Direction::Left,
+                Some("right") => Direction::Right,
+                Some("up") => Direction::Above,
+                Some("down") => Direction::Below,
+                _ => return Err("Expected left, right, up, or down.".into()),
+            };
+            let launch = if let Some(program) = args.next() {
+                let program = program.into_string().map_err(|_| "Expected a UTF-8 executable name.")?;
+                let arguments = args.by_ref().map(|arg| arg.into_string().map_err(|_| "Expected UTF-8 arguments."))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Some(Launch { program, args: arguments })
+            } else { None };
+            Request::Split { pane: std::env::var(PANE_ENV)?, direction, cwd: std::env::current_dir()?, launch }
+        }
         Some("send") => {
             let pane = args.next().ok_or("Expected a pane ID.")?.into_string().map_err(|_| "Invalid pane ID.")?;
             let text = args.next().ok_or("Expected text to send.")?.into_string().map_err(|_| "Expected UTF-8 text.")?;
             Request::Send { pane, text }
         }
-        _ => return Err("Usage: wsctl ping | wsctl open FILE [LINE [COLUMN]] | wsctl notify KIND MESSAGE [PANE] | wsctl send PANE TEXT".into()),
+        _ => return Err("Usage: wsctl ping | wsctl open FILE [LINE [COLUMN]] | wsctl notify KIND MESSAGE [PANE] | wsctl send PANE TEXT | wsctl split DIRECTION [PROGRAM [ARGS...]]".into()),
     };
     if args.next().is_some() {
         return Err("Unexpected argument.".into());

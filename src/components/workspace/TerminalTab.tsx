@@ -10,6 +10,8 @@ import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
 import { droppedText, quotePaths, workspacePathsType } from '../../services/terminalPaste';
 
+export type TerminalLaunch = { program: string; args: string[] };
+
 type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
 
 type PtyMetadata = {
@@ -24,7 +26,7 @@ const emptyAttention = new Map<string, Attention>();
 const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; launch?: TerminalLaunch; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
   const [details, setDetails] = useState<Pick<PtyMetadata, 'gitBranch' | 'gitWorktree' | 'ports'>>();
@@ -56,6 +58,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
 
     const sessionId = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
+    api.updateParameters({ sessionId });
     const events = new Channel<PtyEvent>();
     const decoder = new TerminalOutputDecoder();
     const output = params.output;
@@ -158,7 +161,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (creation) return;
       const initialSize = { cols: terminal.cols, rows: terminal.rows };
       creation = invoke<string>('pty_create', {
-        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot,
+        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot, launch: params.launch,
       }).then(startedCwd => {
         if (disposed) return;
         ready = true;
@@ -333,7 +336,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       terminal.dispose();
       void creation?.then(() => invoke('pty_kill', { sessionId })).catch(() => undefined);
     };
-  }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout, params.openSource, params.attention]);
+  }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout, params.openSource, params.attention, params.launch]);
 
   return <div className="terminal-panel" data-attention={attention?.kind}>
     {error && <p className="notice" role="alert">{error}</p>}

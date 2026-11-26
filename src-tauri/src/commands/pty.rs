@@ -13,6 +13,7 @@ pub async fn pty_create(
     rows: u16,
     events: Channel<PtyEvent>,
     fallback_to_root: Option<bool>,
+    launch: Option<sdedit_control::Launch>,
     workspace: State<'_, Workspace>,
     ptys: State<'_, PtyManager>,
 ) -> Result<PathBuf, PtyError> {
@@ -42,9 +43,15 @@ pub async fn pty_create(
         .map(|server| server.socket_path());
     #[cfg(not(unix))]
     let control = None;
-    ptys.create(session_id, &cwd, cols, rows, control, move |event| {
-        events.send(event).is_ok()
-    })?;
+    ptys.create(
+        session_id,
+        &cwd,
+        cols,
+        rows,
+        control,
+        launch,
+        move |event| events.send(event).is_ok(),
+    )?;
     Ok(cwd)
 }
 

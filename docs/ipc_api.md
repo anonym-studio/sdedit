@@ -88,7 +88,7 @@ export interface PersistedWorkspaceState {
 
 | コマンド名 | 引数 | 戻り値 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
+| `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot?, launch? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。`launch: { program, args }` を指定すると実行ファイルに引数を直接渡す。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
 | `pty_write` | `{ sessionId, data }` | `void` | PTY標準入力へキー入力・文字列を送信 |
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
 | `pty_metadata` | `{ sessionId, includeDetails? }` | `{ cwd, process, gitBranch, gitWorktree, ports }` | macOS・Linux のシェル CWD とフォアグラウンドプロセス。詳細指定時は Git ブランチ・Worktree と、端末配下の待ち受け TCP ポートも取得する。取得できない値は `null` |
@@ -133,7 +133,7 @@ export interface PersistedWorkspaceState {
 | `git:changed` | `string` | アプリのステージ操作が成功したワークスペースのルートパス |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知を要求する |
 | `control:terminal-send` | `{ pane, text }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない |
-| `control:action` | `{ action: "open", root, path, line, column }` | ローカルソケットが受理したファイル表示要求。行・列は1始まり |
+| `control:action` | `{ action: "open", root, path, line, column }` または `{ action: "split", root, pane, direction, cwd, launch }` | ローカルソケットが受理したファイル表示または端末の分割要求。行・列は1始まり |
 
 ### 2.3 PTY 出力チャネル
 

@@ -80,6 +80,18 @@ fn start_control(
         }
         match request {
             Request::Ping => Ok(()),
+            Request::Split { pane, direction, cwd, launch } => {
+                if !app.state::<PtyManager>().has_session(&pane) {
+                    return Err("Terminal session has ended or does not exist.".into());
+                }
+                let cwd = cwd.canonicalize().map_err(|error| error.to_string())?;
+                if !cwd.starts_with(&root) || !cwd.is_dir() {
+                    return Err("Select a working directory inside the workspace.".into());
+                }
+                app.emit("control:action", serde_json::json!({
+                    "action": "split", "root": root, "pane": pane, "direction": direction, "cwd": cwd, "launch": launch,
+                })).map_err(|error| error.to_string())
+            }
             Request::Notify {
                 pane,
                 kind,
