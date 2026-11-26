@@ -91,8 +91,10 @@ impl PtyManager {
         if let Some(socket) = control {
             command.env(sdedit_control::SOCKET_ENV, socket);
             command.env(sdedit_control::PANE_ENV, &id);
-            if let Some(path) = bundled_control_path() {
-                command.env("PATH", path);
+            if let Ok(executable) = std::env::current_exe() {
+                if let Some(path) = bundled_control_path(&executable, command.get_env("PATH")) {
+                    command.env("PATH", path);
+                }
             }
         }
         self.spawn(id, cols, rows, command, send)
@@ -256,17 +258,15 @@ impl PtyManager {
     }
 }
 
-fn bundled_control_path() -> Option<std::ffi::OsString> {
-    let executable = std::env::current_exe().ok()?;
+fn bundled_control_path(
+    executable: &Path,
+    inherited: Option<&std::ffi::OsStr>,
+) -> Option<std::ffi::OsString> {
     let directory = executable.parent()?;
     if !directory.join("wsctl").is_file() {
         return None;
     }
-    let inherited = std::env::var_os("PATH");
-    let inherited_paths = inherited
-        .as_deref()
-        .into_iter()
-        .flat_map(std::env::split_paths);
+    let inherited_paths = inherited.into_iter().flat_map(std::env::split_paths);
     std::env::join_paths(
         std::iter::once(directory.to_path_buf())
             .chain(inherited_paths.filter(|path| path != directory)),
@@ -278,6 +278,27 @@ fn bundled_control_path() -> Option<std::ffi::OsString> {
 mod tests {
     use super::*;
     use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn adds_the_app_directory_only_when_a_sibling_cli_exists() {
+        let release = tempfile::tempdir().unwrap();
+        let executable = release.path().join("sdedit");
+        let inherited = std::env::join_paths([Path::new("/usr/bin"), release.path()]).unwrap();
+
+        assert!(bundled_control_path(&executable, Some(&inherited)).is_none());
+        std::fs::File::create(release.path().join("wsctl")).unwrap();
+
+        let path = bundled_control_path(&executable, Some(&inherited)).unwrap();
+        assert_eq!(
+            std::env::split_paths(&path).collect::<Vec<_>>(),
+            [release.path(), Path::new("/usr/bin")]
+        );
+        let path = bundled_control_path(&executable, None).unwrap();
+        assert_eq!(
+            std::env::split_paths(&path).collect::<Vec<_>>(),
+            [release.path()]
+        );
+    }
 
     #[test]
     fn streams_startup_and_final_output_and_resizes_the_session() {
