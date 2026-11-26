@@ -72,8 +72,7 @@ sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev \
 
 ```sh
 npm ci
-npm run build
-cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol
+npm run build:desktop
 ```
 
 | 環境 | 生成ファイル | 起動コマンド |
@@ -81,13 +80,13 @@ cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features c
 | macOS／Linux | `src-tauri/target/release/sdedit` | `./src-tauri/target/release/sdedit` |
 | Windows（PowerShell） | `src-tauri/target/release/sdedit.exe` | `.\src-tauri\target\release\sdedit.exe` |
 
-現在の設定（`bundle.active: false`）では、Cargo は実行ファイルを生成します。配布用のアプリバンドルやインストーラーの生成は無効です。
+macOS／Linux の実行ファイルを配布する場合は、同じディレクトリに生成される `wsctl` も一緒に配置してください。sdedit は、このディレクトリをローカル制御が有効な端末の `PATH` に追加します。現在の設定（`bundle.active: false`）では実行ファイルを生成します。配布用のアプリバンドルやインストーラーの生成は無効です。
 
 開発中は `npm run build` の後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` でデバッグビルドを起動できます。`npm run dev` はブラウザーでの UI 確認に使えます。ローカルのフォルダーとファイルを開くにはデスクトップアプリを起動してください。
 
 ## ローカル制御 CLI
 
-macOS／Linux では `cargo install --path cli` で `wsctl` をインストールできます。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを、呼び出し元の端末の隣で指定行・列に開きます。`wsctl notify completed "Build done"` で現在の端末に完了通知を送り、`wsctl send PANE TEXT` で指定端末に1行の文字列を貼り付けられます。各端末の ID は `APP_PANE_ID` で確認できます。`wsctl split right` は現在の端末の右にシェルを開き、`wsctl split right npm test` はそのペインで指定プログラムを起動します。方向は `left`、`right`、`up`、`down` を指定できます。
+macOS／Linux では `npm run build:desktop` で `wsctl` を一緒にビルドできます。CLI を単独でインストールするには `cargo install --locked --path cli` を実行します。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを、呼び出し元の端末の隣で指定行・列に開きます。`wsctl notify completed "Build done"` で現在の端末に完了通知を送り、`wsctl send PANE TEXT` で指定端末に1行の文字列を貼り付けられます。各端末の ID は `APP_PANE_ID` で確認できます。`wsctl split right` は現在の端末の右にシェルを開き、`wsctl split right npm test` はそのペインで指定プログラムを起動します。方向は `left`、`right`、`up`、`down` を指定できます。Windows のローカル制御は未実装です。
 
 ## 設計資料
 

@@ -91,6 +91,9 @@ impl PtyManager {
         if let Some(socket) = control {
             command.env(sdedit_control::SOCKET_ENV, socket);
             command.env(sdedit_control::PANE_ENV, &id);
+            if let Some(path) = bundled_control_path() {
+                command.env("PATH", path);
+            }
         }
         self.spawn(id, cols, rows, command, send)
     }
@@ -251,6 +254,24 @@ impl PtyManager {
             }
         }
     }
+}
+
+fn bundled_control_path() -> Option<std::ffi::OsString> {
+    let executable = std::env::current_exe().ok()?;
+    let directory = executable.parent()?;
+    if !directory.join("wsctl").is_file() {
+        return None;
+    }
+    let inherited = std::env::var_os("PATH");
+    let inherited_paths = inherited
+        .as_deref()
+        .into_iter()
+        .flat_map(std::env::split_paths);
+    std::env::join_paths(
+        std::iter::once(directory.to_path_buf())
+            .chain(inherited_paths.filter(|path| path != directory)),
+    )
+    .ok()
 }
 
 #[cfg(all(test, unix))]
