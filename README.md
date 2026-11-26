@@ -80,9 +80,19 @@ npm run build:desktop
 | macOS／Linux | `src-tauri/target/release/sdedit` | `./src-tauri/target/release/sdedit` |
 | Windows（PowerShell） | `src-tauri/target/release/sdedit.exe` | `.\src-tauri\target\release\sdedit.exe` |
 
-macOS／Linux の実行ファイルを配布する場合は、同じディレクトリに生成される `wsctl` も一緒に配置してください。sdedit は、このディレクトリをローカル制御が有効な端末の `PATH` に追加します。現在の設定（`bundle.active: false`）では実行ファイルを生成します。配布用のアプリバンドルやインストーラーの生成は無効です。
+macOS／Linux の実行ファイルを配布する場合は、同じディレクトリに生成される `wsctl` も一緒に配置してください。sdedit は、このディレクトリをローカル制御が有効な端末の `PATH` に追加します。
 
 開発中は `npm run build` の後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` でデバッグビルドを起動できます。`npm run dev` はブラウザーでの UI 確認に使えます。ローカルのフォルダーとファイルを開くにはデスクトップアプリを起動してください。
+
+### macOS のローカル検証用アプリバンドル
+
+```sh
+npm ci
+npm run bundle:macos
+open src-tauri/target/release/bundle/macos/sdedit.app
+```
+
+実行中の Mac のアーキテクチャ向けにビルドし、`sdedit.app/Contents/MacOS/` に `sdedit` と `wsctl` を同梱します。アプリはローカル検証用のアドホック署名で生成されます。外部配布用の Developer ID 署名と公証、DMG、Windows／Linux のインストーラーは別途対応が必要です。[Tauri の外部バイナリ同梱](https://v2.tauri.app/develop/sidecar/)
 
 ## ローカル制御 CLI
 
