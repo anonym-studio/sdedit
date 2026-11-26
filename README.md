@@ -34,6 +34,7 @@ Git がインストールされている環境では、Git Changes タブで作�
 | 選択中のタブを上下左右に分割 | `Alt+Shift+矢印` |
 | 前後のペインにフォーカスを移動 | `Alt+PageUp/PageDown` |
 | ペインを最大化・復元 | `Cmd/Ctrl+Shift+Z` |
+| 次のターミナル通知へ移動 | `Cmd/Ctrl+Shift+J` |
 | Explorer を表示・非表示 | `Cmd/Ctrl+B` |
 
 ## ローカル起動

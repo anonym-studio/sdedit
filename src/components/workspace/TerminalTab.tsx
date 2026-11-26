@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -7,13 +7,21 @@ import '@xterm/xterm/css/xterm.css';
 import { Channel, errorMessage, getCurrentWebview, invoke } from '../../services/tauriBridge';
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
+import type { Attention, TerminalAttention } from '../../services/terminalAttention';
 import { droppedText, quotePaths, workspacePathsType } from '../../services/terminalPaste';
 
 type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+const emptyAttention = new Map<string, Attention>();
+const noAttention = () => emptyAttention;
+const noSubscription = () => () => {};
+
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
+  const attention = useSyncExternalStore(
+    params.attention?.subscribe ?? noSubscription, params.attention?.getSnapshot ?? noAttention,
+  ).get(api.id);
 
   useEffect(() => {
     const element = host.current!;
@@ -51,6 +59,15 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     let terminalCwd = cwd;
     let processName = '';
     let shellTitle = '';
+
+    function notify(kind: Attention['kind'], message: string) {
+      if (api.isActive && api.isGroupActive && document.hasFocus()) return;
+      params.attention?.set(api.id, { kind, message });
+    }
+
+    function acknowledge() {
+      if (api.isActive && api.isGroupActive && document.hasFocus()) params.attention?.set(api.id);
+    }
 
     function updateTitle() {
       const label = [processName || shellTitle || 'Terminal', terminalCwd].filter(Boolean).join(' · ');
@@ -96,7 +113,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       } else {
         exited = true;
         const message = '[Process exited' + (event.exitCode === null ? '' : ' with code ' + event.exitCode) + ']';
-        terminal.writeln('\r\n' + message);
+        terminal.writeln('\r\n' + message, () => {
+          if (!disposed) notify(event.exitCode ? 'error' : 'completed', message);
+        });
         if (output) log(decoder.decode() + '\n' + message + '\n');
       }
     };
@@ -188,6 +207,24 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     const resize = new ResizeObserver(layout);
     resize.observe(element);
     const subscriptions = [
+      terminal.onBell(() => notify('notice', 'Terminal bell')),
+      terminal.parser.registerOscHandler(9, message => {
+        if (!message.startsWith('4;')) notify('notice', message.trim() || 'Terminal notification');
+        return true;
+      }),
+      terminal.parser.registerOscHandler(133, data => {
+        const status = /^D;(\d+)(?:;|$)/.exec(data);
+        if (status) {
+          const code = Number(status[1]);
+          notify(code ? 'error' : 'completed', `Command exited with code ${code}`);
+        }
+        return false;
+      }),
+      terminal.parser.registerOscHandler(777, data => {
+        const [command, ...parts] = data.split(';');
+        if (command === 'notify') notify('notice', parts.filter(Boolean).join(' · ') || 'Terminal notification');
+        return true;
+      }),
       terminalLinkProvider(terminal, target => {
         if ('url' in target) {
           openUrl(target.url);
@@ -220,8 +257,11 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         return true;
       }),
       api.onDidVisibilityChange(layout),
-      api.onDidFocusChange(event => { if (event.isFocused) terminal.focus(); }),
+      api.onDidFocusChange(event => { if (event.isFocused) { acknowledge(); terminal.focus(); } }),
+      api.onDidActiveChange(acknowledge),
+      api.onDidActiveGroupChange(acknowledge),
     ];
+    window.addEventListener('focus', acknowledge);
     element.addEventListener('paste', onPaste, true);
     element.addEventListener('dragover', onDragOver);
     element.addEventListener('dragleave', onDragLeave);
@@ -230,6 +270,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     return () => {
       disposed = true;
+      params.attention?.set(api.id);
+      window.removeEventListener('focus', acknowledge);
       resize.disconnect();
       window.clearInterval(metadataTimer);
       subscriptions.forEach(subscription => subscription.dispose());
@@ -241,9 +283,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       terminal.dispose();
       void creation?.then(() => invoke('pty_kill', { sessionId })).catch(() => undefined);
     };
-  }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout, params.openSource]);
+  }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout, params.openSource, params.attention]);
 
-  return <div className="terminal-panel">
+  return <div className="terminal-panel" data-attention={attention?.kind}>
     {error && <p className="notice" role="alert">{error}</p>}
     <div className="terminal-host" ref={host} />
   </div>;

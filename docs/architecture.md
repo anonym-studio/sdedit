@@ -98,7 +98,7 @@ workspace-editor/
 ### 3.1 PTY & エージェント状態検知（`pty_manager.rs`）
 * **PTY管理:** `portable-pty` を用い、セッションごとに独立したスレッド／非同期タスクで標準出力を読み取り、Tauri Event (`pty:output:{sessionId}`) でフロントエンドへストリーミング送信する。
 * **状態検知メカニズム（ハイブリッド方式）:**
-  1. **OSCエスケープシーケンス解析:** 出力ストリーム内の `OSC 9` / `OSC 777` とベルをRust側で検知する（Phase 1）。OSC 133（Shell Integration）による開始・終了検知はPhase 2とする。
+  1. **OSCエスケープシーケンス解析:** 出力ストリーム内の `OSC 9` / `OSC 777` とベルは xterm.js のパーサーで検知する。終了は PTY 終了イベントと、終了コード付きの `OSC 133;D`（Shell Integration）で検知する。
   2. **明示的CLI通知（Phase 2）:** エージェントのフック設定（例：Claude Codeの `Notification` / `Stop` フック）から同梱CLI経由で `needs_attention` や `completed` を直接送信可能にする。
   3. **プロセス・ポート監視:** PTY子プロセスの実行コマンド名、CWD、リッスン中のTCPポートを定期ポーリングしメタデータとして配信する。CWDと実行中プロセス名はPhase 1で取得できる場合に表示し、取得できない値は非表示とする。Git情報とポート情報はPhase 2とする。
 

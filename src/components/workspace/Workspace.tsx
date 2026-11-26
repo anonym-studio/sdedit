@@ -1,5 +1,5 @@
 import { ChangeSet } from '@codemirror/state';
-import { ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
+import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
 import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
   DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
@@ -7,6 +7,7 @@ import {
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
 import { OutputTab } from './OutputTab';
+import { TerminalAttention } from '../../services/terminalAttention';
 import { WorkspaceOutput } from '../../services/workspaceOutput';
 import { ProblemsTab } from './ProblemsTab';
 import { DiffTab } from './DiffTab';
@@ -29,10 +30,17 @@ export type WorkspaceHandle = {
   persistLayout(): void;
 };
 
-function FileTab(props: IDockviewPanelHeaderProps<EditorParams>) {
+function FileTab(props: IDockviewPanelHeaderProps<EditorParams & { attention?: TerminalAttention }>) {
+  if (props.params.attention) return <AttentionTab {...props} store={props.params.attention} />;
   return props.params.file
     ? <OpenFileTab {...props} file={props.params.file} />
     : <DockviewDefaultTab {...props} />;
+}
+
+function AttentionTab({ store, ...props }: IDockviewPanelHeaderProps & { store: TerminalAttention }) {
+  const attention = useSyncExternalStore(store.subscribe, store.getSnapshot).get(props.api.id);
+  return <DockviewDefaultTab {...props} data-attention={attention?.kind} title={attention?.message}
+    aria-label={attention ? `${props.api.title ?? 'Terminal'} · ${attention.message}` : undefined} />;
 }
 
 function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: EditorDocument }) {
@@ -91,6 +99,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   const sidebarState = useRef({ sidebarVisible, sidebarWidth });
   useEffect(() => { sidebarState.current = { sidebarVisible, sidebarWidth }; }, [sidebarVisible, sidebarWidth]);
 
+  const attention = useMemo(() => new TerminalAttention(), []);
+  const unread = useSyncExternalStore(attention.subscribe, attention.getSnapshot);
   const output = useMemo(() => new WorkspaceOutput(), []);
   useEffect(() => {
     if (root) output.append('system', 'System', `Opened workspace: ${root}\n`);
@@ -119,7 +129,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   function panelParams(kind: string, cwd = root) {
     switch (kind) {
-      case 'terminal': return { cwd, output, fallbackToRoot: cwd !== root, persistLayout, openSource: openMatch };
+      case 'terminal': return { cwd, output, attention, fallbackToRoot: cwd !== root, persistLayout, openSource: openMatch };
       case 'search': return { openMatch, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
       case 'diff': return { root, openSource: openMatch };
       case 'problems': return { service: languageService, openSource: openMatch };
@@ -314,6 +324,19 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     else api.maximizeGroup(api.activePanel);
   }
 
+  function nextAttention() {
+    if (!api) return;
+    const panels = api.panels;
+    const active = panels.findIndex(panel => panel === api.activePanel);
+    const ordered = [...panels.slice(active + 1), ...panels.slice(0, active + 1)];
+    const target = ordered.find(panel => attention.getSnapshot().has(panel.id));
+    if (!target) return;
+    if (api.hasMaximizedGroup() && target.group !== api.activeGroup) api.exitMaximizedGroup();
+    target.api.setActive();
+    api.focus();
+    attention.set(target.id);
+  }
+
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing) return;
@@ -324,6 +347,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.preventDefault();
         event.stopPropagation();
         addTab('search');
+      } else if (command && event.shiftKey && !event.altKey && event.code === 'KeyJ' && unread.size) {
+        event.preventDefault();
+        event.stopPropagation();
+        nextAttention();
       } else if (!command && event.altKey && event.shiftKey && direction && api?.activePanel) {
         event.preventDefault();
         event.stopPropagation();
@@ -363,6 +390,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             onClick={() => addTab('problems')}><CircleAlert aria-hidden="true" /></button>
           <button className="icon-button" title="Output" aria-label="Output" disabled={!api}
             onClick={() => addTab('output')}><ListTree aria-hidden="true" /></button>
+          <button className="icon-button attention-button" title="Next Terminal Notification" aria-label="Next Terminal Notification"
+            data-unread={unread.size > 0} disabled={!unread.size} onClick={nextAttention}>
+            <BellRing aria-hidden="true" />
+          </button>
           <span className="toolbar-divider" aria-hidden="true" />
           <label className="split-control">
             <PanelsTopLeft aria-hidden="true" />
