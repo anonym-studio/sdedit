@@ -159,11 +159,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_process_name_and_local_listener() {
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
+    fn reads_the_process_name_and_ipv4_and_ipv6_listeners() {
+        let ipv4 = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let ipv6 = std::net::TcpListener::bind(("::1", 0)).unwrap();
         let metadata = read_windows(std::process::id(), true);
         assert!(metadata.process.is_some());
-        assert!(metadata.ports.unwrap().contains(&port));
+        let ports = metadata.ports.unwrap();
+        for listener in [ipv4, ipv6] {
+            assert!(ports.contains(&listener.local_addr().unwrap().port()));
+        }
     }
 }
