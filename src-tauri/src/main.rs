@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::{fs, path::PathBuf, sync::Mutex};
 mod commands;
 mod core;
+mod desktop_menu;
 
 use core::file_watcher::watch_workspace;
 
@@ -126,7 +127,10 @@ fn start_control(
                 )
                 .map_err(|error| error.to_string())
             }
-            Request::Open { path, line, column } => {
+            Request::Open { pane, path, line, column } => {
+                if pane.as_ref().is_some_and(|id| !app.state::<PtyManager>().has_session(id)) {
+                    return Err("Terminal session has ended or does not exist.".into());
+                }
                 if !path.is_absolute() {
                     return Err("Expected an absolute file path.".into());
                 }
@@ -140,7 +144,7 @@ fn start_control(
                 app.emit(
                     "control:action",
                     serde_json::json!({
-                        "action": "open", "root": root, "path": path,
+                        "action": "open", "root": root, "path": path, "pane": pane,
                         "line": line.unwrap_or(1), "column": column.unwrap_or(1),
                     }),
                 )
@@ -221,6 +225,8 @@ async fn open_http_url(url: String) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .menu(desktop_menu::build)
+        .on_menu_event(|app, event| desktop_menu::dispatch(app, event.id().as_ref()))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(Workspace::default())

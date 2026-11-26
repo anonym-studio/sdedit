@@ -1,3 +1,4 @@
+import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { tags } from '@lezer/highlight';
 import { Save } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -79,6 +80,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   const [analysis, setAnalysis] = useState<LanguageResult>();
   const [analysisError, setAnalysisError] = useState<string>();
   const typeDiagnostics = useRef<Diagnostic[]>([]);
+  const [context, setContext] = useState<ContextMenuState>();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const [preview, setPreview] = useState(false);
@@ -287,7 +289,23 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
           </li>)}
         </ol>
       </div>}
-      <div className="editor-source" ref={host} hidden={preview} />
+      <div className="editor-source" ref={host} hidden={preview} onContextMenu={event => {
+        const editor = view.current;
+        if (!editor) return;
+        const selection = editor.state.selection.main;
+        setContext({ ...menuAt(event, [
+          { label: 'Copy Selection', disabled: selection.empty,
+            run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).catch(error => setLanguageMessage(errorMessage(error))) },
+          { label: 'Save', disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
+          ...(service ? [
+            { label: 'Go to Definition', run: () => void performLanguageAction('definition') },
+            { label: 'Find References', run: () => void performLanguageAction('references') },
+            { label: 'Rename Symbol…', run: startRename },
+            { label: 'Format Document', run: () => void performLanguageAction('format') },
+          ] : []),
+        ]), anchor: editor.contentDOM });
+      }} />
+      {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
       {preview && <div className="markdown-preview" tabIndex={0} ref={previewHost}>
         {linkError && <p role="alert">{linkError}</p>}
         <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSlug, { prefix: 'md-' }]]}

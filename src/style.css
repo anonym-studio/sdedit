@@ -246,3 +246,14 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .terminal-details { display: flex; flex: none; align-items: center; gap: 8px; overflow-x: auto; padding: 4px 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .terminal-details span { white-space: nowrap; }
 .terminal-details span + span { border-left: 1px solid var(--line); padding-left: 8px; }
+
+.app-bar-macos { padding-left: 84px; }
+.app-bar-macos [data-tauri-drag-region] { user-select: none; }
+.app-bar-macos .app-mark { pointer-events: none; }
+.app-bar-macos .app-identity strong:has(+ .app-project) { display: none; }
+.app-bar-macos .app-project { border: 0; padding-left: 0; }
+html, body { overflow: hidden; }
+
+.work-context-menu { position: fixed; z-index: 10000; display: grid; min-width: 170px; max-width: calc(100vw - 8px); max-height: calc(100dvh - 8px); overflow: auto; padding: 4px; border-radius: 7px; border: 1px solid #454352; background: var(--chrome); box-shadow: 0 12px 30px #0008; }
+.work-context-menu button { justify-content: start; text-align: left; }
+.work-context-menu button:focus-visible { background: var(--raised); }

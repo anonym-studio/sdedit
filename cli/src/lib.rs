@@ -25,6 +25,8 @@ pub enum Request {
         text: String,
     },
     Open {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<String>,
         path: PathBuf,
         line: Option<u32>,
         column: Option<u32>,

@@ -133,7 +133,7 @@ export interface PersistedWorkspaceState {
 | `git:changed` | `string` | アプリのステージ操作が成功したワークスペースのルートパス |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知を要求する |
 | `control:terminal-send` | `{ pane, text }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない |
-| `control:action` | `{ action: "open", root, path, line, column }` または `{ action: "split", root, pane, direction, cwd, launch }` | ローカルソケットが受理したファイル表示または端末の分割要求。行・列は1始まり |
+| `control:action` | `{ action: "open", root, pane, path, line, column }` または `{ action: "split", root, pane, direction, cwd, launch }` | ローカルソケットが受理したファイル表示または端末の分割要求。行・列は1始まり。ファイル表示に `pane` がある場合は呼び出し元の隣のエディタ領域を使う |
 
 ### 2.3 PTY 出力チャネル
 

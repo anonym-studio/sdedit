@@ -1,0 +1,75 @@
+use tauri::{
+    menu::{Menu, MenuBuilder, SubmenuBuilder},
+    AppHandle, Emitter, Wry,
+};
+
+pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let menu = MenuBuilder::new(app);
+    #[cfg(target_os = "macos")]
+    let application = SubmenuBuilder::new(app, "sdedit")
+        .about(None)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    #[cfg(target_os = "macos")]
+    let menu = menu.item(&application);
+
+    let file = SubmenuBuilder::new(app, "File")
+        .text("open-folder", "Open Folder…")
+        .text("quick-open", "Quick Open…")
+        .separator()
+        .text("save", "Save")
+        .text("close-tab", "Close Tab");
+    #[cfg(not(target_os = "macos"))]
+    let file = file.separator().text("exit", "Exit");
+    let file = file.build()?;
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let view = SubmenuBuilder::new(app, "View")
+        .text("toggle-explorer", "Toggle Explorer")
+        .text("search", "Search in Files")
+        .text("diff", "Git Changes")
+        .text("problems", "Problems")
+        .text("output", "Output")
+        .build()?;
+    let terminal = SubmenuBuilder::new(app, "Terminal")
+        .text("terminal", "New Terminal")
+        .text("next-attention", "Next Terminal Notification")
+        .build()?;
+    let window = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .separator()
+        .text("split-right", "Split Right")
+        .text("split-below", "Split Below")
+        .text("zoom-pane", "Maximize or Restore Pane")
+        .build()?;
+    menu.items(&[&file, &edit, &view, &terminal, &window])
+        .build()
+}
+
+pub fn dispatch(app: &AppHandle, id: &str) {
+    match id {
+        "exit" => {
+            let _ = app.emit("workspace:close-requested", ());
+        }
+        "open-folder" | "quick-open" | "save" | "close-tab" | "toggle-explorer" | "search"
+        | "diff" | "problems" | "output" | "terminal" | "next-attention" | "split-right"
+        | "split-below" | "zoom-pane" => {
+            let _ = app.emit("desktop:menu-action", id);
+        }
+        _ => {}
+    }
+}

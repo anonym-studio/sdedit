@@ -1,6 +1,7 @@
 import { Braces, ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { QuickOpen } from './components/workspace/QuickOpen';
@@ -15,7 +16,7 @@ import './style.css';
 type FileNode = { name: string; path: string; isDirectory: boolean };
 type DirectoryState = { nodes: FileNode[] } | { error: string } | 'loading';
 
-function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles }: {
+function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, onMenu }: {
   path: string;
   directories: Record<string, DirectoryState>;
   expanded: Set<string>;
@@ -23,6 +24,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
   open: (file: FileNode, preview: boolean) => void;
   selected: Set<string>;
   gitFiles: ReadonlyMap<string, GitFile>;
+  onMenu(event: MouseEvent<HTMLElement>, file?: FileNode): void;
   select: (path: string, additive: boolean) => void;
 }) {
   const directory = directories[path];
@@ -41,6 +43,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
               title={file.path}
               aria-expanded={file.isDirectory ? expanded.has(file.path) : undefined}
               data-selected={selected.has(file.path)}
+              onContextMenu={event => onMenu(event, file)}
               draggable
               onDragStart={event => {
                 const paths = selected.has(file.path) ? [...selected] : [file.path];
@@ -66,7 +69,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
               {badge && <span className="git-badge" data-status={badge.mark} title={badge.label} aria-label={badge.label}>{badge.mark}</span>}
             </button>
             {file.isDirectory && expanded.has(file.path) && (
-              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles }} />
+              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, onMenu }} />
             )}
           </li>
         );
@@ -77,6 +80,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
 
 function App() {
   const [root, setRoot] = useState<string>();
+  const [context, setContext] = useState<ContextMenuState>();
   const [error, setError] = useState<string>();
   const [choosing, setChoosing] = useState(false);
   const [sidebar, setSidebar] = useState(true);
@@ -130,7 +134,8 @@ function App() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [root, createEntry, choosing]);
 
-  function beginCreate(kind: EntryKind) {
+  function beginCreate(kind: EntryKind, explicitParent?: string) {
+    if (explicitParent) { setCreateEntry({ parent: explicitParent, kind }); return; }
     if (!root) return;
     const selectedPath = selected.size === 1 ? [...selected][0] : undefined;
     let parent = root;
@@ -235,6 +240,23 @@ function App() {
     };
   }, [root, workspaceVersion]);
 
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    let disposed = false;
+    const subscription = listen<string>('desktop:menu-action', ({ payload }) => {
+      if (disposed) return;
+      if (payload === 'open-folder') { if (!choosing) void chooseFolder(); }
+      else if (payload === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
+      else if (payload === 'toggle-explorer') { if (root) setSidebar(value => !value); }
+      else workspace.current?.runMenuAction(payload);
+    });
+    void subscription.catch(() => undefined);
+    return () => {
+      disposed = true;
+      void subscription.then(unlisten => unlisten()).catch(() => undefined);
+    };
+  }, [root, choosing, createEntry]);
+
   async function chooseFolder() {
     setChoosing(true);
     setError(undefined);
@@ -245,6 +267,7 @@ function App() {
       if (path === null) return;
       generation.current += 1;
       setRoot(path);
+      setContext(undefined);
       const saved = readWorkspaceState(path);
       setSidebar(saved?.sidebarVisible !== false);
       setSidebarWidth(typeof saved?.sidebarWidth === 'number' && saved.sidebarWidth >= 130 && saved.sidebarWidth <= 360 ? saved.sidebarWidth : 240);
@@ -275,19 +298,37 @@ function App() {
     setExpanded(next);
   }
 
+  function showExplorerMenu(event: MouseEvent<HTMLElement>, file?: FileNode) {
+    if (!root) return;
+    const target = file?.path ?? root;
+    const parent = !file || file.isDirectory ? target : parentPath(target);
+    const copy = (path: string) => void copyText(path).catch(error => setError(errorMessage(error)));
+    const relative = target === root ? '.' : target.slice(root.replace(/[/\\]$/, '').length + 1);
+    setContext(menuAt(event, [
+      ...(file ? [{
+        label: file.isDirectory ? (expanded.has(target) ? 'Collapse Folder' : 'Expand Folder') : 'Open File',
+        run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
+      }] : []),
+      { label: 'New File…', run: () => beginCreate('file', parent) },
+      { label: 'New Folder…', run: () => beginCreate('folder', parent) },
+      { label: 'Copy Absolute Path', run: () => copy(target) },
+      { label: 'Copy Relative Path', run: () => copy(relative) },
+    ]));
+  }
+
   const rootName = root?.split(/[/\\]/).filter(Boolean).at(-1) ?? root;
   return (
     <>
-      <header className="app-bar">
-        <div className="app-identity">
-          <Braces className="app-mark" aria-hidden="true" />
-          <strong>sdedit</strong>
-          {root && <span className="app-project" title={root}>{rootName}</span>}
+      <header className={window.__TAURI__ && /Mac/.test(navigator.platform) ? 'app-bar app-bar-macos' : 'app-bar'} data-tauri-drag-region>
+        <div className="app-identity" data-tauri-drag-region>
+          <Braces data-tauri-drag-region className="app-mark" aria-hidden="true" />
+          <strong data-tauri-drag-region>sdedit</strong>
+          {root && <span data-tauri-drag-region className="app-project" title={root}>{rootName}</span>}
         </div>
         {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}>
           <Search aria-hidden="true" /><span>Quick Open</span><kbd>{/Mac/.test(navigator.platform) ? '⌘ P' : 'Ctrl P'}</kbd>
         </button>}
-        <div className="app-actions">
+        <div className="app-actions" data-tauri-drag-region>
           {root && <button className="icon-button" title="Explorer" aria-label="Explorer" aria-pressed={sidebar}
             onClick={() => setSidebar(value => !value)}><PanelLeft aria-hidden="true" /></button>}
           {root && <button className="button-secondary" aria-label="Open Folder…" title="Open Folder…" onClick={chooseFolder} disabled={choosing}>
@@ -298,7 +339,7 @@ function App() {
       {error && <p className="notice" role="alert">{error}</p>}
       <div className="workspace">
         {root && sidebar && (
-          <aside id="explorer" aria-label="Explorer" style={{ width: sidebarWidth }}
+          <aside id="explorer" tabIndex={-1} onContextMenu={showExplorerMenu} aria-label="Explorer" style={{ width: sidebarWidth }}
             onCopy={event => {
               if (!selected.size || window.getSelection()?.toString()) return;
               event.clipboardData.setData('text/plain', quotePaths([...selected]));
@@ -311,7 +352,7 @@ function App() {
                 <button className="icon-button" title="New Folder" aria-label="New Folder" onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
               </div>
             </div>
-            <FileTree path={root} directories={directories} expanded={expanded} gitFiles={gitFiles}
+            <FileTree onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles}
               toggle={toggleDirectory} open={(file, preview) => workspace.current?.openFile(file, preview)}
               selected={selected} select={(path, additive) => setSelected(previous => {
                 if (!additive) return new Set([path]);
@@ -327,6 +368,7 @@ function App() {
           chooseFolder={chooseFolder} choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
+      {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
       {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}
         onOpen={file => workspace.current?.openFile(file)} />}
       {createEntry && <CreateEntry {...createEntry} onClose={() => setCreateEntry(undefined)}

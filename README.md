@@ -87,7 +87,7 @@ cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features c
 
 ## ローカル制御 CLI
 
-macOS／Linux では `cargo install --path cli` で `wsctl` をインストールできます。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを指定行・列に開きます。`wsctl notify completed "Build done"` で現在の端末に完了通知を送り、`wsctl send PANE TEXT` で指定端末に1行の文字列を貼り付けられます。各端末の ID は `APP_PANE_ID` で確認できます。`wsctl split right` は現在の端末の右にシェルを開き、`wsctl split right npm test` はそのペインで指定プログラムを起動します。方向は `left`、`right`、`up`、`down` を指定できます。
+macOS／Linux では `cargo install --path cli` で `wsctl` をインストールできます。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを、呼び出し元の端末の隣で指定行・列に開きます。`wsctl notify completed "Build done"` で現在の端末に完了通知を送り、`wsctl send PANE TEXT` で指定端末に1行の文字列を貼り付けられます。各端末の ID は `APP_PANE_ID` で確認できます。`wsctl split right` は現在の端末の右にシェルを開き、`wsctl split right npm test` はそのペインで指定プログラムを起動します。方向は `left`、`right`、`up`、`down` を指定できます。
 
 ## 設計資料
 
@@ -96,6 +96,7 @@ macOS／Linux では `cargo install --path cli` で `wsctl` をインストー�
 - [データモデルとIPC仕様](docs/ipc_api.md) — フロントエンドとバックエンド間の契約
 - [Phase 2 の実装・検証状況](docs/phase_2.md) — 機能別の進捗と残り
 - [Phase 1の実装計画](docs/phase_1_mvp.md) — 実装順序と受け入れ条件
+- [ウィンドウとメニューの方針](docs/window_chrome_and_menus.md) — ヘッダー、OS メニュー、右クリック操作
 - [実装と検証の振り返り](docs/implementation_retrospective.md) — 経過、修正した誤り、検証の範囲
 - [設計判断](docs/design_decisions.md) — 技術選定とその背景
 

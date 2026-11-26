@@ -1,3 +1,4 @@
+import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Terminal } from '@xterm/xterm';
@@ -27,6 +28,8 @@ const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
 export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; launch?: TerminalLaunch; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+  const [context, setContext] = useState<ContextMenuState>();
+  const contextActions = useRef<() => ContextMenuState['items']>(() => []);
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
   const [details, setDetails] = useState<Pick<PtyMetadata, 'gitBranch' | 'gitWorktree' | 'ports'>>();
@@ -190,6 +193,15 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       terminal.paste(text);
     }
 
+    contextActions.current = () => [
+      { label: 'Copy Selection', disabled: !terminal.hasSelection(),
+        run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
+      { label: 'Paste', disabled: !ready || exited,
+        run: () => void navigator.clipboard.readText().then(text => paste(text)).catch(error => setError(errorMessage(error))) },
+      { label: 'Select All', run: () => terminal.selectAll() },
+      { label: 'Clear Scrollback', run: () => terminal.clear() },
+    ];
+
     function onPaste(event: ClipboardEvent) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -346,6 +358,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         {details?.gitWorktree && <span title={`Git worktree: ${details.gitWorktree}`}>{details.gitWorktree}</span>}
         {details?.ports?.map(port => <span title={`Listening TCP port: ${port}`} key={port}>:{port}</span>)}
       </div>}
-    <div className="terminal-host" ref={host} />
+    <div className="terminal-host" ref={host} tabIndex={-1}
+      onContextMenu={event => setContext(menuAt(event, contextActions.current()))} />
+    {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
   </div>;
 }

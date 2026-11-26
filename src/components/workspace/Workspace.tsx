@@ -22,6 +22,7 @@ import { WorkspaceLanguageService } from '../../services/languageService';
 import { EditorDocument } from '../../services/editorDocument';
 
 type File = { name: string; path: string };
+type Placement = { reference: DockviewApi['panels'][number]; direction: 'within' | 'right' };
 type Direction = 'left' | 'right' | 'above' | 'below';
 
 export type WorkspaceHandle = {
@@ -29,6 +30,7 @@ export type WorkspaceHandle = {
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
   persistLayout(): void;
+  runMenuAction(action: string): void;
 };
 
 function FileTab(props: IDockviewPanelHeaderProps<EditorParams & { attention?: TerminalAttention }>) {
@@ -44,20 +46,21 @@ function AttentionTab({ store, ...props }: IDockviewPanelHeaderProps & { store: 
     aria-label={attention ? `${props.api.title ?? 'Terminal'} · ${attention.message}` : undefined} />;
 }
 
+async function closePanel(api: IDockviewPanelHeaderProps['api'], container: DockviewApi, file?: EditorDocument) {
+  const views = file ? container.panels.filter(panel => panel.params?.file === file) : [];
+  if (!file || views.length > 1 || await file.confirmClose()) api.close();
+}
+
 function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: EditorDocument }) {
   const { file, api, containerApi, ...rest } = props;
   const { dirty } = useSyncExternalStore(file.subscribe, file.getSnapshot);
-  async function close() {
-    const views = containerApi.panels.filter(panel => panel.params?.file === file);
-    if (views.length > 1 || await file.confirmClose()) api.close();
-  }
   useEffect(() => {
     api.setTitle(dirty ? `● ${rest.params.name}` : rest.params.name ?? 'Editor');
     if (dirty && rest.params.preview) api.updateParameters({ preview: false });
   }, [api, dirty, rest.params.name, rest.params.preview]);
   return <DockviewDefaultTab {...rest} data-preview={rest.params.preview && !dirty}
     onDoubleClick={() => api.updateParameters({ preview: false })}
-    api={api} containerApi={containerApi} closeActionOverride={() => void close()} />;
+    api={api} containerApi={containerApi} closeActionOverride={() => void closePanel(api, containerApi, file)} />;
 }
 
 const EditorTab = lazy(() => import('./EditorTab').then(module => ({ default: module.EditorTab })));
@@ -96,6 +99,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   const [hasPanel, setHasPanel] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const nextId = useRef(0);
+  const controlEditorGroups = useRef(new Map<string, string>());
   const restored = useRef(false);
   const sidebarState = useRef({ sidebarVisible, sidebarWidth });
   useEffect(() => { sidebarState.current = { sidebarVisible, sidebarWidth }; }, [sidebarVisible, sidebarWidth]);
@@ -229,14 +233,27 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     if (!root || !api || !window.__TAURI__) return;
     let disposed = false;
     type ControlAction = { root: string } & (
-      { action: 'open'; path: string; line: number; column: number }
+      { action: 'open'; pane?: string | null; path: string; line: number; column: number }
       | { action: 'split'; pane: string; direction: Direction; cwd: string; launch: TerminalLaunch | null }
     );
     const subscription = listen<ControlAction>(
       'control:action', ({ payload }) => {
         if (disposed || payload.root !== root) return;
         if (payload.action === 'open') {
-          openMatch({ ...payload, relativePath: payload.path });
+          if (!payload.pane) {
+            openMatch({ ...payload, relativePath: payload.path });
+            return;
+          }
+          const terminal = api.panels.find(panel => panel.view.contentComponent === 'terminal'
+            && panel.params?.sessionId === payload.pane);
+          if (!terminal) return;
+          const groupId = controlEditorGroups.current.get(terminal.group.id);
+          const reference = groupId && api.getGroup(groupId)?.panels[0];
+          if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+          const file = { path: payload.path, name: payload.path.split(/[/\\]/).at(-1) ?? payload.path };
+          const editor = openFile(file, false, { line: payload.line, column: payload.column }, undefined,
+            reference ? { reference, direction: 'within' } : { reference: terminal, direction: 'right' });
+          if (editor) controlEditorGroups.current.set(terminal.group.id, editor.group.id);
         } else {
           const parent = api.panels.find(panel => panel.view.contentComponent === 'terminal' && panel.params?.sessionId === payload.pane);
           if (!parent) return;
@@ -260,26 +277,28 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
   }
 
-  function openFile(file: File, preview = false, location?: { line: number; column: number }, prepared?: EditorDocument) {
+  function openFile(file: File, preview = false, location?: { line: number; column: number }, prepared?: EditorDocument, placement?: Placement) {
     if (!api) return;
-    const active = api.activePanel;
-    const existing = api.panels.find(panel => panel.group === api.activeGroup && panel.params?.path === file.path);
+    const active = placement?.reference ?? api.activePanel;
+    const group = placement?.direction === 'right' ? undefined : placement?.reference.group ?? api.activeGroup;
+    const existing = api.panels.find(panel => panel.group === group && panel.params?.path === file.path);
     if (existing) {
       if (!preview) existing.api.updateParameters({ preview: false });
       if (location) existing.api.updateParameters({ location });
       existing.api.setActive();
-      return;
+      return existing;
     }
-    const previousPreview = preview ? api.activeGroup?.panels.find(panel =>
+    const previousPreview = preview ? group?.panels.find(panel =>
       panel.params?.preview && !panel.params.file?.getSnapshot().dirty) : undefined;
     const document = api.panels.find(panel => panel.params?.path === file.path)?.params?.file
       ?? prepared ?? new EditorDocument(file.path);
-    api.addPanel({
+    const newPanel = api.addPanel({
       id: String(++nextId.current), component: 'editor', title: file.name,
       params: editorParams(file, document, preview, location), renderer: 'always',
-      position: active ? { referencePanel: active.id, direction: 'within' } : undefined,
+      position: active ? { referencePanel: active.id, direction: placement?.direction ?? 'within' } : undefined,
     });
     previousPreview?.api.close();
+    return newPanel;
   }
 
   async function applyWorkspaceEdits(files: RenamePlan['files'], revision?: number) {
@@ -334,10 +353,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     },
     openFile,
     persistLayout,
+    runMenuAction,
   }), [api]);
 
-  function split(direction: Direction) {
-    const panel = api?.activePanel;
+  function split(direction: Direction, panel = api?.activePanel) {
     if (!api || !panel) return;
     if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
     api.addPanel({
@@ -356,6 +375,22 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     if (!api?.activePanel) return;
     if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
     else api.maximizeGroup(api.activePanel);
+  }
+
+  function runMenuAction(action: string) {
+    if (!api) return;
+    const panel = api.activePanel;
+    switch (action) {
+      case 'save': void panel?.params?.file?.save(); break;
+      case 'close-tab': if (panel) void closePanel(panel.api, api, panel.params?.file); break;
+      case 'split-right': split('right'); break;
+      case 'split-below': split('below'); break;
+      case 'zoom-pane': toggleMaximize(); break;
+      case 'next-attention': nextAttention(); break;
+      case 'terminal': case 'search': case 'diff': case 'problems': case 'output':
+        if (root) addTab(action);
+        break;
+    }
   }
 
   function nextAttention() {
@@ -450,7 +485,13 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         </button>
       </div>
       <div className="dock-area">
-        <DockviewReact components={components} onReady={onReady} theme={themeAbyss} dndStrategy="pointer" defaultTabComponent={FileTab} />
+        <DockviewReact components={components} onReady={onReady} theme={themeAbyss} dndStrategy="pointer" defaultTabComponent={FileTab}
+          getTabContextMenuItems={({ panel, api }) => [
+            { label: 'Split Right', action: () => split('right', panel) },
+            { label: 'Split Below', action: () => split('below', panel) },
+            'maximize', 'separator',
+            { label: 'Close Tab', action: () => void closePanel(panel.api, api, panel.params?.file) },
+          ]} />
         {!hasPanel && (
           <section className="empty">
             <div className="empty-icon">{root ? <FileText aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}</div>

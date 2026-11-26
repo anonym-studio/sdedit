@@ -29,6 +29,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .transpose()
             };
             Request::Open {
+                pane: std::env::var(PANE_ENV).ok(),
                 path,
                 line: number()?,
                 column: number()?,
