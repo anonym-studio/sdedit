@@ -36,3 +36,5 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - Windows の端末メタデータのテストを、IPv4 と IPv6 の両方でループバックの待ち受けソケットを開き、それぞれのポートを検出する形に拡張した。Windows x64 向けの型検査は通過。実行は Windows CI で確認する。
 - Windows で既存の OSC 7 ハンドラーを拡張した。ローカルのドライブパスを Rust 側で正規化し、ワークスペース内のディレクトリに限って CWD と Git 情報を反映する。PowerShell から通知する例を README に記載した。既定の PowerShell プロンプトは自動で変更しない。
 - Windows の既定 PowerShell 起動時に、既存のプロンプトを呼び出した上でディレクトリを OSC 7 で通知する処理を追加した。ユーザープロファイルへの書き込みは不要。Windows CI で ConPTY を介した起動時の通知と空白を含むディレクトリへの移動を確認するテストを追加した。macOS の Rust テスト14件は通過した。
+- Windows CI で、実際に開いた IPv4／IPv6 の待ち受けポートとプロセス名が取得できることを確認した。PowerShell の作業ディレクトリ通知は後続の CI で確認中。[Windows CI](https://github.com/anonym-studio/sdedit/actions/runs/45867832637)
+- ファイル・フォルダーの絶対パスを入力するドロップ先がターミナル本文であることを README に明記した。OS ごとのファイルマネージャーからの操作確認は引き続き残る。
