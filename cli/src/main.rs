@@ -1,6 +1,6 @@
 #[cfg(unix)]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    use sdedit_control::{Request, Response, MAX_MESSAGE, SOCKET_ENV};
+    use sdedit_control::{NoticeKind, Request, Response, MAX_MESSAGE, PANE_ENV, SOCKET_ENV};
     use std::{
         io::{BufRead, BufReader, Read, Write},
         os::unix::net::UnixStream,
@@ -32,7 +32,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 column: number()?,
             }
         }
-        _ => return Err("Usage: wsctl ping | wsctl open FILE [LINE [COLUMN]]".into()),
+        Some("notify") => {
+            let kind = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+                Some("notice") => NoticeKind::Notice,
+                Some("completed") => NoticeKind::Completed,
+                Some("error") => NoticeKind::Error,
+                _ => return Err("Expected notice, completed, or error.".into()),
+            };
+            let message = args.next().ok_or("Expected a notification message.")?.into_string()
+                .map_err(|_| "Expected a UTF-8 notification message.")?;
+            let pane = match args.next() {
+                Some(pane) => pane.into_string().map_err(|_| "Invalid pane ID.")?,
+                None => std::env::var(PANE_ENV).map_err(|_| "Specify a pane ID or run from an sdedit terminal.")?,
+            };
+            Request::Notify { pane, kind, message }
+        }
+        Some("send") => {
+            let pane = args.next().ok_or("Expected a pane ID.")?.into_string().map_err(|_| "Invalid pane ID.")?;
+            let text = args.next().ok_or("Expected text to send.")?.into_string().map_err(|_| "Expected UTF-8 text.")?;
+            Request::Send { pane, text }
+        }
+        _ => return Err("Usage: wsctl ping | wsctl open FILE [LINE [COLUMN]] | wsctl notify KIND MESSAGE [PANE] | wsctl send PANE TEXT".into()),
     };
     if args.next().is_some() {
         return Err("Unexpected argument.".into());

@@ -4,7 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
-import { Channel, errorMessage, getCurrentWebview, invoke } from '../../services/tauriBridge';
+import { Channel, errorMessage, getCurrentWebview, invoke, listen } from '../../services/tauriBridge';
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
@@ -237,6 +237,18 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     const resize = new ResizeObserver(layout);
     resize.observe(element);
+    const controlNotice = window.__TAURI__ && listen<Attention & { pane: string }>(
+      'control:terminal-notify', ({ payload }) => {
+        if (!disposed && payload.pane === sessionId) notify(payload.kind, payload.message || 'Terminal notification');
+      },
+    ).catch(() => undefined);
+
+    const controlSend = window.__TAURI__ && listen<{ pane: string; text: string }>(
+      'control:terminal-send', ({ payload }) => {
+        if (!disposed && ready && !exited && payload.pane === sessionId) terminal.paste(payload.text);
+      },
+    ).catch(() => undefined);
+
     const subscriptions = [
       terminal.onBell(() => notify('notice', 'Terminal bell')),
       terminal.parser.registerOscHandler(9, message => {
@@ -316,6 +328,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       element.removeEventListener('dragleave', onDragLeave);
       element.removeEventListener('drop', onDrop);
       void nativeDrop?.then(unlisten => unlisten?.());
+      if (controlNotice) void controlNotice.then(unlisten => unlisten?.());
+      if (controlSend) void controlSend.then(unlisten => unlisten?.());
       terminal.dispose();
       void creation?.then(() => invoke('pty_kill', { sessionId })).catch(() => undefined);
     };

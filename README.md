@@ -51,7 +51,7 @@ cargo run --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
 ## ローカル制御 CLI
 
-macOS／Linux では `cargo install --path cli` で `wsctl` をインストールできます。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを指定行・列に開きます。
+macOS／Linux では `cargo install --path cli` で `wsctl` をインストールできます。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを指定行・列に開きます。`wsctl notify completed "Build done"` で現在の端末に完了通知を送り、`wsctl send PANE TEXT` で指定端末に1行の文字列を貼り付けられます。各端末の ID は `APP_PANE_ID` で確認できます。
 
 ## 設計資料
 

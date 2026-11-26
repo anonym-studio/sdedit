@@ -82,7 +82,7 @@ impl PtyManager {
         command.env_remove(sdedit_control::SOCKET_ENV);
         if let Some(socket) = control {
             command.env(sdedit_control::SOCKET_ENV, socket);
-            command.env("APP_PANE_ID", &id);
+            command.env(sdedit_control::PANE_ENV, &id);
         }
         self.spawn(id, cols, rows, command, send)
     }
@@ -217,6 +217,13 @@ impl PtyManager {
             session.killer.kill().map_err(failed)?;
         }
         Ok(())
+    }
+
+    #[cfg(unix)]
+    pub fn has_session(&self, id: &str) -> bool {
+        self.sessions
+            .lock()
+            .is_ok_and(|sessions| sessions.contains_key(id))
     }
 
     pub fn has_sessions(&self) -> bool {

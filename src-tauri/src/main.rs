@@ -80,6 +80,40 @@ fn start_control(
         }
         match request {
             Request::Ping => Ok(()),
+            Request::Notify {
+                pane,
+                kind,
+                message,
+            } => {
+                if !app.state::<PtyManager>().has_session(&pane) {
+                    return Err("Terminal session has ended or does not exist.".into());
+                }
+                let message: String = message
+                    .chars()
+                    .filter(|char| !char.is_control())
+                    .take(300)
+                    .collect();
+                app.emit(
+                    "control:terminal-notify",
+                    serde_json::json!({
+                        "pane": pane, "kind": kind, "message": message,
+                    }),
+                )
+                .map_err(|error| error.to_string())
+            }
+            Request::Send { pane, text } => {
+                if text.is_empty() || text.chars().any(char::is_control) {
+                    return Err("Send expects nonempty, single-line printable text.".into());
+                }
+                if !app.state::<PtyManager>().has_session(&pane) {
+                    return Err("Terminal session has ended or does not exist.".into());
+                }
+                app.emit(
+                    "control:terminal-send",
+                    serde_json::json!({ "pane": pane, "text": text }),
+                )
+                .map_err(|error| error.to_string())
+            }
             Request::Open { path, line, column } => {
                 if !path.is_absolute() {
                     return Err("Expected an absolute file path.".into());
