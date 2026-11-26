@@ -96,7 +96,7 @@ open src-tauri/target/release/bundle/macos/sdedit.app
 
 ## ローカル制御 CLI
 
-`npm run build:desktop` で `wsctl` を一緒にビルドできます。CLI を単独でインストールするには `cargo install --locked --path cli` を実行します。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを、呼び出し元の端末の隣で指定行・列に開きます。`wsctl notify completed "Build done"` で現在の端末に完了通知を送り、`wsctl send PANE TEXT` で指定端末に1行の文字列を貼り付けられます。各端末の ID は `APP_PANE_ID` で確認できます。`wsctl split right` は現在の端末の右にシェルを開き、`wsctl split right npm test` はそのペインで指定プログラムを起動します。方向は `left`、`right`、`up`、`down` を指定できます。macOS／Linux は Unix ソケット、Windows は現在のユーザーに限定した名前付きパイプを使用します。Windows での実行確認は未実施です。
+`npm run build:desktop` で `wsctl` を一緒にビルドできます。CLI を単独でインストールするには `cargo install --locked --path cli` を実行します。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを、呼び出し元の端末の隣で指定行・列に開きます。`wsctl notify completed "Build done"` で現在の端末に完了通知を送り、`wsctl send PANE TEXT` で指定端末に1行の文字列を貼り付けられます。各端末の ID は `APP_PANE_ID` で確認できます。`wsctl split right` は現在の端末の右にシェルを開き、`wsctl split right npm test` はそのペインで指定プログラムを起動します。方向は `left`、`right`、`up`、`down` を指定できます。macOS／Linux は Unix ソケット、Windows は現在のユーザーに限定した名前付きパイプを使用します。Windows のビルドとパイプの往復は CI で確認済みです。アプリ内端末からの操作は未確認です。
 
 ## 設計資料
 
