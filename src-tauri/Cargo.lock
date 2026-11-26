@@ -3295,6 +3295,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

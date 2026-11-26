@@ -17,7 +17,7 @@ pub struct PtyManager {
 }
 
 struct Session {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     shell_pid: Option<u32>,
     master: Box<dyn MasterPty + Send>,
     input: Arc<Mutex<Box<dyn Write + Send>>>,
@@ -125,7 +125,7 @@ impl PtyManager {
         sessions.insert(
             id.clone(),
             Session {
-                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                #[cfg(any(target_os = "macos", target_os = "linux", windows))]
                 shell_pid: child.process_id(),
                 master: pair.master,
                 input,
@@ -207,6 +207,11 @@ impl PtyManager {
     pub fn metadata(&self, id: &str, _include_details: bool) -> Result<PtyMetadata, PtyError> {
         let sessions = self.sessions.lock().map_err(failed)?;
         let _session = sessions.get(id).ok_or(PtyError::SessionEnded)?;
+        #[cfg(windows)]
+        if let Some(shell) = _session.shell_pid {
+            drop(sessions);
+            return Ok(super::pty_metadata::read_windows(shell, _include_details));
+        }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(shell) = _session.shell_pid {
             let foreground = _session

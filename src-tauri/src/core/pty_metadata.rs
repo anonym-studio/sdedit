@@ -1,5 +1,11 @@
 use serde::Serialize;
 
+#[cfg(windows)]
+#[path = "pty_metadata_windows.rs"]
+mod windows;
+#[cfg(windows)]
+pub use windows::read_windows;
+
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PtyMetadata {
