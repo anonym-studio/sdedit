@@ -86,11 +86,36 @@ pub async fn pty_kill(session_id: String, ptys: State<'_, PtyManager>) -> Result
 pub async fn pty_metadata(
     session_id: String,
     include_details: Option<bool>,
+    reported_cwd: Option<PathBuf>,
+    workspace: State<'_, Workspace>,
     ptys: State<'_, PtyManager>,
 ) -> Result<crate::core::pty_metadata::PtyMetadata, PtyError> {
+    let root = if cfg!(windows) && reported_cwd.is_some() {
+        workspace
+            .0
+            .lock()
+            .map_err(|error| PtyError::OperationFailed(error.to_string()))?
+            .clone()
+    } else {
+        None
+    };
     let ptys = ptys.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        ptys.metadata(&session_id, include_details.unwrap_or(false))
+        let include_details = include_details.unwrap_or(false);
+        let mut metadata = ptys.metadata(&session_id, include_details)?;
+        if let (Some(root), Some(cwd)) = (root, reported_cwd) {
+            if let Some(cwd) = Some(cwd)
+                .filter(|cwd| cwd.is_absolute())
+                .and_then(|cwd| cwd.canonicalize().ok())
+                .filter(|cwd| cwd.starts_with(root) && cwd.is_dir())
+            {
+                if include_details {
+                    (metadata.git_branch, metadata.git_worktree) = crate::core::git::worktree(&cwd);
+                }
+                metadata.cwd = Some(cwd.to_string_lossy().into_owned());
+            }
+        }
+        Ok(metadata)
     })
     .await
     .map_err(|error| PtyError::OperationFailed(error.to_string()))?

@@ -94,6 +94,15 @@ open src-tauri/target/release/bundle/macos/sdedit.app
 
 実行中の Mac のアーキテクチャ向けにビルドし、`sdedit.app/Contents/MacOS/` に `sdedit` と `wsctl` を同梱します。アプリはローカル検証用のアドホック署名で生成されます。外部配布用の Developer ID 署名と公証、DMG、Windows／Linux のインストーラーは別途対応が必要です。[Tauri の外部バイナリ同梱](https://v2.tauri.app/develop/sidecar/)
 
+## Windows の端末メタデータ
+
+Windows 版は、シェルが `OSC 7` でローカルのファイル URI を通知すると、ワークスペース内の作業ディレクトリと Git 情報を端末に反映します。PowerShell で一度通知するには、ワークスペース内のディレクトリで次を実行します。ディレクトリの変更に合わせて更新する場合は、使用中のプロンプトから同じ通知を送ります。
+
+```powershell
+$uri = [uri]::new((Get-Location).ProviderPath).AbsoluteUri
+[Console]::Write("$([char]27)]7;$uri$([char]7)")
+```
+
 ## ローカル制御 CLI
 
 `npm run build:desktop` で `wsctl` を一緒にビルドできます。CLI を単独でインストールするには `cargo install --locked --path cli` を実行します。sdedit のターミナル内で `wsctl ping` は接続を確認し、`wsctl open README.md 12 3` はワークスペース内のファイルを、呼び出し元の端末の隣で指定行・列に開きます。`wsctl notify completed "Build done"` で現在の端末に完了通知を送り、`wsctl send PANE TEXT` で指定端末に1行の文字列を貼り付けられます。各端末の ID は `APP_PANE_ID` で確認できます。`wsctl split right` は現在の端末の右にシェルを開き、`wsctl split right npm test` はそのペインで指定プログラムを起動します。方向は `left`、`right`、`up`、`down` を指定できます。macOS／Linux は Unix ソケット、Windows は現在のユーザーに限定した名前付きパイプを使用します。Windows のビルドとパイプの往復は CI で確認済みです。アプリ内端末からの操作は未確認です。

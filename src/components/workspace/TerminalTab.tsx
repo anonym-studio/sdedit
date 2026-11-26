@@ -72,6 +72,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     let exited = false;
     let operations = Promise.resolve();
     let terminalCwd = cwd;
+    const windowsPaths = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd);
+    let reportedCwd: string | undefined;
     let processName = '';
     let shellTitle = '';
     let metadataPending = false;
@@ -108,9 +110,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (!ready || disposed || exited || !api.isVisible || metadataPending) return;
       metadataPending = true;
       const includeDetails = performance.now() >= nextDetails;
+      const cwdHint = reportedCwd;
       try {
-        const metadata = await invoke<PtyMetadata>('pty_metadata', { sessionId, includeDetails });
-        if (disposed || exited) return;
+        const metadata = await invoke<PtyMetadata>('pty_metadata', { sessionId, includeDetails, reportedCwd: cwdHint });
+        if (disposed || exited || cwdHint !== reportedCwd) return;
         if (includeDetails) {
           nextDetails = performance.now() + 5000;
           setDetails({ gitBranch: metadata.gitBranch, gitWorktree: metadata.gitWorktree, ports: metadata.ports });
@@ -303,10 +306,22 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         updateTitle();
       }),
       terminal.parser.registerOscHandler(7, data => {
+        if (data.length > 8192) return true;
         try {
           const uri = new URL(data);
           if (uri.protocol === 'file:') {
             const path = decodeURIComponent(uri.pathname);
+            if (windowsPaths) {
+              if (uri.hostname || !/^\/[A-Za-z]:\//.test(path) || /[\x00-\x1f]/.test(path)) return true;
+              const next = path.slice(1).replaceAll('/', '\\');
+              if (next !== reportedCwd) {
+                reportedCwd = next;
+                nextDetails = 0;
+                setDetails(undefined);
+                void refreshMetadata();
+              }
+              return true;
+            }
             if (terminalCwd !== path) {
               nextDetails = 0;
               setDetails(undefined);
