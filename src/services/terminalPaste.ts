@@ -19,7 +19,11 @@ export function takeWorkspacePathDrag() {
 
 export function quotePaths(paths: string[]) {
   const powershell = /Windows/.test(navigator.userAgent);
-  return paths.map(path => powershell
-    ? "'" + path.replace(/['‘’]/g, quote => quote + quote) + "'"
-    : "'" + path.replaceAll("'", "'\\''") + "'").join(' ');
+  const plainPath = powershell ? /^[\p{L}\p{M}\p{N}_./:\\-]+$/u : /^[\p{L}\p{M}\p{N}_./-]+$/u;
+  return paths.map(path => {
+    if (plainPath.test(path)) return path;
+    return powershell
+      ? "'" + path.replace(/['‘’]/g, quote => quote + quote) + "'"
+      : "'" + path.replaceAll("'", "'\\''") + "'";
+  }).join(' ');
 }
