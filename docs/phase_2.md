@@ -2,6 +2,8 @@
 
 Windows の名前付きパイプの往復テストとデスクトップ側のビルド・テストを [Windows desktop checks](../.github/workflows/windows.yml) で実行する。画面操作の確認は別途行う。
 
+[初回 Windows CI](https://github.com/anonym-studio/sdedit/actions/runs/45769743948) でフロントエンドとデスクトップのビルド、名前付きパイプの往復を含む CLI テスト2件、デスクトップのテスト8件が通過した。デスクトップ側の待ち受けが連続する要求を受け付け、破棄後に閉じることを確認するテストも追加した。
+
 範囲と受け入れ条件は [要件定義](requirements.md)、[Phase 1 の検証基準](phase_1_mvp.md)、[アーキテクチャ](architecture.md) を参照する。各項目の実装と検証を記録する。
 
 | 項目 | 現状と残り |

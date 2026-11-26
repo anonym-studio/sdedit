@@ -42,3 +42,41 @@ impl Drop for ControlServer {
         self.worker.abort();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sdedit_control::windows_pipe::request;
+
+    #[test]
+    fn accepts_successive_clients_and_closes_on_drop() {
+        let server = tauri::async_runtime::block_on(async {
+            ControlServer::start(|message| match message {
+                Request::Ping => Ok(()),
+                _ => Err("Unexpected request.".into()),
+            })
+            .unwrap()
+        });
+        let endpoint = server.socket_path();
+        for _ in 0..2 {
+            assert!(request(endpoint.as_os_str(), &Request::Ping)
+                .unwrap()
+                .error
+                .is_none());
+        }
+        drop(server);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            if request(endpoint.as_os_str(), &Request::Ping)
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Named pipe is still accepting connections"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
