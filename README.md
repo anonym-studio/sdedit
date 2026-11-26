@@ -84,6 +84,8 @@ npm run build:desktop
 
 実行ファイルを配布する場合は、同じディレクトリに生成される `wsctl`（Windows では `wsctl.exe`）も一緒に配置してください。sdedit は、このディレクトリをローカル制御が有効な端末の `PATH` に追加します。
 
+Windows x64 の検証用ビルドは、GitHub Actions の [Windows desktop checks](https://github.com/anonym-studio/sdedit/actions/workflows/windows.yml) を手動実行しても取得できます。実行結果の Artifacts から `sdedit-windows-x64` をダウンロードし、2つの実行ファイルを同じフォルダーに展開して `sdedit.exe` を起動します。実行には WebView2 Runtime が必要です。
+
 開発中は `npm run build` の後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` でデバッグビルドを起動できます。`npm run dev` はブラウザーでの UI 確認に使えます。ローカルのフォルダーとファイルを開くにはデスクトップアプリを起動してください。
 
 ### macOS のローカル検証用アプリバンドル

@@ -12,7 +12,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,3 +27,22 @@ jobs:
         run: cargo +stable test --locked --manifest-path cli/Cargo.toml
       - name: Build and test the desktop backend
         run: cargo +stable test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - name: Build the Windows x64 desktop and CLI executables
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          npm run build:desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in @('sdedit.exe', 'wsctl.exe')) {
+            if (-not (Test-Path "src-tauri/target/release/$name" -PathType Leaf)) {
+              throw "Missing release executable: $name"
+            }
+          }
+      - name: Upload the portable Windows build
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdedit-windows-x64
+          path: |
+            src-tauri/target/release/sdedit.exe
+            src-tauri/target/release/wsctl.exe
+          if-no-files-found: error

@@ -46,3 +46,4 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - PowerShell の ConPTY テストの失敗時ログには、カーソル位置の問い合わせ `CSI 6 n` だけが出ていた。実際の端末に合わせて、テストからもカーソル位置を返信するよう修正した。Windows CI で再検証する。[失敗ログ](https://github.com/anonym-studio/sdedit/actions/runs/45870080726)
 - Windows CI で、ConPTY を介して既定 PowerShell の起動時と空白を含むディレクトリへの移動後に OSC 9;9 が届くことを確認した。デスクトップの Rust テスト11件、CLI テスト3件が通過した。[Windows CI](https://github.com/anonym-studio/sdedit/actions/runs/45909369730)
 - macOS の zsh に、通常・日本語と空白入り・引用符入りの3パスを渡し、元の絶対パスが独立した3引数として届くことを確認した。
+- Windows CI の手動実行で、リリースビルドした `sdedit.exe` と `wsctl.exe` を1つの検証用アーティファクトとして取得できるようにした。通常の push とプルリクエストではビルド・テストを実行する。成果物の生成と中身は手動実行で確認する。
