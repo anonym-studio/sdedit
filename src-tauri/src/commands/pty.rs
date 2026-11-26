@@ -34,14 +34,14 @@ pub async fn pty_create(
             ))
         }
     };
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let control = workspace
         .2
         .lock()
         .map_err(|error| PtyError::OperationFailed(error.to_string()))?
         .as_ref()
         .map(|server| server.socket_path());
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     let control = None;
     ptys.create(
         session_id,

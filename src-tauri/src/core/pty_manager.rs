@@ -232,7 +232,7 @@ impl PtyManager {
         Ok(())
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub fn has_session(&self, id: &str) -> bool {
         self.sessions
             .lock()
@@ -263,7 +263,10 @@ fn bundled_control_path(
     inherited: Option<&std::ffi::OsStr>,
 ) -> Option<std::ffi::OsString> {
     let directory = executable.parent()?;
-    if !directory.join("wsctl").is_file() {
+    if !directory
+        .join(if cfg!(windows) { "wsctl.exe" } else { "wsctl" })
+        .is_file()
+    {
         return None;
     }
     let inherited_paths = inherited.into_iter().flat_map(std::env::split_paths);

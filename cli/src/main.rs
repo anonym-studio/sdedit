@@ -1,10 +1,6 @@
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    use sdedit_control::{
-        read_message, write_message, Direction, Launch, NoticeKind, Request, Response, PANE_ENV,
-        SOCKET_ENV,
-    };
-    use std::{os::unix::net::UnixStream, time::Duration};
+    use sdedit_control::{Direction, Launch, NoticeKind, Request, PANE_ENV, SOCKET_ENV};
 
     let mut args = std::env::args_os().skip(1);
     let command = args.next();
@@ -74,11 +70,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Unexpected argument.".into());
     }
     let path = std::env::var_os(SOCKET_ENV).ok_or("Run wsctl inside an sdedit terminal.")?;
-    let mut stream = UnixStream::connect(path)?;
-    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(3)))?;
-    write_message(&mut stream, &request)?;
-    let response: Response = read_message(stream)?;
+    let response = send_request(&path, &request)?;
     if let Some(error) = response.error {
         return Err(error.into());
     }
@@ -86,7 +78,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(not(unix))]
+#[cfg(unix)]
+fn send_request(path: &std::ffi::OsStr, request: &sdedit_control::Request) -> std::io::Result<sdedit_control::Response> {
+    use std::{os::unix::net::UnixStream, time::Duration};
+    let mut stream = UnixStream::connect(path)?;
+    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+    sdedit_control::write_message(&mut stream, request)?;
+    sdedit_control::read_message(stream)
+}
+
+#[cfg(windows)]
+use sdedit_control::windows_pipe::request as send_request;
+
+#[cfg(not(any(unix, windows)))]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     Err("This build does not support local control on this platform.".into())
 }

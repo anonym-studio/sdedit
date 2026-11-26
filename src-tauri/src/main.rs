@@ -17,7 +17,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 struct Workspace(
     Mutex<Option<PathBuf>>,
     Mutex<Option<notify::RecommendedWatcher>>,
-    #[cfg(unix)] Mutex<Option<core::control_server::ControlServer>>,
+    #[cfg(any(unix, windows))] Mutex<Option<core::control_server::ControlServer>>,
 );
 
 #[derive(Serialize)]
@@ -51,21 +51,21 @@ async fn open_workspace(
         return Ok(None);
     }
     let watcher = watch_workspace(app.clone(), &root)?;
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let control = start_control(&app, &root)?;
     let mut active_root = workspace.0.lock().map_err(|error| error.to_string())?;
     let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
     ptys.kill_all();
     *active_root = Some(root.clone());
     *active_watcher = Some(watcher);
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         *workspace.2.lock().map_err(|error| error.to_string())? = Some(control);
     }
     Ok(Some(root))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn start_control(
     app: &tauri::AppHandle,
     root: &std::path::Path,
@@ -274,7 +274,7 @@ fn main() {
             }
             tauri::RunEvent::Exit => {
                 app.state::<PtyManager>().kill_all();
-                #[cfg(unix)]
+                #[cfg(any(unix, windows))]
                 if let Ok(mut control) = app.state::<Workspace>().2.lock() {
                     control.take();
                 }
