@@ -314,11 +314,20 @@ fn default_powershell_reports_directory_changes() {
     let wait_for = |needle: &str| {
         let deadline = Instant::now() + Duration::from_secs(12);
         let mut output = Vec::new();
+        let mut answered_queries = 0;
         while let Ok(PtyEvent::Output { data }) =
             receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
         {
             output.extend(data);
             let text = String::from_utf8_lossy(&output);
+            // PowerShell waits for the terminal's cursor-position response at startup.
+            let queries = text.matches("\u{1b}[6n").count();
+            for _ in answered_queries..queries {
+                manager
+                    .write("prompt", "\u{1b}[1;1R")
+                    .map_err(|error| format!("Could not answer the cursor query: {error:?}"))?;
+            }
+            answered_queries = queries;
             if text.split("\u{1b}]9;9;").skip(1).any(|sequence| {
                 sequence
                     .split_once(['\u{7}', '\u{1b}'])
