@@ -5,8 +5,7 @@ if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {
         try {
             $location = $ExecutionContext.SessionState.Path.CurrentLocation
             if ($location.Provider.Name -eq 'FileSystem') {
-                $uri = [uri]::new($location.ProviderPath).AbsoluteUri
-                [Console]::Write("$([char]27)]7;$uri$([char]7)")
+                [Console]::Write(([string][char]27 + ']9;9;' + $location.ProviderPath + [char]7))
             }
         } catch {
             # Keep the prompt available when the location cannot be reported.

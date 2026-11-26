@@ -318,24 +318,34 @@ fn default_powershell_reports_directory_changes() {
             receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
         {
             output.extend(data);
-            if String::from_utf8_lossy(&output).contains(needle) {
-                return true;
+            let text = String::from_utf8_lossy(&output);
+            if text.split("\u{1b}]9;9;").skip(1).any(|sequence| {
+                sequence
+                    .split_once(['\u{7}', '\u{1b}'])
+                    .is_some_and(|(path, _)| path.trim_end_matches('"').ends_with(needle))
+            }) {
+                return Ok(());
             }
             if Instant::now() >= deadline {
                 break;
             }
         }
-        false
+        Err(String::from_utf8_lossy(&output).into_owned())
     };
-    let first = wait_for("\u{1b}]7;file:///");
-    let changed = first
-        && manager
-            .write("prompt", "Set-Location -LiteralPath 'sub dir'\r")
-            .is_ok()
-        && wait_for("/sub%20dir");
-    manager.kill("prompt").unwrap();
-    assert!(first, "PowerShell did not report its initial directory");
-    assert!(changed, "PowerShell did not report the changed directory");
+    let result = wait_for("")
+        .map_err(|output| format!("PowerShell did not report its initial directory: {output:?}"))
+        .and_then(|()| {
+            manager
+                .write("prompt", "Set-Location -LiteralPath 'sub dir'\r")
+                .map_err(|error| format!("Could not change the PowerShell directory: {error:?}"))
+        })
+        .and_then(|()| {
+            wait_for("\\sub dir").map_err(|output| {
+                format!("PowerShell did not report the changed directory: {output:?}")
+            })
+        });
+    let _ = manager.kill("prompt");
+    assert!(result.is_ok(), "{}", result.unwrap_err());
 }
 
 #[cfg(all(test, unix))]

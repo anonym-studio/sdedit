@@ -80,6 +80,17 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     let nextDetails = 0;
     const recentNotifications = new Map<Attention['kind'], number>();
 
+    function reportWindowsCwd(path: string) {
+      if (!windowsPaths || path.length > 8192 || !/^[A-Za-z]:[\\/]/.test(path) || /[\x00-\x1f]/.test(path)) return;
+      const next = path.replaceAll('/', '\\');
+      if (next !== reportedCwd) {
+        reportedCwd = next;
+        nextDetails = 0;
+        setDetails(undefined);
+        void refreshMetadata();
+      }
+    }
+
     function notify(kind: Attention['kind'], message: string) {
       const focused = document.hasFocus();
       if (api.isActive && api.isGroupActive && focused) return;
@@ -275,7 +286,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     const subscriptions = [
       terminal.onBell(() => notify('notice', 'Terminal bell')),
       terminal.parser.registerOscHandler(9, message => {
-        if (!message.startsWith('4;')) notify('notice', message.trim() || 'Terminal notification');
+        if (message.startsWith('9;')) reportWindowsCwd(message.slice(2).replace(/^"(.*)"$/, '$1'));
+        else if (!message.startsWith('4;')) notify('notice', message.trim() || 'Terminal notification');
         return true;
       }),
       terminal.parser.registerOscHandler(133, data => {
@@ -317,14 +329,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
           if (uri.protocol === 'file:') {
             const path = decodeURIComponent(uri.pathname);
             if (windowsPaths) {
-              if (uri.hostname || !/^\/[A-Za-z]:\//.test(path) || /[\x00-\x1f]/.test(path)) return true;
-              const next = path.slice(1).replaceAll('/', '\\');
-              if (next !== reportedCwd) {
-                reportedCwd = next;
-                nextDetails = 0;
-                setDetails(undefined);
-                void refreshMetadata();
-              }
+              if (!uri.hostname && path.startsWith('/')) reportWindowsCwd(path.slice(1));
               return true;
             }
             if (terminalCwd !== path) {
