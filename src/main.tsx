@@ -88,6 +88,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
 const globalCommands = [
   'open-folder',
   'settings',
+  'restore-closed-tab',
 ] as const;
 
 const workspaceCommands = [

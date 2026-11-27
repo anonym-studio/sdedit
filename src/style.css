@@ -308,3 +308,9 @@ html, body { overflow: hidden; }
 .settings-shortcuts dd {
   margin: 0;
 }
+
+.dv-default-tab[data-pinned="true"] .dv-default-tab-content::before {
+  content: '◆';
+  margin-inline-end: 0.35em;
+  font-size: 0.7em;
+}
