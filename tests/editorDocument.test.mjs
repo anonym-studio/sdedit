@@ -160,3 +160,30 @@ test('EditorDocument marks diskMissing when an untouched file is deleted externa
     restore();
   }
 });
+
+test('EditorDocument.rename follows the new path while preserving unsaved edits (N14)', async () => {
+  const savedPaths = [];
+  const restore = withMockInvoke(async (command, args) => {
+    if (command === 'fs_read_file') return { content: 'hello\n', revision: 'rev-1' };
+    if (command === 'fs_write_file') {
+      savedPaths.push(args.path);
+      return { revision: 'rev-2' };
+    }
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const document = new EditorDocument('/workspace/old.ts');
+    await document.ready;
+    document.edit(ChangeSet.of({ from: 0, to: 5, insert: 'updated' }, 6), 'updated\n', undefined);
+    document.rename('/workspace/new.ts');
+    assert.equal(document.path, '/workspace/new.ts');
+    assert.equal(document.getSnapshot().dirty, true);
+
+    const saved = await document.save();
+    assert.equal(saved, true);
+    assert.deepEqual(savedPaths, ['/workspace/new.ts']);
+  } finally {
+    restore();
+  }
+});

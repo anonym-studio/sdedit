@@ -119,6 +119,7 @@ function App() {
   const [sidebar, setSidebar] = useState(true);
   const [directoryUpdates, setDirectoryUpdates] = useState(new Set<string>());
   const [gitFiles, setGitFiles] = useState<ReadonlyMap<string, GitFile>>(new Map());
+  const [gitTrusted, setGitTrusted] = useState<boolean>();
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>({});
   const [expanded, setExpanded] = useState(new Set<string>());
   const [selected, setSelected] = useState(new Set<string>());
@@ -256,7 +257,13 @@ function App() {
         needsRefresh = false;
         inFlight = true;
         try {
-          if (!await invoke<boolean>('git_is_enabled') || disposed) return;
+          const enabled = await invoke<boolean>('git_is_enabled');
+          if (disposed) return;
+          setGitTrusted(enabled);
+          if (!enabled) {
+            setGitFiles(new Map());
+            return;
+          }
           const result = await invoke<GitStatus>('git_status');
           if (!disposed) {
             setGitFiles(new Map(result.files.map(file => [file.path, file])));
@@ -325,6 +332,7 @@ function App() {
       setSidebarWidth(typeof saved?.sidebarWidth === 'number' && saved.sidebarWidth >= 130 && saved.sidebarWidth <= 360 ? saved.sidebarWidth : 240);
       setDirectories({});
       setGitFiles(new Map());
+      setGitTrusted(undefined);
       setDirectoryUpdates(new Set());
       setExpanded(new Set());
       setSelected(new Set());
@@ -356,10 +364,22 @@ function App() {
 
   async function removeEntry(path: string) {
     const currentGeneration = generation.current;
+    const dirtyFiles = workspace.current?.dirtyFilesUnder(path) ?? [];
     try {
-      if (await invoke<boolean>('fs_remove', { path }) && currentGeneration === generation.current) refreshAfterMutation(path);
+      if (await invoke<boolean>('fs_remove', { path, dirtyFiles }) && currentGeneration === generation.current) refreshAfterMutation(path);
     } catch (error) {
       if (currentGeneration === generation.current) setError(errorMessage(error));
+    }
+  }
+
+  async function enableGitFromExplorer() {
+    if (!root) return;
+    try {
+      if (await invoke<boolean>('git_enable', { root })) {
+        setGitTrusted(true);
+      }
+    } catch (error) {
+      setError(errorMessage(error));
     }
   }
 
@@ -427,6 +447,12 @@ function App() {
                 <button className="icon-button" title="New Folder" aria-label="New Folder" onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
               </div>
             </div>
+            {gitTrusted === false && (
+              <div className="explorer-git-notice" role="status">
+                <span>Git is disabled until trusted.</span>
+                <button className="button-secondary" onClick={() => void enableGitFromExplorer()}>Trust…</button>
+              </div>
+            )}
             <FileTree showHidden={showHidden} onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles}
               toggle={toggleDirectory} open={(file, preview) => workspace.current?.openFile(file, preview)}
               selected={selected} select={(path, additive) => setSelected(previous => {
@@ -454,8 +480,10 @@ function App() {
             setExpanded(previous => new Set([...previous, createEntry.parent]));
           }
           void readDirectory(createEntry.parent);
-          if (createEntry.renameFrom) refreshAfterMutation(createEntry.renameFrom.path);
-          else if (createEntry.kind === 'file') workspace.current?.openFile(entry);
+          if (createEntry.renameFrom) {
+            workspace.current?.renamePath(createEntry.renameFrom.path, entry.path);
+            refreshAfterMutation(createEntry.renameFrom.path);
+          } else if (createEntry.kind === 'file') workspace.current?.openFile(entry);
           setCreateEntry(undefined);
         }} />}
     </>

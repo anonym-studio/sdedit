@@ -63,6 +63,7 @@ pub(crate) async fn fs_remove(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
     path: PathBuf,
+    dirty_files: Option<Vec<String>>,
 ) -> Result<bool, String> {
     let root = workspace
         .0
@@ -71,12 +72,24 @@ pub(crate) async fn fs_remove(
         .clone()
         .ok_or("No workspace is open.")?;
     let target = files::mutation_target(&root, &path)?;
+    let mut message = format!(
+        "Permanently delete this item and any contents?\n\n{}",
+        target.display()
+    );
+    if let Some(dirty) = dirty_files.filter(|list| !list.is_empty()) {
+        let preview = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+        let suffix = if dirty.len() > 5 {
+            format!(" (+{} more)", dirty.len() - 5)
+        } else {
+            String::new()
+        };
+        message.push_str(&format!(
+            "\n\nWarning: Unsaved changes in open tab(s): {preview}{suffix}"
+        ));
+    }
     if !app
         .dialog()
-        .message(format!(
-            "Permanently delete this item and any contents?\n\n{}",
-            target.display()
-        ))
+        .message(message)
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
     {

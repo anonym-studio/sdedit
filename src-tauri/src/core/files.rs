@@ -118,17 +118,27 @@ pub(crate) fn mutation_target(root: &Path, path: &Path) -> Result<PathBuf, Strin
 pub(crate) fn rename(root: &Path, from: &Path, to: &Path) -> Result<(), String> {
     let from = mutation_target(root, from)?;
     let to = resolve_new(root, to)?;
-    rename_without_replace(&from, &to).map_err(io_error)
+    rename_without_replace(&from, &to).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            "conflict".into()
+        } else {
+            io_error(error)
+        }
+    })?;
+    invalidate_index(root);
+    Ok(())
 }
 
 pub(crate) fn remove(root: &Path, path: &Path) -> Result<(), String> {
     let path = mutation_target(root, path)?;
-    if path.is_dir() {
+    let result = if path.is_dir() {
         fs::remove_dir_all(path)
     } else {
         fs::remove_file(path)
-    }
-    .map_err(io_error)
+    };
+    result.map_err(io_error)?;
+    invalidate_index(root);
+    Ok(())
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]

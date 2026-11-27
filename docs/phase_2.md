@@ -22,7 +22,7 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 
 | 項目 | 追加した実装 | 残りと不具合 |
 | --- | --- | --- |
-| Git と差分 | フォルダーを信頼するまで Git を無効化。`core.fsmonitor` を無効化。差分タブをファイル変更で更新。Git 状態監視（N3）と差分表示維持・非表示時保留（N7）を実装 | 信頼の表示（N15）。デスクトップ実機確認 |
+| Git と差分 | フォルダーを信頼するまで Git を無効化。`core.fsmonitor` を無効化。差分タブをファイル変更で更新。Git 状態監視（N3）と差分表示維持・非表示時保留（N7）を実装。Explorer 上部に未信頼時の案内と信頼ボタンを追加（N15） | 信頼の永続化方針。デスクトップ実機確認 |
 | 言語機能と Problems | 読み込み中の再帰を廃止。診断中も前の結果を表示。対象ファイル限定の無効化と読み込み中リトライを実装（N8）。アイドル時のワーカー自動終了を実装（L2） | ワーカー終了のメモリ効果実測（L0/PF05） |
 | ターミナル | 出力の集約、バイナリ転送、流量制御。非表示端末の WebGL 解放。Unix のプロセスグループ終了（最大1.5秒猶予・並行終了、N12）。起動直後の入力の保持。流量制御タイムアウト撤廃（N1）。対話出力の即時送信（N10）。貼り付け確認の行数・文字数・末尾表示（N9） | Windows の子プロセス。実機確認 |
 | メタデータ | プロセス一覧の共有。全端末で共有する `lsof` ポートスナップショット（2秒キャッシュ）を導入（N11） | 実機での4端末同時確認 |
@@ -71,3 +71,4 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - N17・N18（P1）と設計文書の食い違いを解消した。ペイン最大化のショートカットを `Cmd/Ctrl+Shift+M` に変更してエディタの Redo（`Cmd/Ctrl+Shift+Z`）との衝突をなくし、エディタフォーカス時は `Alt+Shift+矢印`（上下左右すべて）をエディタへ渡すようにした（`tests/keybindingService.test.mjs` に回帰テストを追加）。あわせて `docs/architecture.md`（3.1 / 3.2）と `docs/ipc_api.md`（2.2〜2.4）を実装と一致させた。
 - N9・N12（P2）を修正した。N9 は `formatPastePreview` により貼り付け確認に行数・文字数および先頭・末尾を表示するようにし、`tests/terminalPaste.test.mjs` を追加した。N12 は Unix 端末終了時の `SIGHUP` 後猶予を最大 1.5 秒（50 ms ポーリングで正常終了時は即完了）へ延長し、`kill_all` の並行終了と `pty_kill` の `spawn_blocking` 化を行い、`kill_all_terminates_multiple_sessions_in_parallel` で検証した。
 - N11・N13（P2）を修正した。N11 は `pty_metadata.rs` で `lsof -nP -iTCP -sTCP:LISTEN -Fpn` の結果を全端末で 2 秒間共有キャッシュするように統合し（プロセス一覧キャッシュも 2 秒に揃え、既存の `type_complexity` clippy 警告も解消）、PID ごとのポート抽出テストを更新した。N13 は `files.rs` にクイックオープン用のファイル一覧キャッシュ（10 秒 TTL）と `file_watcher.rs` からの `create` / `remove` / `rescan` 連動無効化を追加し、`quick_open_reuses_cached_index_until_invalidated` で検証した。
+- N14・N15（P2）を改善した。N14 は `files.rs` のリネーム衝突を `conflict` として返し、`EditorDocument.rename` と `WorkspaceHandle.renamePath` でファイル／フォルダーの名前変更に開いているタブを追従させ、`fs_remove` 確認ダイアログに未保存タブの警告を追加した（`tests/editorDocument.test.mjs` にリネーム追従テストを追加）。N15 は Explorer 上部に未信頼時の状態表示と `Trust…` ボタンを追加し、DiffTab を開かずに Git を有効化できるようにした。ごみ箱への移動と信頼状態の永続化方針は残る。

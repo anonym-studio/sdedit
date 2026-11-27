@@ -28,12 +28,25 @@ export class EditorDocument {
   private pendingSave?: Promise<boolean>;
   private refreshVersion = 0;
 
-  readonly path: string;
+  private currentPath: string;
   readonly ready: Promise<void>;
 
   constructor(path: string) {
-    this.path = path;
+    this.currentPath = path;
     this.ready = this.load();
+  }
+
+  get path() {
+    return this.currentPath;
+  }
+
+  // 名前変更時に未保存内容と編集状態を保ったまま新パスへ追従する（N14）
+  rename(nextPath: string) {
+    if (this.currentPath === nextPath) return;
+    this.currentPath = nextPath;
+    if (this.snapshot.diskMissing || this.snapshot.diskChanged) {
+      this.update({ diskChanged: false, diskMissing: false, error: undefined });
+    }
   }
 
   canApply(expected: string) {

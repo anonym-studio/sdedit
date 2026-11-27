@@ -31,6 +31,8 @@ export type WorkspaceHandle = {
   openFile(file: File, preview?: boolean): void;
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
+  renamePath(oldPath: string, newPath: string): void;
+  dirtyFilesUnder(targetPath: string): string[];
   persistLayout(): void;
   runMenuAction(action: string): void;
 };
@@ -402,6 +404,39 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           void file.refresh();
         }
       }
+    },
+    renamePath(oldPath, newPath) {
+      if (!api || oldPath === newPath) return;
+      const renamedDocuments = new Set<EditorDocument>();
+      for (const panel of api.panels) {
+        const file: EditorDocument | undefined = panel.params?.file;
+        if (!file) continue;
+        let nextPath: string | undefined;
+        if (file.path === oldPath) {
+          nextPath = newPath;
+        } else if (file.path.startsWith(oldPath + '/') || file.path.startsWith(oldPath + '\\')) {
+          nextPath = newPath + file.path.slice(oldPath.length);
+        }
+        if (!nextPath) continue;
+        if (!renamedDocuments.has(file)) {
+          file.rename(nextPath);
+          renamedDocuments.add(file);
+        }
+        const nextName = nextPath.split(/[/\\]/).at(-1) ?? nextPath;
+        panel.api.updateParameters({ path: nextPath, name: nextName });
+        panel.api.setTitle(file.getSnapshot().dirty ? `● ${nextName}` : nextName);
+      }
+      if (renamedDocuments.size) persistLayout();
+    },
+    dirtyFilesUnder(targetPath) {
+      const names: string[] = [];
+      for (const file of openDocuments()) {
+        if (!file.getSnapshot().dirty) continue;
+        if (file.path === targetPath || file.path.startsWith(targetPath + '/') || file.path.startsWith(targetPath + '\\')) {
+          names.push(file.path.split(/[/\\]/).at(-1) ?? file.path);
+        }
+      }
+      return names;
     },
     openFile,
     persistLayout,
