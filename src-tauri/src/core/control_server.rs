@@ -108,6 +108,31 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
 
     #[test]
+    fn retires_an_idle_connection_and_serves_the_next_request() {
+        let server = ControlServer::start(|request| match request {
+            Request::Ping => Ok(()),
+            _ => Err("Unexpected request.".into()),
+        })
+        .unwrap();
+        let idle = UnixStream::connect(server.socket_path()).unwrap();
+        idle.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+        let mut idle = BufReader::new(idle);
+        let mut response = String::new();
+        idle.read_line(&mut response).unwrap();
+        assert!(serde_json::from_str::<Response>(&response)
+            .unwrap()
+            .error
+            .is_some());
+        response.clear();
+        assert_eq!(idle.read_line(&mut response).unwrap(), 0);
+
+        let mut next = UnixStream::connect(server.socket_path()).unwrap();
+        next.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        write_message(&mut next, &Request::Ping).unwrap();
+        assert!(read_message::<Response>(next).unwrap().error.is_none());
+    }
+
+    #[test]
     fn accepts_delayed_and_fragmented_requests() {
         let server = ControlServer::start(|request| match request {
             Request::Ping => Ok(()),
