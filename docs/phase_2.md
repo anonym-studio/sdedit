@@ -25,7 +25,7 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 | Git と差分 | フォルダーを信頼するまで Git を無効化。`core.fsmonitor` を無効化。差分タブをファイル変更で更新。Git 状態監視（N3）と差分表示維持・非表示時保留（N7）を実装 | 信頼の表示（N15）。デスクトップ実機確認 |
 | 言語機能と Problems | 読み込み中の再帰を廃止。診断中も前の結果を表示。対象ファイル限定の無効化と読み込み中リトライを実装（N8）。アイドル時のワーカー自動終了を実装（L2） | ワーカー終了のメモリ効果実測（L0/PF05） |
 | ターミナル | 出力の集約、バイナリ転送、流量制御。非表示端末の WebGL 解放。Unix のプロセスグループ終了（最大1.5秒猶予・並行終了、N12）。起動直後の入力の保持。流量制御タイムアウト撤廃（N1）。対話出力の即時送信（N10）。貼り付け確認の行数・文字数・末尾表示（N9） | Windows の子プロセス。実機確認 |
-| メタデータ | プロセス一覧の共有 | `lsof` のキャッシュが効かない（N11） |
+| メタデータ | プロセス一覧の共有。全端末で共有する `lsof` ポートスナップショット（2秒キャッシュ）を導入（N11） | 実機での4端末同時確認 |
 | ローカル制御 | 遅れて届く要求を処理し、要求全体に期限を設定 | ペイン ID の返却、一覧、権限の方針が未着手 |
 | 復元 | タブのピン留め状態を保存 | デスクトップの再起動をまたぐ確認 |
 | 軽量化 | リリース設定、画面の遅延読み込み | 起動時間、メモリ、CPU が未計測 |
@@ -70,3 +70,4 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - L2（TypeScript 言語ワーカーのアイドル自動終了）と N10（対話的な端末出力の遅延解消）を実装した。`WorkspaceLanguageService` はリクエスト完了後 60 秒間アイドル状態が続くとワーカーを終了し、次回要求時に透過的に再起動する（`tests/languageService.test.mjs` で自動終了・再起動と N8 読み込み中リトライを検証）。`pty_manager.rs` の `send_output` は直前送信から集約間隔（8 ms）以上空いている出力を待機せずに即送信し、連続出力時のみ 8 ms / 64 KiB で束ねるようにした（`pty_output_sends_interactive_chunks_immediately_after_idle_gap` で検証）。実機でのメモリ・起動時間計測（L0）は残る。
 - N17・N18（P1）と設計文書の食い違いを解消した。ペイン最大化のショートカットを `Cmd/Ctrl+Shift+M` に変更してエディタの Redo（`Cmd/Ctrl+Shift+Z`）との衝突をなくし、エディタフォーカス時は `Alt+Shift+矢印`（上下左右すべて）をエディタへ渡すようにした（`tests/keybindingService.test.mjs` に回帰テストを追加）。あわせて `docs/architecture.md`（3.1 / 3.2）と `docs/ipc_api.md`（2.2〜2.4）を実装と一致させた。
 - N9・N12（P2）を修正した。N9 は `formatPastePreview` により貼り付け確認に行数・文字数および先頭・末尾を表示するようにし、`tests/terminalPaste.test.mjs` を追加した。N12 は Unix 端末終了時の `SIGHUP` 後猶予を最大 1.5 秒（50 ms ポーリングで正常終了時は即完了）へ延長し、`kill_all` の並行終了と `pty_kill` の `spawn_blocking` 化を行い、`kill_all_terminates_multiple_sessions_in_parallel` で検証した。
+- N11・N13（P2）を修正した。N11 は `pty_metadata.rs` で `lsof -nP -iTCP -sTCP:LISTEN -Fpn` の結果を全端末で 2 秒間共有キャッシュするように統合し（プロセス一覧キャッシュも 2 秒に揃え、既存の `type_complexity` clippy 警告も解消）、PID ごとのポート抽出テストを更新した。N13 は `files.rs` にクイックオープン用のファイル一覧キャッシュ（10 秒 TTL）と `file_watcher.rs` からの `create` / `remove` / `rescan` 連動無効化を追加し、`quick_open_reuses_cached_index_until_invalidated` で検証した。

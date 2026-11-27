@@ -47,6 +47,9 @@ pub(crate) fn watch_workspace(
             _ => ("rescan", vec![watched_root.clone()], true),
         };
         if !paths.is_empty() {
+            if matches!(kind, "create" | "remove" | "rescan") {
+                super::files::invalidate_index(&watched_root);
+            }
             let _ = app.emit(
                 "fs:changed",
                 FileChange {

@@ -198,9 +198,43 @@ pub(crate) fn visible_workspace_files(root: &Path) -> ignore::Walk {
         .build()
 }
 
-pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
-    let query = query.to_lowercase();
-    let mut matches = Vec::new();
+struct IndexedFile {
+    name: String,
+    name_lower: String,
+    path: PathBuf,
+    relative_path: String,
+    relative_lower: String,
+}
+
+type IndexEntry = (
+    PathBuf,
+    std::time::Instant,
+    std::sync::Arc<Vec<IndexedFile>>,
+);
+
+static FILE_INDEX_CACHE: std::sync::Mutex<Option<IndexEntry>> = std::sync::Mutex::new(None);
+const FILE_INDEX_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
+pub(crate) fn invalidate_index(root: &Path) {
+    if let Ok(mut cache) = FILE_INDEX_CACHE.lock() {
+        if cache
+            .as_ref()
+            .is_some_and(|(cached_root, _, _)| cached_root == root)
+        {
+            *cache = None;
+        }
+    }
+}
+
+fn indexed_files(root: &Path) -> std::sync::Arc<Vec<IndexedFile>> {
+    if let Ok(cache) = FILE_INDEX_CACHE.lock() {
+        if let Some((cached_root, when, files)) = cache.as_ref() {
+            if cached_root == root && when.elapsed() < FILE_INDEX_TTL {
+                return std::sync::Arc::clone(files);
+            }
+        }
+    }
+    let mut files = Vec::new();
     for entry in visible_workspace_files(root).flatten() {
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
@@ -211,16 +245,39 @@ pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
         ) else {
             continue;
         };
-        let name_lower = name.to_lowercase();
-        let relative_lower = relative_path.to_lowercase();
-        let Some(position) = relative_lower.find(&query) else {
+        files.push(IndexedFile {
+            name: name.to_owned(),
+            name_lower: name.to_lowercase(),
+            path: entry.path().to_path_buf(),
+            relative_path: relative_path.to_owned(),
+            relative_lower: relative_path.to_lowercase(),
+        });
+    }
+    let files = std::sync::Arc::new(files);
+    if let Ok(mut cache) = FILE_INDEX_CACHE.lock() {
+        *cache = Some((
+            root.to_path_buf(),
+            std::time::Instant::now(),
+            std::sync::Arc::clone(&files),
+        ));
+    }
+    files
+}
+
+pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
+    let query = query.to_lowercase();
+    let files = indexed_files(root);
+    let mut matches = Vec::new();
+    for entry in files.iter() {
+        let Some(position) = entry.relative_lower.find(&query) else {
             continue;
         };
-        let rank = if query.is_empty() || relative_lower == query || name_lower == query {
+        let rank = if query.is_empty() || entry.relative_lower == query || entry.name_lower == query
+        {
             0
-        } else if name_lower.starts_with(&query) {
+        } else if entry.name_lower.starts_with(&query) {
             1
-        } else if name_lower.contains(&query) {
+        } else if entry.name_lower.contains(&query) {
             2
         } else {
             3
@@ -228,9 +285,9 @@ pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
         matches.push((
             (rank, position),
             FileMatch {
-                name: name.to_owned(),
-                path: entry.path().to_path_buf(),
-                relative_path: relative_path.to_owned(),
+                name: entry.name.clone(),
+                path: entry.path.clone(),
+                relative_path: entry.relative_path.clone(),
             },
         ));
     }
@@ -453,8 +510,25 @@ mod tests {
         let matches = find(root, ".target");
         assert_eq!(matches[0].relative_path, ".target");
         fs::write(root.join("target"), "").unwrap();
+        invalidate_index(root);
         let matches = find(root, "target");
         assert_eq!(matches.len(), 100);
         assert_eq!(matches[0].relative_path, "target");
+    }
+
+    #[test]
+    fn quick_open_reuses_cached_index_until_invalidated() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        fs::write(root.join("alpha.ts"), "").unwrap();
+
+        assert_eq!(find(&root, "alpha").len(), 1);
+        fs::write(root.join("beta.ts"), "").unwrap();
+        assert!(find(&root, "beta").is_empty());
+
+        invalidate_index(&root);
+        let matches = find(&root, "beta");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].relative_path, "beta.ts");
     }
 }

@@ -97,6 +97,9 @@ fn parse_process_tree(listing: &str) -> ProcessTree {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+type PortMap = std::collections::HashMap<u32, Vec<u16>>;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn process_tree() -> std::sync::Arc<ProcessTree> {
     use std::{
         process::Command,
@@ -108,7 +111,7 @@ fn process_tree() -> std::sync::Arc<ProcessTree> {
         return Arc::default();
     };
     if let Some((when, tree)) = cache.as_ref() {
-        if when.elapsed() < Duration::from_secs(5) {
+        if when.elapsed() < Duration::from_secs(2) {
             return Arc::clone(tree);
         }
     }
@@ -125,14 +128,47 @@ fn process_tree() -> std::sync::Arc<ProcessTree> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn listening_ports(shell: u32, foreground: u32) -> Option<Vec<u16>> {
+fn listening_port_snapshot() -> Option<std::sync::Arc<PortMap>> {
     use std::{
-        collections::HashMap,
-        collections::{HashSet, VecDeque},
         process::Command,
-        sync::{LazyLock, Mutex},
+        sync::{Arc, Mutex},
         time::{Duration, Instant},
     };
+    type Snapshot = Option<(Instant, Option<Arc<PortMap>>)>;
+    static CACHE: Mutex<Snapshot> = Mutex::new(None);
+    let Ok(mut cache) = CACHE.lock() else {
+        return None;
+    };
+    if let Some((when, snapshot)) = cache.as_ref() {
+        if when.elapsed() < Duration::from_secs(2) {
+            return snapshot.clone();
+        }
+    }
+    // 全端末の待ち受けポートを1回の lsof 呼び出しで取得して共有する（N11）
+    let output = Command::new(if cfg!(target_os = "macos") {
+        "/usr/sbin/lsof"
+    } else {
+        "lsof"
+    })
+    .args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"])
+    .output()
+    .ok();
+    let snapshot = output.and_then(|output| {
+        if !output.status.success() && !output.stderr.is_empty() {
+            None
+        } else {
+            Some(Arc::new(parse_ports_by_pid(&String::from_utf8_lossy(
+                &output.stdout,
+            ))))
+        }
+    });
+    *cache = Some((Instant::now(), snapshot.clone()));
+    snapshot
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn listening_ports(shell: u32, foreground: u32) -> Option<Vec<u16>> {
+    use std::collections::{HashSet, VecDeque};
 
     let by_parent = process_tree();
     let mut pending = VecDeque::from([shell, foreground]);
@@ -146,69 +182,41 @@ fn listening_ports(shell: u32, foreground: u32) -> Option<Vec<u16>> {
         }
     }
 
-    let mut sorted_ids = ids.into_iter().collect::<Vec<_>>();
-    sorted_ids.sort_unstable();
-    let pids = sorted_ids
-        .into_iter()
-        .map(|pid| pid.to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    // Several metadata refreshes can describe the same process tree. Avoid
-    // starting another lsof process for that tree during the short UI refresh
-    // interval, while still allowing newly opened listeners to appear quickly.
-    static PORT_CACHE: LazyLock<Mutex<HashMap<String, (Instant, Option<Vec<u16>>)>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-    if let Ok(mut cache) = PORT_CACHE.lock() {
-        cache.retain(|_, (when, _)| when.elapsed() < Duration::from_secs(2));
-        if let Some((_, ports)) = cache.get(&pids) {
-            return ports.clone();
+    let snapshot = listening_port_snapshot()?;
+    let mut ports = Vec::new();
+    for pid in ids {
+        if let Some(pid_ports) = snapshot.get(&pid) {
+            ports.extend_from_slice(pid_ports);
         }
     }
-    let output = Command::new(if cfg!(target_os = "macos") {
-        "/usr/sbin/lsof"
-    } else {
-        "lsof"
-    })
-    .args(["-nP", "-a", "-p", &pids, "-iTCP", "-sTCP:LISTEN", "-Fn"])
-    .output()
-    .ok()?;
-    let ports = if !output.status.success() && !output.stderr.is_empty() {
-        None
-    } else {
-        Some(parse_ports(&String::from_utf8_lossy(&output.stdout)))
-    };
-    if let Ok(mut cache) = PORT_CACHE.lock() {
-        if cache.len() >= 64 {
-            if let Some(oldest) = cache
-                .iter()
-                .min_by_key(|(_, (when, _))| *when)
-                .map(|(key, _)| key.clone())
-            {
-                cache.remove(&oldest);
-            }
-        }
-        cache.insert(pids, (Instant::now(), ports.clone()));
-    }
-    ports
+    ports.sort_unstable();
+    ports.dedup();
+    Some(ports)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn parse_ports(output: &str) -> Vec<u16> {
-    let mut ports = output
-        .lines()
-        .filter_map(|line| {
-            let address = line.strip_prefix('n')?;
-            address.rsplit_once(':')?.1.parse().ok()
-        })
-        .collect::<Vec<_>>();
-    ports.sort_unstable();
-    ports.dedup();
-    ports
+fn parse_ports_by_pid(output: &str) -> PortMap {
+    let mut by_pid = PortMap::new();
+    let mut current_pid: Option<u32> = None;
+    for line in output.lines() {
+        if let Some(pid) = line.strip_prefix('p') {
+            current_pid = pid.parse().ok();
+        } else if let (Some(pid), Some(address)) = (current_pid, line.strip_prefix('n')) {
+            if let Some(port) = address.rsplit_once(':').and_then(|(_, p)| p.parse().ok()) {
+                by_pid.entry(pid).or_default().push(port);
+            }
+        }
+    }
+    for ports in by_pid.values_mut() {
+        ports.sort_unstable();
+        ports.dedup();
+    }
+    by_pid
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
-    use super::{parse_ports, parse_process_tree};
+    use super::{parse_ports_by_pid, parse_process_tree};
 
     #[test]
     fn process_tree_ignores_invalid_rows() {
@@ -219,9 +227,10 @@ mod tests {
 
     #[test]
     fn reads_ipv4_and_ipv6_listener_ports_and_deduplicates_them() {
-        assert_eq!(
-            parse_ports("p123\nn[::1]:8080\np124\nn*:3000\nn127.0.0.1:8080\n"),
-            [3000, 8080]
+        let by_pid = parse_ports_by_pid(
+            "p123\nn[::1]:8080\nn127.0.0.1:8080\np124\nn*:3000\nn127.0.0.1:5173\n",
         );
+        assert_eq!(by_pid[&123], [8080]);
+        assert_eq!(by_pid[&124], [3000, 5173]);
     }
 }
