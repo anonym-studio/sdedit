@@ -10,6 +10,7 @@ import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
+import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceState } from './services/workspaceState';
 import { canHandleKey, matchesCommandShortcut } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
@@ -122,6 +123,7 @@ const workspaceCommands = [
 function App() {
   const labels = useDisplayLanguage();
   const [root, setRoot] = useState<string>();
+  const [recentFolders, setRecentFolders] = useState<string[]>(() => readRecentWorkspaces());
   const [context, setContext] = useState<ContextMenuState>();
   const [error, setError] = useState<string>();
   const [choosing, setChoosing] = useState(false);
@@ -365,16 +367,19 @@ function App() {
     }, error => setError(errorMessage(error)));
   }
 
-  async function chooseFolder() {
+  async function openFolder(explicitPath?: string) {
     setChoosing(true);
     setError(undefined);
     try {
       if (workspace.current && !await workspace.current.confirmClose()) return;
       workspace.current?.persistLayout();
-      const path = await invoke<string | null>('open_workspace');
+      const path = explicitPath
+        ? await invoke<string | null>('open_workspace_path', { path: explicitPath })
+        : await invoke<string | null>('open_workspace');
       if (path === null) return;
       generation.current += 1;
       setRoot(path);
+      setRecentFolders(recordRecentWorkspace(path));
       setContext(undefined);
       const saved = readWorkspaceState(path);
       setSidebar(saved?.sidebarVisible !== false);
@@ -390,10 +395,15 @@ function App() {
       pluginRegistry.emitWorkspaceOpen({ rootPath: path });
       void readDirectory(path);
     } catch (error) {
+      if (explicitPath) setRecentFolders(removeRecentWorkspace(explicitPath));
       setError(errorMessage(error));
     } finally {
       setChoosing(false);
     }
+  }
+
+  function chooseFolder() {
+    return openFolder();
   }
 
   function toggleDirectory(path: string) {
@@ -523,7 +533,10 @@ function App() {
         {root && sidebar && <SidebarResize width={sidebarWidth} onResize={setSidebarWidth} />}
         <Workspace key={workspaceVersion} ref={workspace} root={root}
           openQuickly={() => setQuickOpen(true)}
-          chooseFolder={chooseFolder} choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
+          chooseFolder={chooseFolder}
+          openRecentFolder={path => void openFolder(path)}
+          recentFolders={recentFolders}
+          choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
       <StatusBar
@@ -549,7 +562,11 @@ function App() {
       ]}
         onClose={() => setPaletteOpen(false)} onRun={runCommand} />}
       {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}
-        onOpen={file => workspace.current?.openFile(file)} />}
+        onOpen={file => workspace.current?.openFile(
+          file,
+          false,
+          file.line ? { line: file.line, column: file.column ?? 1 } : undefined,
+        )} />}
       {createEntry && <CreateEntry {...createEntry} onClose={() => setCreateEntry(undefined)}
         onCreate={entry => {
           if (createEntry.parent !== root) {

@@ -95,6 +95,7 @@ export interface PersistedWorkspaceState {
 | `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了 |
 | `pty_ack_output` | `{ sessionId, bytes }` | `void` | xterm.js の書き込み完了後に処理済みバイト数を通知する |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
+| `open_workspace_path` | `{ path }` | `string \| null` | 指定パスの既存ディレクトリをワークスペースとして開く（最近のフォルダー一覧等から使用）。切り替え時に旧ルートの PTY を終了し、監視対象を更新する |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
 | `confirm_terminal_close` | `{ sessionId }` | `boolean` | 実行中の端末を閉じる場合に確認を表示する。終了済みの端末は true を返す |

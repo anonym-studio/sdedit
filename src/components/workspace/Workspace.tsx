@@ -30,7 +30,7 @@ type Placement = { reference: DockviewApi['panels'][number]; direction: 'within'
 type Direction = 'left' | 'right' | 'above' | 'below';
 
 export type WorkspaceHandle = {
-  openFile(file: File, preview?: boolean): void;
+  openFile(file: File, preview?: boolean, location?: { line: number; column: number }): void;
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
   renamePath(oldPath: string, newPath: string): void;
@@ -129,11 +129,13 @@ const components = {
 
 const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
 
-export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, choosing, sidebarVisible, sidebarWidth }: {
+export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, openRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
   root?: string;
   openQuickly: () => void;
   chooseFolder: () => void;
+  openRecentFolder?: (path: string) => void;
+  recentFolders?: string[];
   choosing: boolean;
   sidebarVisible: boolean;
   sidebarWidth: number;
@@ -660,6 +662,24 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
               : <button className="button-primary" onClick={chooseFolder} disabled={choosing || !window.__TAURI__}>
                 <FolderOpen aria-hidden="true" /> {choosing ? 'Opening…' : 'Open Folder…'}
               </button>}
+            {!root && recentFolders && recentFolders.length > 0 && openRecentFolder && window.__TAURI__ && (
+              <div className="recent-folders">
+                <h2>{labels.recentFolders}</h2>
+                <ul>
+                  {recentFolders.map(folder => {
+                    const name = folder.split(/[/\\]/).filter(Boolean).at(-1) ?? folder;
+                    return (
+                      <li key={folder}>
+                        <button type="button" disabled={choosing} onClick={() => openRecentFolder(folder)} title={folder}>
+                          <strong>{name}</strong>
+                          <span>{folder}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
             {!window.__TAURI__ && <p className="empty-hint">Open the desktop app to access local files.</p>}
           </section>
         )}

@@ -30,19 +30,15 @@ struct FileNode {
     is_directory: bool,
 }
 
-#[tauri::command]
-async fn open_workspace(
-    app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
-    ptys: State<'_, PtyManager>,
+fn activate_workspace(
+    app: &tauri::AppHandle,
+    workspace: &State<'_, Workspace>,
+    ptys: &State<'_, PtyManager>,
+    root: PathBuf,
 ) -> Result<Option<PathBuf>, String> {
-    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
-        return Ok(None);
-    };
-    let root = folder
-        .into_path()
-        .and_then(|path| canonicalize(path).map_err(Into::into))
-        .map_err(|error| error.to_string())?;
+    if !root.is_dir() {
+        return Err("Selected folder does not exist.".into());
+    }
     if ptys.has_sessions()
         && !app
             .dialog()
@@ -54,7 +50,7 @@ async fn open_workspace(
     }
     let watcher = watch_workspace(app.clone(), &root)?;
     #[cfg(any(unix, windows))]
-    let control = start_control(&app, &root)?;
+    let control = start_control(app, &root)?;
     let mut active_root = workspace.0.lock().map_err(|error| error.to_string())?;
     let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
     let mut git_trust = workspace.2.lock().map_err(|error| error.to_string())?;
@@ -68,6 +64,33 @@ async fn open_workspace(
         *workspace.3.lock().map_err(|error| error.to_string())? = Some(control);
     }
     Ok(Some(root))
+}
+
+#[tauri::command]
+async fn open_workspace(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    ptys: State<'_, PtyManager>,
+) -> Result<Option<PathBuf>, String> {
+    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let root = folder
+        .into_path()
+        .and_then(|path| canonicalize(path).map_err(Into::into))
+        .map_err(|error| error.to_string())?;
+    activate_workspace(&app, &workspace, &ptys, root)
+}
+
+#[tauri::command]
+async fn open_workspace_path(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    ptys: State<'_, PtyManager>,
+    path: PathBuf,
+) -> Result<Option<PathBuf>, String> {
+    let root = canonicalize(path).map_err(|error| error.to_string())?;
+    activate_workspace(&app, &workspace, &ptys, root)
 }
 
 #[cfg(any(unix, windows))]
@@ -280,6 +303,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_workspace,
+            open_workspace_path,
             exit_workspace,
             fs_read_dir,
             fs_read_file,

@@ -173,6 +173,12 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .empty p { margin: 0; color: var(--muted); }
 .empty .button-primary { margin-top: 5px; }
 .empty .empty-hint { font-size: 12px; }
+.recent-folders { width: min(420px, 100%); margin-top: 10px; text-align: left; }
+.recent-folders h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.recent-folders ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.recent-folders li button { width: 100%; display: grid; justify-items: start; gap: 1px; padding: 6px 8px; border-radius: 6px; text-align: left; }
+.recent-folders li button strong { font-size: 12.5px; color: var(--text); }
+.recent-folders li button span { width: 100%; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notice { padding: 0 12px; }
 [role="alert"], #explorer [role="alert"] { color: var(--danger); }
 
@@ -183,6 +189,10 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .editor-toolbar-primary { display: inline-flex; align-items: center; gap: 2px; }
 .editor-toolbar [role="group"] { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; }
 .editor-toolbar [role="group"] button { padding-block: 2px; }
+.editor-body { flex: 1; min-height: 0; display: flex; }
+.editor-body-split > .editor-source,
+.editor-body-split > .markdown-preview { flex: 1 1 50%; min-width: 0; }
+.editor-body-split > .markdown-preview { border-left: 1px solid var(--line); }
 .editor-source, .markdown-preview { flex: 1; min-height: 0; }
 .editor-source[hidden] { display: none; }
 .markdown-preview { overflow: auto; padding: 7px clamp(14px, 4vw, 42px) 24px; line-height: 1.65; }
@@ -374,6 +384,10 @@ html, body { overflow: hidden; }
 .settings-status {
   margin: 0;
   font-size: 12px;
+}
+
+.settings-search {
+  background: var(--sidebar);
 }
 
 .settings-group {

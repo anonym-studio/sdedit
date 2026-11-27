@@ -179,3 +179,16 @@ export function parseGoToLineInput(input: string, maxLines: number): { line: num
     column: rawCol,
   };
 }
+
+// クイックオープンの `path:line` / `path:line:col` 入力を分解する（NV-02）
+export function parseQuickOpenQuery(raw: string): { fileQuery: string; line?: number; column?: number } {
+  const trimmed = raw.trim();
+  const match = /^(.*?):(\d+)(?::(\d+))?$/.exec(trimmed);
+  if (!match) return { fileQuery: trimmed };
+  const line = Number(match[2]);
+  const column = match[3] ? Number(match[3]) : 1;
+  if (!Number.isSafeInteger(line) || line < 1 || !Number.isSafeInteger(column) || column < 1) {
+    return { fileQuery: trimmed };
+  }
+  return { fileQuery: match[1].trim(), line, column };
+}

@@ -65,7 +65,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   const [context, setContext] = useState<ContextMenuState>();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
-  const [preview, setPreview] = useState(false);
+  const [viewMode, setViewMode] = useState<'source' | 'split' | 'preview'>('source');
   const markdown = /\.(md|markdown)$/i.test(name);
 
   const [languageMessage, setLanguageMessage] = useState<string>();
@@ -156,7 +156,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
         },
         {
           goToLine: (targetLine, targetColumn) => {
-            setPreview(false);
+            setViewMode(current => current === 'preview' ? 'source' : current);
             const clampedLine = editor.state.doc.line(Math.min(Math.max(1, targetLine), editor.state.doc.lines));
             const pos = Math.min(clampedLine.to, clampedLine.from + Math.max(0, targetColumn - 1));
             editor.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
@@ -283,7 +283,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
 
   useEffect(() => {
     if (!location || !snapshot.loaded || !view.current) return;
-    setPreview(false);
+    setViewMode(current => current === 'preview' ? 'source' : current);
     const frame = requestAnimationFrame(() => {
       const editor = view.current;
       if (!editor) return;
@@ -369,8 +369,9 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
           {analysis?.symbols.map((symbol, index) => <option value={index} key={index}>{symbol.name}</option>)}
         </select>}
         {markdown && <div role="group" aria-label={labels.markdownView}>
-          <button aria-pressed={!preview} onClick={() => { setPreview(false); requestAnimationFrame(() => view.current?.focus()); }}>{labels.source}</button>
-          <button aria-pressed={preview} onClick={() => setPreview(true)}>{labels.preview}</button>
+          <button aria-pressed={viewMode === 'source'} onClick={() => { setViewMode('source'); requestAnimationFrame(() => view.current?.focus()); }}>{labels.source}</button>
+          <button aria-pressed={viewMode === 'split'} onClick={() => { setViewMode('split'); requestAnimationFrame(() => view.current?.focus()); }}>{labels.splitView}</button>
+          <button aria-pressed={viewMode === 'preview'} onClick={() => setViewMode('preview')}>{labels.preview}</button>
         </div>}
       </div>
       {renameTarget && service && applyRename && <RenameSymbol file={file} target={renameTarget}
@@ -385,57 +386,59 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
           </li>)}
         </ol>
       </div>}
-      <div className="editor-source" ref={host} hidden={preview} onContextMenu={event => {
-        const editor = view.current;
-        if (!editor) return;
-        const selection = editor.state.selection.main;
-        const settings = getSettings();
-        const revealLabel = /Mac/.test(navigator.platform)
-          ? labels.revealInFinder
-          : /Windows/.test(navigator.userAgent)
-            ? labels.revealInExplorer
-            : labels.revealInFileManager;
-        setContext({ ...menuAt(event, [
-          { label: labels.cut, disabled: selection.empty,
-            run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).then(() => {
-              editor.dispatch({ changes: { from: selection.from, to: selection.to, insert: '' }, userEvent: 'delete.cut' });
-            }).catch(error => setLanguageMessage(errorMessage(error))) },
-          { label: labels.copy, disabled: selection.empty,
-            run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).catch(error => setLanguageMessage(errorMessage(error))) },
-          { label: labels.paste,
-            run: () => void navigator.clipboard.readText().then(text => {
-              if (!text) return;
-              const current = editor.state.selection.main;
-              editor.dispatch({ changes: { from: current.from, to: current.to, insert: text }, userEvent: 'input.paste' });
-              editor.focus();
-            }).catch(error => setLanguageMessage(errorMessage(error))) },
-          { label: labels.selectAll,
-            run: () => {
-              editor.dispatch({ selection: { anchor: 0, head: editor.state.doc.length } });
-              editor.focus();
-            } },
-          { label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
-          { label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
-          ...(service ? [
-            { label: 'Go to Definition', run: () => void performLanguageAction('definition') },
-            { label: 'Find References', run: () => void performLanguageAction('references') },
-            { label: 'Rename Symbol…', run: startRename },
-            { label: 'Format Document', run: () => void performLanguageAction('format') },
-          ] : []),
-          { label: settings.editorWordWrap ? `${labels['toggle-word-wrap']} (${labels.wrapOn})` : `${labels['toggle-word-wrap']} (${labels.wrapOff})`,
-            run: () => updateSettings({ editorWordWrap: !settings.editorWordWrap }) },
-          { label: labels['toggle-whitespace'],
-            run: () => updateSettings({ editorRenderWhitespace: !settings.editorRenderWhitespace }) },
-          { label: labels.copyFilePath,
-            run: () => void copyText(file.path).catch(error => setLanguageMessage(errorMessage(error))) },
-          { label: revealLabel,
-            run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) },
-        ]), anchor: editor.contentDOM });
-      }} />
+      <div className={viewMode === 'split' && markdown ? 'editor-body editor-body-split' : 'editor-body'}>
+        <div className="editor-source" ref={host} hidden={markdown && viewMode === 'preview'} onContextMenu={event => {
+          const editor = view.current;
+          if (!editor) return;
+          const selection = editor.state.selection.main;
+          const settings = getSettings();
+          const revealLabel = /Mac/.test(navigator.platform)
+            ? labels.revealInFinder
+            : /Windows/.test(navigator.userAgent)
+              ? labels.revealInExplorer
+              : labels.revealInFileManager;
+          setContext({ ...menuAt(event, [
+            { label: labels.cut, disabled: selection.empty,
+              run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).then(() => {
+                editor.dispatch({ changes: { from: selection.from, to: selection.to, insert: '' }, userEvent: 'delete.cut' });
+              }).catch(error => setLanguageMessage(errorMessage(error))) },
+            { label: labels.copy, disabled: selection.empty,
+              run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).catch(error => setLanguageMessage(errorMessage(error))) },
+            { label: labels.paste,
+              run: () => void navigator.clipboard.readText().then(text => {
+                if (!text) return;
+                const current = editor.state.selection.main;
+                editor.dispatch({ changes: { from: current.from, to: current.to, insert: text }, userEvent: 'input.paste' });
+                editor.focus();
+              }).catch(error => setLanguageMessage(errorMessage(error))) },
+            { label: labels.selectAll,
+              run: () => {
+                editor.dispatch({ selection: { anchor: 0, head: editor.state.doc.length } });
+                editor.focus();
+              } },
+            { label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
+            { label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
+            ...(service ? [
+              { label: 'Go to Definition', run: () => void performLanguageAction('definition') },
+              { label: 'Find References', run: () => void performLanguageAction('references') },
+              { label: 'Rename Symbol…', run: startRename },
+              { label: 'Format Document', run: () => void performLanguageAction('format') },
+            ] : []),
+            { label: settings.editorWordWrap ? `${labels['toggle-word-wrap']} (${labels.wrapOn})` : `${labels['toggle-word-wrap']} (${labels.wrapOff})`,
+              run: () => updateSettings({ editorWordWrap: !settings.editorWordWrap }) },
+            { label: labels['toggle-whitespace'],
+              run: () => updateSettings({ editorRenderWhitespace: !settings.editorRenderWhitespace }) },
+            { label: labels.copyFilePath,
+              run: () => void copyText(file.path).catch(error => setLanguageMessage(errorMessage(error))) },
+            { label: revealLabel,
+              run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) },
+          ]), anchor: editor.contentDOM });
+        }} />
+        {markdown && (viewMode === 'preview' || viewMode === 'split') && <Suspense fallback={<p className="notice" role="status">{labels.loadingPreview}</p>}>
+          <MarkdownPreview content={snapshot.content} />
+        </Suspense>}
+      </div>
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
-      {preview && <Suspense fallback={<p className="notice" role="status">{labels.loadingPreview}</p>}>
-        <MarkdownPreview content={snapshot.content} />
-      </Suspense>}
     </>}
   </div>;
 }

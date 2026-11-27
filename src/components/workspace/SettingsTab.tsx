@@ -35,8 +35,24 @@ export function SettingsTab() {
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
   const [json, setJson] = useState(JSON.stringify(initial, null, 2));
   const [mode, setMode] = useState<'form' | 'json'>('form');
+  const [filter, setFilter] = useState('');
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+
+  const query = filter.trim().toLowerCase();
+  const matches = (...terms: string[]) => !query || terms.some(term => term.toLowerCase().includes(query));
+  const showAppearance = matches(labels.appearanceSection, labels.language, labels.uiTheme, labels.showStatusBar, 'language', 'theme', 'status');
+  const showEditor = matches(
+    labels.editorSection, labels.editorTheme, labels.editorFontSize, labels.editorFontFamily,
+    labels.editorAutoSave, labels.editorWordWrap, labels.editorRenderWhitespace,
+    labels.editorTrimTrailingWhitespace, labels.editorInsertFinalNewline,
+    'editor', 'font', 'wrap', 'whitespace', 'save', 'newline', 'theme',
+  );
+  const showTerminal = matches(
+    labels.terminalSection, labels.theme, labels.fontSize, labels.scrollback,
+    labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts,
+    'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme',
+  );
 
   function syncFromCurrent() {
     const current = getSettings();
@@ -117,7 +133,18 @@ export function SettingsTab() {
 
           {mode === 'form' ? (
             <>
-              <fieldset className="settings-group">
+              <input
+                type="search"
+                className="settings-search"
+                aria-label={labels.searchSettings}
+                placeholder={labels.searchSettings}
+                value={filter}
+                onChange={event => setFilter(event.target.value)}
+              />
+              {!showAppearance && !showEditor && !showTerminal && (
+                <p className="settings-status">{labels.noMatchingSettings}</p>
+              )}
+              {showAppearance && <fieldset className="settings-group">
                 <legend>{labels.appearanceSection}</legend>
                 <div className="settings-grid">
                   <label>
@@ -140,9 +167,9 @@ export function SettingsTab() {
                   <input type="checkbox" checked={showStatusBar} onChange={event => setShowStatusBar(event.target.checked)} />
                   <span>{labels.showStatusBar}</span>
                 </label>
-              </fieldset>
+              </fieldset>}
 
-              <fieldset className="settings-group">
+              {showEditor && <fieldset className="settings-group">
                 <legend>{labels.editorSection}</legend>
                 <div className="settings-grid">
                   <label>
@@ -198,9 +225,9 @@ export function SettingsTab() {
                   <input type="checkbox" checked={editorInsertFinalNewline} onChange={event => setEditorInsertFinalNewline(event.target.checked)} />
                   <span>{labels.editorInsertFinalNewline}</span>
                 </label>
-              </fieldset>
+              </fieldset>}
 
-              <fieldset className="settings-group">
+              {showTerminal && <fieldset className="settings-group">
                 <legend>{labels.terminalSection}</legend>
                 <div className="settings-grid">
                   <label>
@@ -252,7 +279,7 @@ export function SettingsTab() {
                   <input type="checkbox" checked={terminalPaneShortcuts} onChange={event => setTerminalPaneShortcuts(event.target.checked)} />
                   <span>{labels.terminalPaneShortcuts}</span>
                 </label>
-              </fieldset>
+              </fieldset>}
             </>
           ) : (
             <label className="settings-json-field">
