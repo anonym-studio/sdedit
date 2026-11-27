@@ -82,21 +82,56 @@ pub fn add_details(metadata: &mut PtyMetadata, shell: u32, foreground: u32) {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+type ProcessTree = std::collections::HashMap<u32, Vec<u32>>;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn parse_process_tree(listing: &str) -> ProcessTree {
+    let mut children = ProcessTree::new();
+    for line in listing.lines() {
+        let mut fields = line.split_whitespace().map(str::parse::<u32>);
+        if let (Some(Ok(pid)), Some(Ok(parent))) = (fields.next(), fields.next()) {
+            children.entry(parent).or_default().push(pid);
+        }
+    }
+    children
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn process_tree() -> std::sync::Arc<ProcessTree> {
+    use std::{
+        process::Command,
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
+    static CACHE: Mutex<Option<(Instant, Arc<ProcessTree>)>> = Mutex::new(None);
+    let Ok(mut cache) = CACHE.lock() else {
+        return Arc::default();
+    };
+    if let Some((when, tree)) = cache.as_ref() {
+        if when.elapsed() < Duration::from_secs(5) {
+            return Arc::clone(tree);
+        }
+    }
+    let tree = Command::new("ps")
+        .args(["-axo", "pid=,ppid="])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| parse_process_tree(&String::from_utf8_lossy(&output.stdout)))
+        .unwrap_or_default();
+    let tree = Arc::new(tree);
+    *cache = Some((Instant::now(), tree.clone()));
+    tree
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn listening_ports(shell: u32, foreground: u32) -> Option<Vec<u16>> {
     use std::{
-        collections::{HashMap, HashSet, VecDeque},
+        collections::{HashSet, VecDeque},
         process::Command,
     };
 
-    let mut by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
-    if let Ok(output) = Command::new("ps").args(["-axo", "pid=,ppid="]).output() {
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let mut fields = line.split_whitespace().flat_map(str::parse::<u32>);
-            if let (Some(pid), Some(parent)) = (fields.next(), fields.next()) {
-                by_parent.entry(parent).or_default().push(pid);
-            }
-        }
-    }
+    let by_parent = process_tree();
     let mut pending = VecDeque::from([shell, foreground]);
     let mut ids = HashSet::new();
     while let Some(pid) = pending.pop_front() {
@@ -104,7 +139,7 @@ fn listening_ports(shell: u32, foreground: u32) -> Option<Vec<u16>> {
             break;
         }
         if ids.insert(pid) {
-            pending.extend(by_parent.remove(&pid).unwrap_or_default());
+            pending.extend(by_parent.get(&pid).into_iter().flatten().copied());
         }
     }
 
@@ -143,7 +178,14 @@ fn parse_ports(output: &str) -> Vec<u16> {
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
-    use super::parse_ports;
+    use super::{parse_ports, parse_process_tree};
+
+    #[test]
+    fn process_tree_ignores_invalid_rows() {
+        let result = parse_process_tree("   10 1\n   11 1\n12 10\ninvalid 30 10\n");
+        assert_eq!(result[&1], [10, 11]);
+        assert_eq!(result[&10], [12]);
+    }
 
     #[test]
     fn reads_ipv4_and_ipv6_listener_ports_and_deduplicates_them() {
