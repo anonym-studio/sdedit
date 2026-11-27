@@ -124,6 +124,8 @@ export interface PersistedWorkspaceState {
 | `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
+| `git_commit` | `{ message }` | `void` | 信頼済みワークスペースでステージ済みの変更を指定メッセージでコミットする |
+| `git_discard` | `{ filePath, untracked }` | `boolean` | ネイティブダイアログで確認した上で、未ステージの変更を破棄（または未追跡ファイルを削除）する。取り消し時は `false` |
 | `git_pick_comparison_file` | `{}` | `string \| null` | 現在のワークスペースから比較対象を選択する |
 | `git_compare_files` | `{ before, after }` | `string` | 選んだ2ファイルの保存済み内容を Unified Diff で返す |
 

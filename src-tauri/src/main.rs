@@ -323,6 +323,8 @@ fn main() {
             commands::git::git_is_enabled,
             commands::git::git_diff,
             commands::git::git_set_staged,
+            commands::git::git_commit,
+            commands::git::git_discard,
             commands::git::git_pick_comparison_file,
             commands::git::git_compare_files,
             confirm_document_close,

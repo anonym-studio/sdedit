@@ -145,6 +145,10 @@ const english = {
   applyReplacements: 'Apply Replacements',
   checkingFiles: 'Checking files…',
   zoomFit: 'Fit',
+  discardChanges: 'Discard',
+  commitMessagePlaceholder: 'Commit message…',
+  commitAction: 'Commit',
+  committed: 'Committed staged changes.',
 };
 
 const japanese: Record<keyof typeof english, string> = {
@@ -291,6 +295,10 @@ const japanese: Record<keyof typeof english, string> = {
   applyReplacements: '置換を適用',
   checkingFiles: 'ファイルを確認中…',
   zoomFit: '画面に合わせる',
+  discardChanges: '破棄',
+  commitMessagePlaceholder: 'コミットメッセージ…',
+  commitAction: 'コミット',
+  committed: 'ステージ済みの変更をコミットしました。',
 };
 
 export function useDisplayLanguage() {

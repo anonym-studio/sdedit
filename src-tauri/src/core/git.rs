@@ -170,6 +170,31 @@ pub(crate) fn set_staged(root: &Path, file: &Path, staged: bool) -> Result<(), S
     stdout(git(root, args)?).map(|_| ())
 }
 
+pub(crate) fn commit(root: &Path, message: &str) -> Result<(), String> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("Enter a commit message.".into());
+    }
+    stdout(git(root, ["commit", "-m", message])?).map(|_| ())
+}
+
+pub(crate) fn discard(root: &Path, file: &Path, untracked: bool) -> Result<(), String> {
+    let relative = workspace_file(root, file)?;
+    if file.is_dir() || !status(root)?.files.iter().any(|entry| entry.path == file) {
+        return Err("Select a changed file.".into());
+    }
+    if untracked {
+        std::fs::remove_file(file).map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+    let args = [
+        OsStr::new("checkout"),
+        OsStr::new("--"),
+        relative.as_os_str(),
+    ];
+    stdout(git(root, args)?).map(|_| ())
+}
+
 pub(crate) fn diff(
     root: &Path,
     file: &Path,
@@ -323,5 +348,30 @@ mod tests {
             worktree(&linked),
             (Some("test-branch".into()), Some("linked".into()))
         );
+    }
+
+    #[test]
+    fn git_commit_and_discard_work_inside_workspace() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
+        stdout(git(&root, ["init", "-q"]).unwrap()).unwrap();
+        stdout(git(&root, ["config", "user.name", "Test"]).unwrap()).unwrap();
+        stdout(git(&root, ["config", "user.email", "test@example.invalid"]).unwrap()).unwrap();
+
+        let tracked = root.join("app.txt");
+        fs::write(&tracked, "v1\n").unwrap();
+        set_staged(&root, &tracked, true).unwrap();
+        assert!(commit(&root, "   ").is_err());
+        commit(&root, "Initial commit").unwrap();
+        assert!(status(&root).unwrap().files.is_empty());
+
+        fs::write(&tracked, "v2\n").unwrap();
+        discard(&root, &tracked, false).unwrap();
+        assert_eq!(fs::read_to_string(&tracked).unwrap(), "v1\n");
+
+        let temp = root.join("temp.txt");
+        fs::write(&temp, "untracked\n").unwrap();
+        discard(&root, &temp, true).unwrap();
+        assert!(!temp.exists());
     }
 }

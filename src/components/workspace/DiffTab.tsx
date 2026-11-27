@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GitBranch, RefreshCw } from 'lucide-react';
 import type { IDockviewPanelProps } from 'dockview-react';
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
 
 import type { GitStatus } from '../../services/gitService';
@@ -28,6 +29,7 @@ function diffLines(patch: string) {
 }
 
 export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; openSource: (location: SourceLocation) => void }>) {
+  const labels = useDisplayLanguage();
   const [visible, setVisible] = useState(() => api.isVisible);
   const [version, setVersion] = useState(0);
   const [layer, setLayer] = useState<Layer>('worktree');
@@ -38,6 +40,8 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   const [patch, setPatch] = useState<string>();
   const [statusError, setStatusError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [commitMessage, setCommitMessage] = useState('');
+  const [commitNotice, setCommitNotice] = useState<string>();
   const [mutationError, setMutationError] = useState<string>();
   const [patchError, setPatchError] = useState<string>();
   const [gitTrusted, setGitTrusted] = useState<boolean>();
@@ -140,8 +144,39 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   async function changeStage(filePath: string) {
     setBusy(true);
     setMutationError(undefined);
+    setCommitNotice(undefined);
     try {
       await invoke('git_set_staged', { filePath, staged: layer === 'worktree' });
+    } catch (error) {
+      setMutationError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function discardFile(filePath: string, isUntracked: boolean) {
+    setBusy(true);
+    setMutationError(undefined);
+    setCommitNotice(undefined);
+    try {
+      await invoke<boolean>('git_discard', { filePath, untracked: isUntracked });
+    } catch (error) {
+      setMutationError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitCommit(event: FormEvent) {
+    event.preventDefault();
+    if (!commitMessage.trim() || busy) return;
+    setBusy(true);
+    setMutationError(undefined);
+    setCommitNotice(undefined);
+    try {
+      await invoke('git_commit', { message: commitMessage });
+      setCommitMessage('');
+      setCommitNotice(labels.committed);
     } catch (error) {
       setMutationError(errorMessage(error));
     } finally {
@@ -203,6 +238,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
       </button>
     </div>
     {mutationError && <p className="notice" role="alert">{mutationError}</p>}
+    {commitNotice && <p className="notice" role="status">{commitNotice}</p>}
     <div className="diff-toolbar">
       <div className="diff-layers" role="group" aria-label="Diff source">
         <button aria-pressed={layer === 'worktree'} onClick={() => setLayer('worktree')}>Working Tree</button>
@@ -224,8 +260,27 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
         <button className="button-secondary" disabled={busy} onClick={() => void changeStage(file.path)}>
           {layer === 'worktree' ? 'Stage File' : 'Unstage File'}
         </button>
+        {layer === 'worktree' && (
+          <button className="button-secondary" disabled={busy} onClick={() => void discardFile(file.path, file.worktree === '?')}>
+            {labels.discardChanges}
+          </button>
+        )}
       </>}
     </div>
+    {layer === 'index' && Boolean(files?.length) && (
+      <form className="diff-commit-form" onSubmit={submitCommit}>
+        <input
+          aria-label={labels.commitMessagePlaceholder}
+          placeholder={labels.commitMessagePlaceholder}
+          value={commitMessage}
+          disabled={busy}
+          onChange={event => { setCommitMessage(event.target.value); setCommitNotice(undefined); }}
+        />
+        <button className="button-primary" type="submit" disabled={busy || !commitMessage.trim()}>
+          {labels.commitAction}
+        </button>
+      </form>
+    )}
     {layer !== 'compare' && statusError && <p className="notice" role="alert">{statusError}</p>}
     {layer !== 'compare' && !status && !statusError && <p className="notice" role="status">Loading Git status…</p>}
     {layer === 'compare' && !canCompare && <p className="notice">Choose two files to compare their saved contents.</p>}

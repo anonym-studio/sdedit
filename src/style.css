@@ -270,6 +270,8 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .diff-branch svg { height: 14px; width: 14px; }
 .diff-layers { display: flex; gap: 2px; }
 .diff-toolbar select { max-width: 100%; padding: 4px; background: var(--sidebar); border: 1px solid var(--line); border-radius: 5px; }
+.diff-commit-form { display: flex; align-items: center; gap: 6px; padding: 6px 9px; border-bottom: 1px solid var(--line); }
+.diff-commit-form input { flex: 1; min-width: 120px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--sidebar); }
 .diff-lines { overflow: auto; min-height: 0; }
 .diff-lines > div { display: flex; min-width: max-content; min-height: 23px; align-items: baseline; gap: 8px; padding-right: 8px; }
 .diff-lines div[data-kind="added"] { background: var(--diff-added); }
