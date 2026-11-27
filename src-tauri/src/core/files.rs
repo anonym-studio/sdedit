@@ -1,3 +1,4 @@
+use crate::core::paths::canonicalize;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -5,7 +6,6 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
-use tempfile::NamedTempFile;
 
 const MAX_BYTES: u64 = 1024 * 1024;
 
@@ -35,8 +35,8 @@ fn within_root(root: &Path, path: PathBuf) -> Result<PathBuf, String> {
     }
 }
 
-fn resolve(root: &Path, path: &Path) -> Result<PathBuf, String> {
-    within_root(root, path.canonicalize().map_err(io_error)?)
+pub(crate) fn resolve(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    within_root(root, canonicalize(path).map_err(io_error)?)
 }
 
 fn validate_content(content: &str) -> Result<(), String> {
@@ -106,6 +106,92 @@ pub(crate) fn create_directory(root: &Path, path: &Path) -> Result<(), String> {
     fs::create_dir(resolve_new(root, path)?).map_err(io_error)
 }
 
+pub(crate) fn mutation_target(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let target = resolve_new(root, path)?;
+    let metadata = fs::symlink_metadata(&target).map_err(io_error)?;
+    if metadata.file_type().is_symlink() {
+        return Err("Symbolic links cannot be renamed or removed from Explorer.".into());
+    }
+    Ok(target)
+}
+
+pub(crate) fn rename(root: &Path, from: &Path, to: &Path) -> Result<(), String> {
+    let from = mutation_target(root, from)?;
+    let to = resolve_new(root, to)?;
+    rename_without_replace(&from, &to).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            "conflict".into()
+        } else {
+            io_error(error)
+        }
+    })?;
+    invalidate_index(root);
+    Ok(())
+}
+
+pub(crate) fn remove(root: &Path, path: &Path) -> Result<(), String> {
+    let path = mutation_target(root, path)?;
+    let result = if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    result.map_err(io_error)?;
+    invalidate_index(root);
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn rename_without_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // Both paths are nul-terminated and remain valid throughout the syscall.
+    let result = unsafe {
+        #[cfg(target_os = "macos")]
+        let result = libc::renameatx_np(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_EXCL,
+        );
+        #[cfg(target_os = "linux")]
+        let result = libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        );
+        result
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
+fn rename_without_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let from: Vec<_> = from.as_os_str().encode_wide().chain([0]).collect();
+    let to: Vec<_> = to.as_os_str().encode_wide().chain([0]).collect();
+    if from[..from.len() - 1].contains(&0) || to[..to.len() - 1].contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // Zero flags makes an existing destination an error.
+    if unsafe {
+        windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
+    } != 0
+    {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FileMatch {
@@ -114,14 +200,45 @@ pub(crate) struct FileMatch {
     relative_path: String,
 }
 
-pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
-    let query = query.to_lowercase();
-    let mut matches = Vec::new();
-    for entry in ignore::WalkBuilder::new(root)
+pub(crate) fn visible_workspace_files(root: &Path) -> ignore::Walk {
+    ignore::WalkBuilder::new(root)
+        .hidden(false)
         .require_git(false)
+        .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != ".git")
         .build()
-        .flatten()
-    {
+}
+
+struct IndexedFile {
+    name: String,
+    name_lower: String,
+    path: PathBuf,
+    relative_path: String,
+    relative_lower: String,
+}
+
+type IndexMap =
+    std::collections::HashMap<PathBuf, (std::time::Instant, std::sync::Arc<Vec<IndexedFile>>)>;
+
+static FILE_INDEX_CACHE: std::sync::LazyLock<std::sync::Mutex<IndexMap>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+const FILE_INDEX_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
+pub(crate) fn invalidate_index(root: &Path) {
+    if let Ok(mut cache) = FILE_INDEX_CACHE.lock() {
+        cache.remove(root);
+    }
+}
+
+fn indexed_files(root: &Path) -> std::sync::Arc<Vec<IndexedFile>> {
+    if let Ok(cache) = FILE_INDEX_CACHE.lock() {
+        if let Some((when, files)) = cache.get(root) {
+            if when.elapsed() < FILE_INDEX_TTL {
+                return std::sync::Arc::clone(files);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for entry in visible_workspace_files(root).flatten() {
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
@@ -131,19 +248,71 @@ pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
         ) else {
             continue;
         };
-        if relative_path.to_lowercase().contains(&query) {
-            matches.push(FileMatch {
-                name: name.to_owned(),
-                path: entry.path().to_path_buf(),
-                relative_path: relative_path.to_owned(),
-            });
-        }
-        if matches.len() == 100 {
-            break;
-        }
+        files.push(IndexedFile {
+            name: name.to_owned(),
+            name_lower: name.to_lowercase(),
+            path: entry.path().to_path_buf(),
+            relative_path: relative_path.to_owned(),
+            relative_lower: relative_path.to_lowercase(),
+        });
     }
-    matches.sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
+    let files = std::sync::Arc::new(files);
+    if let Ok(mut cache) = FILE_INDEX_CACHE.lock() {
+        cache.retain(|_, (when, _)| when.elapsed() < FILE_INDEX_TTL);
+        if cache.len() >= 8 {
+            if let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, (when, _))| *when)
+                .map(|(path, _)| path.clone())
+            {
+                cache.remove(&oldest);
+            }
+        }
+        cache.insert(
+            root.to_path_buf(),
+            (std::time::Instant::now(), std::sync::Arc::clone(&files)),
+        );
+    }
+    files
+}
+
+pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
+    let query = query.to_lowercase();
+    let files = indexed_files(root);
+    let mut matches = Vec::new();
+    for entry in files.iter() {
+        let Some(position) = entry.relative_lower.find(&query) else {
+            continue;
+        };
+        let rank = if query.is_empty() || entry.relative_lower == query || entry.name_lower == query
+        {
+            0
+        } else if entry.name_lower.starts_with(&query) {
+            1
+        } else if entry.name_lower.contains(&query) {
+            2
+        } else {
+            3
+        };
+        matches.push((
+            (rank, position),
+            FileMatch {
+                name: entry.name.clone(),
+                path: entry.path.clone(),
+                relative_path: entry.relative_path.clone(),
+            },
+        ));
+    }
+    matches.sort_unstable_by(|(first_rank, first), (second_rank, second)| {
+        first_rank
+            .cmp(second_rank)
+            .then_with(|| first.relative_path.cmp(&second.relative_path))
+    });
     matches
+        .into_iter()
+        .take(100)
+        .map(|(_, file)| file)
+        .collect()
 }
 
 pub(crate) fn write(
@@ -161,7 +330,13 @@ pub(crate) fn write(
     };
 
     let parent = target.parent().ok_or("Select a file path.")?;
-    let mut temporary = NamedTempFile::new_in(parent).map_err(io_error)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    if permissions.is_none() {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut temporary = builder.tempfile_in(parent).map_err(io_error)?;
     temporary.write_all(content.as_bytes()).map_err(io_error)?;
     if let Some(permissions) = permissions {
         temporary
@@ -201,9 +376,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rename_keeps_existing_destinations_and_remove_rejects_workspace_root() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let from = root.join("from");
+        let occupied = root.join("occupied");
+        let renamed = root.join("renamed");
+        fs::create_dir(&from).unwrap();
+        fs::write(from.join("child.txt"), "source").unwrap();
+        fs::create_dir(&occupied).unwrap();
+        assert!(rename(&root, &from, &occupied).is_err());
+        assert!(occupied.is_dir());
+        assert!(from.join("child.txt").is_file());
+        assert!(remove(&root, &root).is_err());
+        assert!(rename(&root, &root, &renamed).is_err());
+        rename(&root, &from, &renamed).unwrap();
+        assert!(!from.exists());
+        assert_eq!(
+            fs::read_to_string(renamed.join("child.txt")).unwrap(),
+            "source"
+        );
+        remove(&root, &renamed).unwrap();
+        assert!(!renamed.exists());
+        assert!(occupied.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_files_use_the_same_permissions_as_standard_creation() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let standard = root.join("standard.txt");
+        let created = root.join("created.txt");
+        fs::File::create(&standard).unwrap();
+        write(&root, &created, "new file", None).unwrap();
+        assert_eq!(
+            fs::metadata(created).unwrap().permissions().mode() & 0o777,
+            fs::metadata(standard).unwrap().permissions().mode() & 0o777,
+        );
+    }
+
+    #[test]
     fn save_preserves_exact_text_and_returns_the_new_revision() {
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let path = root.join("example.txt");
         let original = "\u{feff}一行目\r\n";
         let updated = "\u{feff}二行目\r\n";
@@ -221,7 +439,7 @@ mod tests {
     #[test]
     fn save_detects_changes_and_never_recreates_a_deleted_file() {
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let path = root.join("example.txt");
         let opened = write(&root, &path, "original", None).unwrap();
         fs::write(&path, b"external edit").unwrap();
@@ -248,7 +466,7 @@ mod tests {
     #[test]
     fn invalid_utf8_cannot_be_read_or_overwritten() {
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let path = root.join("binary");
         fs::write(&path, [0xff]).unwrap();
 
@@ -263,7 +481,7 @@ mod tests {
 
         let workspace = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let outside_file = outside.path().join("outside.txt");
         fs::write(&outside_file, b"outside").unwrap();
         symlink(outside.path(), root.join("link")).unwrap();
@@ -277,7 +495,7 @@ mod tests {
     #[test]
     fn quick_open_filters_by_relative_path_and_respects_ignore_rules() {
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         fs::create_dir(root.join("src")).unwrap();
         fs::write(root.join(".gitignore"), "src/generated.ts\n").unwrap();
         fs::write(root.join("src/generated.ts"), "").unwrap();
@@ -287,5 +505,42 @@ mod tests {
         let matches = find(&root, "SRC");
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].path, root.join("src/index.ts"));
+        fs::create_dir(root.join(".git")).unwrap();
+        fs::write(root.join(".git/hidden"), "").unwrap();
+        assert_eq!(find(&root, ".git")[0].relative_path, ".gitignore");
+        assert!(find(&root, "hidden").is_empty());
+    }
+
+    #[test]
+    fn quick_open_ranks_exact_matches_before_limiting_results() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        for index in 0..110 {
+            fs::write(root.join(format!("prefix-target-{index}")), "").unwrap();
+        }
+        fs::write(root.join(".target"), "").unwrap();
+        let matches = find(root, ".target");
+        assert_eq!(matches[0].relative_path, ".target");
+        fs::write(root.join("target"), "").unwrap();
+        invalidate_index(root);
+        let matches = find(root, "target");
+        assert_eq!(matches.len(), 100);
+        assert_eq!(matches[0].relative_path, "target");
+    }
+
+    #[test]
+    fn quick_open_reuses_cached_index_until_invalidated() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        fs::write(root.join("alpha.ts"), "").unwrap();
+
+        assert_eq!(find(&root, "alpha").len(), 1);
+        fs::write(root.join("beta.ts"), "").unwrap();
+        assert!(find(&root, "beta").is_empty());
+
+        invalidate_index(&root);
+        let matches = find(&root, "beta");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].relative_path, "beta.ts");
     }
 }

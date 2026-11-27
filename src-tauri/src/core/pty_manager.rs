@@ -5,8 +5,9 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 
 type Sessions = Arc<Mutex<HashMap<String, Session>>>;
@@ -17,11 +18,93 @@ pub struct PtyManager {
 }
 
 struct Session {
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    #[cfg(any(unix, windows))]
     shell_pid: Option<u32>,
     master: Box<dyn MasterPty + Send>,
     input: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+}
+
+impl Session {
+    fn terminate(&mut self) -> Result<(), PtyError> {
+        #[cfg(unix)]
+        if let Some(shell) = self
+            .shell_pid
+            .and_then(|pid| libc::pid_t::try_from(pid).ok())
+        {
+            return terminate_unix_session(shell).or_else(|_| self.killer.kill().map_err(failed));
+        }
+        self.killer.kill().map_err(failed)
+    }
+}
+
+#[cfg(unix)]
+const TERMINATE_GRACE_PERIOD: Duration = Duration::from_millis(1500);
+#[cfg(unix)]
+const TERMINATE_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+#[cfg(unix)]
+fn terminate_unix_session(sid: libc::pid_t) -> Result<(), PtyError> {
+    use std::{io, process::Command};
+
+    fn collect_session_groups(sid: libc::pid_t) -> HashMap<libc::pid_t, libc::pid_t> {
+        let listing = Command::new("/bin/ps").args(["-axo", "pid="]).output();
+        let mut groups = HashMap::new();
+        let process_ids = listing
+            .as_ref()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout))
+            .unwrap_or_default();
+        for pid in std::iter::once(sid).chain(
+            process_ids
+                .split_whitespace()
+                .filter_map(|pid| pid.parse::<libc::pid_t>().ok()),
+        ) {
+            // Check session membership before signaling so a separate terminal is never targeted.
+            unsafe {
+                if pid > 0 && libc::getsid(pid) == sid {
+                    let group = libc::getpgid(pid);
+                    if group > 0 && libc::getsid(pid) == sid {
+                        groups.insert(group, pid);
+                    }
+                }
+            }
+        }
+        groups
+    }
+
+    fn signal_session(sid: libc::pid_t, signal: libc::c_int) -> io::Result<bool> {
+        let groups = collect_session_groups(sid);
+        let mut signaled = false;
+        for (&group, &member) in &groups {
+            if unsafe { libc::getsid(member) != sid || libc::getpgid(member) != group } {
+                continue;
+            }
+            if unsafe { libc::kill(-group, signal) } == -1 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::ESRCH) {
+                    return Err(error);
+                }
+            } else {
+                signaled = true;
+            }
+        }
+        Ok(signaled)
+    }
+
+    if signal_session(sid, libc::SIGHUP).map_err(failed)? {
+        let deadline = Instant::now() + TERMINATE_GRACE_PERIOD;
+        // SIGHUP で正常終了するプロセスは即座に完了し、保存処理等にも猶予を与える（N12）
+        while Instant::now() < deadline {
+            thread::sleep(TERMINATE_POLL_INTERVAL);
+            if !signal_session(sid, 0).unwrap_or(false) {
+                return Ok(());
+            }
+        }
+        signal_session(sid, libc::SIGKILL).map_err(failed)?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]
@@ -47,6 +130,104 @@ pub enum PtyEvent {
     Exit { exit_code: Option<u32> },
 }
 
+const PTY_READ_BYTES: usize = 8192;
+const PTY_BATCH_BYTES: usize = 64 * 1024;
+const PTY_BATCH_INTERVAL: Duration = Duration::from_millis(8);
+
+fn send_output(queue: mpsc::Receiver<Vec<u8>>, send: impl Fn(PtyEvent) -> bool) -> bool {
+    let Ok(first) = queue.recv() else { return true };
+    if !send(PtyEvent::Output { data: first }) {
+        return false;
+    }
+    let mut last_sent = Instant::now();
+    while let Ok(mut batch) = queue.recv() {
+        let now = Instant::now();
+        // 直前の送信から間が空いている場合は対話エコーの遅延を防ぐため待たずに送る（N10）
+        if now.saturating_duration_since(last_sent) >= PTY_BATCH_INTERVAL {
+            while batch.len() <= PTY_BATCH_BYTES - PTY_READ_BYTES {
+                let Ok(chunk) = queue.try_recv() else {
+                    break;
+                };
+                batch.extend(chunk);
+            }
+        } else {
+            let deadline = last_sent + PTY_BATCH_INTERVAL;
+            while batch.len() <= PTY_BATCH_BYTES - PTY_READ_BYTES {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let Ok(chunk) = queue.recv_timeout(remaining) else {
+                    break;
+                };
+                batch.extend(chunk);
+            }
+        }
+        if !send(PtyEvent::Output { data: batch }) {
+            return false;
+        }
+        last_sent = Instant::now();
+    }
+    true
+}
+
+#[cfg(test)]
+#[test]
+fn pty_output_sends_interactive_chunks_immediately_after_idle_gap() {
+    let (sender, queue) = mpsc::channel();
+    let (sent_tx, sent_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        send_output(queue, |event| {
+            if let PtyEvent::Output { data } = event {
+                let _ = sent_tx.send((Instant::now(), data));
+            }
+            true
+        })
+    });
+
+    sender.send(b"a".to_vec()).unwrap();
+    let (_, first) = sent_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(first, b"a");
+
+    // 集約間隔以上空けてから単発のキーエコーを送ると、8ms 待たずに即座に届く
+    thread::sleep(PTY_BATCH_INTERVAL + Duration::from_millis(8));
+    let started = Instant::now();
+    sender.send(b"b".to_vec()).unwrap();
+    let (arrived, second) = sent_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(second, b"b");
+    assert!(
+        arrived.saturating_duration_since(started) < PTY_BATCH_INTERVAL,
+        "interactive echo waited too long: {:?}",
+        arrived.saturating_duration_since(started)
+    );
+
+    drop(sender);
+    assert!(worker.join().unwrap());
+}
+
+#[cfg(test)]
+#[test]
+fn pty_output_batches_preserve_bytes_and_send_the_first_chunk_separately() {
+    let (sender, queue) = mpsc::channel();
+    let chunks: Vec<_> = (0..20).map(|byte| vec![byte; PTY_READ_BYTES]).collect();
+    for chunk in &chunks {
+        sender.send(chunk.clone()).unwrap();
+    }
+    drop(sender);
+    let received = std::cell::RefCell::new(Vec::new());
+    assert!(send_output(queue, |event| {
+        if let PtyEvent::Output { data } = event {
+            received.borrow_mut().push(data);
+        }
+        true
+    }));
+    let received = received.into_inner();
+    assert_eq!(&received[0], &chunks[0]);
+    assert_eq!(received.len(), 4);
+    assert!(received.iter().all(|batch| batch.len() <= PTY_BATCH_BYTES));
+    assert_eq!(received.concat(), chunks.concat());
+}
+
 fn size(cols: u16, rows: u16) -> Result<PtySize, PtyError> {
     if cols == 0 || rows == 0 {
         return Err(PtyError::InvalidSize);
@@ -59,6 +240,72 @@ fn size(cols: u16, rows: u16) -> Result<PtySize, PtyError> {
     })
 }
 
+pub enum PtyLaunch {
+    DefaultShell,
+    Shell(String),
+    Program(sdedit_control::Launch),
+}
+
+fn build_command(target: PtyLaunch) -> Result<CommandBuilder, PtyError> {
+    match target {
+        PtyLaunch::Program(launch) => {
+            if launch.program.is_empty() {
+                return Err(failed("Expected an executable name."));
+            }
+            let mut command = CommandBuilder::new(launch.program);
+            command.args(launch.args);
+            Ok(command)
+        }
+        PtyLaunch::Shell(shell) => {
+            if shell.is_empty() {
+                return Err(failed("Expected a shell executable path."));
+            }
+            #[cfg(windows)]
+            {
+                let name = Path::new(&shell)
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                let mut command = CommandBuilder::new(shell);
+                if matches!(
+                    name.as_str(),
+                    "powershell.exe" | "powershell" | "pwsh.exe" | "pwsh"
+                ) {
+                    command.args([
+                        "-NoLogo",
+                        "-NoExit",
+                        "-Command",
+                        include_str!("powershell_prompt.ps1"),
+                    ]);
+                }
+                Ok(command)
+            }
+            #[cfg(not(windows))]
+            {
+                // 指定シェルは既定シェルと同様にログインシェルとして起動する
+                let mut command = CommandBuilder::new(shell);
+                command.arg("-l");
+                Ok(command)
+            }
+        }
+        PtyLaunch::DefaultShell => {
+            if cfg!(windows) {
+                let mut command = CommandBuilder::new("powershell.exe");
+                command.args([
+                    "-NoLogo",
+                    "-NoExit",
+                    "-Command",
+                    include_str!("powershell_prompt.ps1"),
+                ]);
+                Ok(command)
+            } else {
+                Ok(CommandBuilder::new_default_prog())
+            }
+        }
+    }
+}
+
 impl PtyManager {
     pub fn create(
         &self,
@@ -67,28 +314,10 @@ impl PtyManager {
         cols: u16,
         rows: u16,
         control: Option<std::path::PathBuf>,
-        launch: Option<sdedit_control::Launch>,
+        launch: PtyLaunch,
         send: impl Fn(PtyEvent) -> bool + Send + 'static,
     ) -> Result<(), PtyError> {
-        let mut command = if let Some(launch) = launch {
-            if launch.program.is_empty() {
-                return Err(failed("Expected an executable name."));
-            }
-            let mut command = CommandBuilder::new(launch.program);
-            command.args(launch.args);
-            command
-        } else if cfg!(windows) {
-            let mut command = CommandBuilder::new("powershell.exe");
-            command.args([
-                "-NoLogo",
-                "-NoExit",
-                "-Command",
-                include_str!("powershell_prompt.ps1"),
-            ]);
-            command
-        } else {
-            CommandBuilder::new_default_prog()
-        };
+        let mut command = build_command(launch)?;
         command.cwd(cwd);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
@@ -130,7 +359,7 @@ impl PtyManager {
         sessions.insert(
             id.clone(),
             Session {
-                #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+                #[cfg(any(unix, windows))]
                 shell_pid: child.process_id(),
                 master: pair.master,
                 input,
@@ -158,32 +387,35 @@ impl PtyManager {
                         }
                         exit_code
                     });
-                    let mut buffer = [0; 8192];
-                    loop {
-                        match reader.read(&mut buffer) {
-                            Ok(0) => break,
-                            Ok(count) => {
-                                if !send(PtyEvent::Output {
-                                    data: buffer[..count].to_vec(),
-                                }) {
-                                    let _ = reader_killer.kill();
-                                    break;
+                    let (enqueue, queue) = mpsc::sync_channel(16);
+                    let reader = scope.spawn(move || {
+                        let mut buffer = [0; PTY_READ_BYTES];
+                        loop {
+                            match reader.read(&mut buffer) {
+                                Ok(0) => break,
+                                Ok(count) => {
+                                    if enqueue.send(buffer[..count].to_vec()).is_err() {
+                                        break;
+                                    }
                                 }
+                                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                                    continue
+                                }
+                                Err(_) => break,
                             }
-                            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
-                                continue
-                            }
-                            Err(_) => break,
                         }
+                    });
+                    if !send_output(queue, &send) {
+                        let _ = reader_killer.kill();
                     }
-                    drop(reader);
+                    let _ = reader.join();
                     waiter.join().ok().flatten()
                 });
                 send(PtyEvent::Exit { exit_code });
             });
         if let Err(error) = result {
             if let Some(mut session) = sessions.remove(&id) {
-                let _ = session.killer.kill();
+                let _ = session.terminate();
             }
             return Err(failed(error));
         }
@@ -237,7 +469,7 @@ impl PtyManager {
     pub fn kill(&self, id: &str) -> Result<(), PtyError> {
         let session = self.sessions.lock().map_err(failed)?.remove(id);
         if let Some(mut session) = session {
-            session.killer.kill().map_err(failed)?;
+            session.terminate()?;
         }
         Ok(())
     }
@@ -261,9 +493,14 @@ impl PtyManager {
             .lock()
             .map(|mut sessions| std::mem::take(&mut *sessions));
         if let Ok(sessions) = sessions {
-            for (_, mut session) in sessions {
-                let _ = session.killer.kill();
-            }
+            // 複数端末の終了猶予が直列に積み上がらないよう並行して終了する（N12）
+            thread::scope(|scope| {
+                for (_, mut session) in sessions {
+                    scope.spawn(move || {
+                        let _ = session.terminate();
+                    });
+                }
+            });
         }
     }
 }
@@ -306,7 +543,7 @@ fn default_powershell_reports_directory_changes() {
             100,
             30,
             None,
-            None,
+            PtyLaunch::DefaultShell,
             move |event| send.send(event).is_ok(),
         )
         .unwrap();
@@ -433,7 +670,7 @@ mod tests {
                 80,
                 24,
                 None,
-                Some(sdedit_control::Launch {
+                PtyLaunch::Program(sdedit_control::Launch {
                     program: "/usr/bin/printf".into(),
                     args: vec!["%s".into(), "日本語 ; $HOME".into()],
                 }),
@@ -452,5 +689,112 @@ mod tests {
             }
         }
         assert_eq!(String::from_utf8(output).unwrap(), "日本語 ; $HOME");
+    }
+
+    #[test]
+    fn configured_shell_uses_login_flag_while_explicit_program_launch_does_not() {
+        let shell = build_command(PtyLaunch::Shell("/bin/zsh".into())).unwrap();
+        let argv: Vec<_> = shell
+            .get_argv()
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(argv, vec!["/bin/zsh", "-l"]);
+
+        let program = build_command(PtyLaunch::Program(sdedit_control::Launch {
+            program: "/bin/zsh".into(),
+            args: vec![],
+        }))
+        .unwrap();
+        let program_argv: Vec<_> = program
+            .get_argv()
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(program_argv, vec!["/bin/zsh"]);
+    }
+
+    #[test]
+    fn closing_a_terminal_stops_descendants_that_ignore_hangup() {
+        let manager = PtyManager::default();
+        let (send, receive) = mpsc::channel();
+        let mut shell = CommandBuilder::new("/bin/sh");
+        shell.args(["-c", "trap '' HUP; /bin/sleep 30 & printf '%s\\n' $!; wait"]);
+        manager
+            .spawn("hangup".into(), 80, 24, shell, move |event| {
+                send.send(event).is_ok()
+            })
+            .unwrap();
+        let mut output = Vec::new();
+        while !output.contains(&b'\n') {
+            match receive.recv_timeout(Duration::from_secs(5)).unwrap() {
+                PtyEvent::Output { data } => output.extend(data),
+                PtyEvent::Exit { .. } => panic!("Terminal exited before producing a child PID."),
+            }
+        }
+        let pid = String::from_utf8(output)
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+            .unwrap();
+        manager.kill("hangup").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if let PtyEvent::Exit { .. } = receive.recv_timeout(remaining).unwrap() {
+                break;
+            }
+        }
+        if let Ok(process) = std::process::Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+        {
+            let state = String::from_utf8_lossy(&process.stdout);
+            assert!(
+                state.trim().is_empty() || state.trim().starts_with('Z'),
+                "{state}"
+            );
+        }
+    }
+
+    #[test]
+    fn kill_all_terminates_multiple_sessions_in_parallel() {
+        let manager = PtyManager::default();
+        let mut receivers = Vec::new();
+        for index in 0..2 {
+            let (send, receive) = mpsc::channel();
+            let mut shell = CommandBuilder::new("/bin/sh");
+            shell.args(["-c", "trap '' HUP; printf 'ready\\n'; /bin/sleep 30"]);
+            manager
+                .spawn(format!("parallel-{index}"), 80, 24, shell, move |event| {
+                    send.send(event).is_ok()
+                })
+                .unwrap();
+            let mut output = Vec::new();
+            while !output.contains(&b'\n') {
+                match receive.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    PtyEvent::Output { data } => output.extend(data),
+                    PtyEvent::Exit { .. } => panic!("Terminal exited before becoming ready."),
+                }
+            }
+            receivers.push(receive);
+        }
+
+        let started = Instant::now();
+        manager.kill_all();
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < TERMINATE_GRACE_PERIOD * 2 - Duration::from_millis(200),
+            "kill_all appeared to terminate sessions serially: {elapsed:?}"
+        );
+        for receive in receivers {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if let PtyEvent::Exit { .. } = receive.recv_timeout(remaining).unwrap() {
+                    break;
+                }
+            }
+        }
     }
 }

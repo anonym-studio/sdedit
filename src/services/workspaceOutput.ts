@@ -8,6 +8,19 @@ export class WorkspaceOutput {
   private snapshot: Channel[] = [];
   private listeners = new Set<() => void>();
   private frame?: number;
+  private captureViews = 0;
+  private captureToken?: object;
+
+  terminalCapture() {
+    return this.captureToken;
+  }
+
+  captureTerminalOutput() {
+    if (this.captureViews++ === 0) this.captureToken = {};
+    return () => {
+      if (--this.captureViews === 0) this.captureToken = undefined;
+    };
+  }
 
   getSnapshot = () => this.snapshot;
 

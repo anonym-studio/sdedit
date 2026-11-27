@@ -1,52 +1,28 @@
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
-import { tags } from '@lezer/highlight';
 import { Save } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
 import { copyLineDown } from '@codemirror/commands';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
-import { ensureSyntaxTree, HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
-import Markdown from 'react-markdown';
-import rehypeSlug from 'rehype-slug';
-import remarkGfm from 'remark-gfm';
-import { errorMessage, invoke } from '../../services/tauriBridge';
+import { errorMessage } from '../../services/tauriBridge';
 import { editorLanguage } from '../../services/editorLanguage';
+import { createEditorAppearance } from '../../services/editorThemes';
+import { getSettings, subscribeSettings } from '../../services/settings';
 import { isTypeScriptOrJavaScript, type LanguageResult, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
 import { RenameSymbol } from './RenameSymbol';
 import { projectLanguageFeatures } from '../../services/editorLanguageFeatures';
 import type { WorkspaceLanguageService } from '../../services/languageService';
 import type { EditorDocument } from '../../services/editorDocument';
 
+const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
+
 export type EditorParams = { file?: EditorDocument; path?: string; name?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number } };
 const sharedChange = Annotation.define<boolean>();
-
-const theme = EditorView.theme({
-  '&': { height: '100%', fontSize: '13px', color: '#e7e6ef' },
-  '.cm-content': { fontFamily: 'ui-monospace, monospace', lineHeight: '1.55', paddingBlock: '8px' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#252631' },
-  '.cm-cursor': { borderLeftColor: 'var(--accent)' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: '#403952' },
-  '.cm-scroller': { overflow: 'auto' },
-  '.cm-gutters': { backgroundColor: 'var(--canvas)', borderRight: '1px solid var(--line)' },
-}, { dark: true });
-
-const syntaxColors = HighlightStyle.define([
-  { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: '#c5b7ff' },
-  { tag: [tags.string, tags.regexp], color: '#afd7a8' },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#f2bf95' },
-  { tag: [tags.typeName, tags.className], color: '#f0d795' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: '#a9c9fa' },
-  { tag: [tags.comment, tags.meta, tags.processingInstruction], color: '#9794a7' },
-  { tag: tags.heading, color: '#d4caff', fontWeight: 'bold' },
-  { tag: tags.link, color: '#a9c9fa', textDecoration: 'underline' },
-  { tag: tags.emphasis, fontStyle: 'italic' },
-  { tag: tags.strong, fontWeight: 'bold' },
-  { tag: tags.strikethrough, textDecoration: 'line-through' },
-  { tag: tags.invalid, color: '#ffbcac' },
-]);
 
 function syntaxDiagnostics(view: EditorView) {
   const tree = ensureSyntaxTree(view.state, view.state.doc.length, 30) ?? syntaxTree(view.state);
@@ -74,9 +50,13 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   applyRename?: EditorParams['applyRename'];
   api: IDockviewPanelProps['api'];
 }) {
+  const labels = useDisplayLanguage();
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
   const service = isTypeScriptOrJavaScript(name) ? languageService : undefined;
   const revision = useSyncExternalStore(service?.subscribe ?? (() => () => {}), service?.getRevision ?? (() => 0));
+  const [comparison, setComparison] = useState<{ content: string } | null>();
+  const [comparisonError, setComparisonError] = useState<string>();
+  const [copySaved, setCopySaved] = useState(false);
   const [analysis, setAnalysis] = useState<LanguageResult>();
   const [analysisError, setAnalysisError] = useState<string>();
   const typeDiagnostics = useRef<Diagnostic[]>([]);
@@ -84,8 +64,6 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const [preview, setPreview] = useState(false);
-  const [linkError, setLinkError] = useState<string>();
-  const previewHost = useRef<HTMLDivElement>(null);
   const markdown = /\.(md|markdown)$/i.test(name);
 
   const [languageMessage, setLanguageMessage] = useState<string>();
@@ -135,6 +113,16 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   useEffect(() => {
     if (!snapshot.loaded || !host.current) return;
     const language = new Compartment();
+    const appearance = new Compartment();
+    const readAppearance = () => {
+      const settings = getSettings();
+      return createEditorAppearance({
+        theme: settings.editorTheme,
+        fontSize: settings.editorFontSize,
+        fontFamily: settings.editorFontFamily,
+        wordWrap: settings.editorWordWrap,
+      });
+    };
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -150,7 +138,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
               { key: 'Alt-Shift-f', run: () => { void performLanguageAction('format'); return true; } },
             ] : []),
           ]),
-          basicSetup, theme, syntaxHighlighting(syntaxColors), language.of([]),
+          basicSetup, appearance.of(readAppearance()), language.of([]),
           service ? projectLanguageFeatures(service, file) : [],
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(sharedChange))) {
@@ -167,6 +155,9 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
       if (source === editor) return;
       editor.dispatch({ changes, annotations: [sharedChange.of(true), Transaction.addToHistory.of(source === undefined)] });
     });
+    const unsubscribeSettings = subscribeSettings(() => {
+      editor.dispatch({ effects: appearance.reconfigure(readAppearance()) });
+    });
     const focus = api.onDidFocusChange(event => {
       if (event.isFocused && !editor.dom.parentElement?.hidden) editor.focus();
     });
@@ -179,6 +170,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
 
     return () => {
       disposed = true;
+      unsubscribeSettings();
       focus.dispose();
       unsubscribe();
       view.current = null;
@@ -235,9 +227,30 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
     {snapshot.loading && <p className="notice" role="status">Loading…</p>}
     {snapshot.error && <div className="editor-notice">
       <p className="notice" role="alert">{snapshot.error}</p>
-      {snapshot.diskChanged && snapshot.loaded &&
-        <button disabled={snapshot.saving} onClick={() => void file.reload()}>Reload from Disk</button>}
+      {snapshot.diskChanged && snapshot.loaded && <>
+        <button disabled={snapshot.saving} onClick={() => {
+          setComparisonError(undefined);
+          void file.diskVersion().then(setComparison, error => setComparisonError(errorMessage(error)));
+        }}>Compare with Disk</button>
+        {(snapshot.dirty || snapshot.diskMissing) && <>
+          <button disabled={snapshot.saving} onClick={() => {
+            setCopySaved(false);
+            void file.resolveConflict(true).then(setCopySaved);
+          }}>Save a Copy…</button>
+          <button disabled={snapshot.saving} onClick={() => void file.resolveConflict(false)}>
+            {snapshot.diskMissing ? 'Re-create File…' : 'Replace or Re-create File…'}
+          </button>
+        </>}
+        <button disabled={snapshot.saving} onClick={() => void file.reload()}>Reload from Disk</button>
+      </>}
     </div>}
+    {snapshot.diskChanged && copySaved && <p className="notice" role="status">Copy saved. This tab still holds your edits.</p>}
+    {snapshot.diskChanged && comparisonError && <p className="notice" role="alert">{comparisonError}</p>}
+    {snapshot.diskChanged && comparison !== undefined && <section className="editor-conflict-comparison" aria-label="Compare with Disk">
+      <header><button onClick={() => setComparison(undefined)}>Close Comparison</button></header>
+      <div><strong>On Disk</strong>{comparison ? <pre>{comparison.content}</pre> : <p>File missing</p>}</div>
+      <div><strong>Your Edits</strong><pre>{snapshot.content}</pre></div>
+    </section>}
     {languageMessage && <p className="notice" role="status">{languageMessage}</p>}
     {analysisError && <p className="notice" role="status">TypeScript analysis: {analysisError}</p>}
     {analysis?.limited && <p className="notice">TypeScript analysis is using a partial workspace snapshot.</p>}
@@ -272,9 +285,9 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
           <option value="" disabled>Go to Symbol</option>
           {analysis?.symbols.map((symbol, index) => <option value={index} key={index}>{symbol.name}</option>)}
         </select>}
-        {markdown && <div role="group" aria-label="Markdown view">
-          <button aria-pressed={!preview} onClick={() => { setPreview(false); requestAnimationFrame(() => view.current?.focus()); }}>Source</button>
-          <button aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>
+        {markdown && <div role="group" aria-label={labels.markdownView}>
+          <button aria-pressed={!preview} onClick={() => { setPreview(false); requestAnimationFrame(() => view.current?.focus()); }}>{labels.source}</button>
+          <button aria-pressed={preview} onClick={() => setPreview(true)}>{labels.preview}</button>
         </div>}
       </div>
       {renameTarget && service && applyRename && <RenameSymbol file={file} target={renameTarget}
@@ -306,32 +319,9 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
         ]), anchor: editor.contentDOM });
       }} />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
-      {preview && <div className="markdown-preview" tabIndex={0} ref={previewHost}>
-        {linkError && <p role="alert">{linkError}</p>}
-        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSlug, { prefix: 'md-' }]]}
-          components={{
-            img: ({ alt }) => <span>{alt}</span>,
-            a: ({ children, href }) => {
-              if (!href || !/^(#|https?:\/\/)/i.test(href)) return <span>{children}</span>;
-              return <a href={href} onClick={event => {
-                event.preventDefault();
-                if (href.startsWith('#')) {
-                  try {
-                    const id = 'md-' + decodeURIComponent(href.slice(1));
-                    previewHost.current?.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView();
-                  } catch {
-                    // Ignore invalid fragment encoding.
-                  }
-                } else {
-                  setLinkError(undefined);
-                  void invoke('open_http_url', { url: href }).catch(error => setLinkError(errorMessage(error)));
-                }
-              }}>{children}</a>;
-            },
-          }}>
-          {snapshot.content}
-        </Markdown>
-      </div>}
+      {preview && <Suspense fallback={<p className="notice" role="status">{labels.loadingPreview}</p>}>
+        <MarkdownPreview content={snapshot.content} />
+      </Suspense>}
     </>}
   </div>;
 }

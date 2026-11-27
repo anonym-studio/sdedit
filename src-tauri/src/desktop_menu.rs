@@ -6,6 +6,10 @@ use tauri::{
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let menu = MenuBuilder::new(app);
     #[cfg(target_os = "macos")]
+    let quit = tauri::menu::MenuItemBuilder::with_id("exit", "Quit sdedit")
+        .accelerator("Cmd+Q")
+        .build(app)?;
+    #[cfg(target_os = "macos")]
     let application = SubmenuBuilder::new(app, "sdedit")
         .about(None)
         .separator()
@@ -15,7 +19,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(&quit)
         .build()?;
     #[cfg(target_os = "macos")]
     let menu = menu.item(&application);
@@ -23,6 +27,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let file = SubmenuBuilder::new(app, "File")
         .text("open-folder", "Open Folder…")
         .text("quick-open", "Quick Open…")
+        .text("command-palette", "Command Palette…")
         .separator()
         .text("save", "Save")
         .text("close-tab", "Close Tab");
@@ -54,6 +59,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .text("split-right", "Split Right")
         .text("split-below", "Split Below")
+        .text("previous-pane", "Focus Previous Pane")
+        .text("next-pane", "Focus Next Pane")
         .text("zoom-pane", "Maximize or Restore Pane")
         .build()?;
     menu.items(&[&file, &edit, &view, &terminal, &window])
@@ -65,9 +72,10 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         "exit" => {
             let _ = app.emit("workspace:close-requested", ());
         }
-        "open-folder" | "quick-open" | "save" | "close-tab" | "toggle-explorer" | "search"
-        | "diff" | "problems" | "output" | "terminal" | "next-attention" | "split-right"
-        | "split-below" | "zoom-pane" => {
+        "open-folder" | "quick-open" | "command-palette" | "save" | "close-tab"
+        | "toggle-explorer" | "search" | "diff" | "problems" | "output" | "terminal"
+        | "next-attention" | "split-right" | "split-below" | "previous-pane" | "next-pane"
+        | "zoom-pane" => {
             let _ = app.emit("desktop:menu-action", id);
         }
         _ => {}

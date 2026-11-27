@@ -1,3 +1,4 @@
+use crate::core::paths::canonicalize;
 use serde::Serialize;
 use std::{
     collections::{BTreeSet, HashSet},
@@ -30,7 +31,7 @@ fn configuration(name: &str) -> bool {
 }
 
 fn read_source(root: &Path, candidate: &Path, truncated: &mut bool) -> Option<ProjectFile> {
-    let canonical = candidate.canonicalize().ok()?;
+    let canonical = canonicalize(candidate).ok()?;
     if !canonical.starts_with(root) || !fs::metadata(&canonical).ok()?.is_file() {
         return None;
     }
@@ -110,10 +111,7 @@ fn read_dependencies(root: &Path, roots: BTreeSet<PathBuf>, project: &mut Langua
     let mut total = 0;
     let mut seen = HashSet::new();
     for directory in roots {
-        if !directory
-            .canonicalize()
-            .is_ok_and(|path| path.starts_with(root) && path.is_dir())
-        {
+        if !canonicalize(&directory).is_ok_and(|path| path.starts_with(root) && path.is_dir()) {
             continue;
         }
         let root_path = root.to_path_buf();
@@ -122,10 +120,7 @@ fn read_dependencies(root: &Path, roots: BTreeSet<PathBuf>, project: &mut Langua
             .follow_links(true)
             .filter_entry(move |entry| {
                 !matches!(entry.file_name().to_str(), Some(".bin" | ".git" | ".cache"))
-                    && entry
-                        .path()
-                        .canonicalize()
-                        .is_ok_and(|path| path.starts_with(&root_path))
+                    && canonicalize(entry.path()).is_ok_and(|path| path.starts_with(&root_path))
             })
             .build()
             .flatten()
@@ -164,7 +159,7 @@ mod tests {
     #[test]
     fn snapshots_project_and_dependency_types_but_skips_ignored_sources_and_dependency_code() {
         let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
         fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
         fs::write(root.join(".gitignore"), "generated.ts\nnode_modules\n").unwrap();
         for file in [

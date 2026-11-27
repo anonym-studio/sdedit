@@ -79,7 +79,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(unix)]
-fn send_request(path: &std::ffi::OsStr, request: &sdedit_control::Request) -> std::io::Result<sdedit_control::Response> {
+fn send_request(
+    path: &std::ffi::OsStr,
+    request: &sdedit_control::Request,
+) -> std::io::Result<sdedit_control::Response> {
     use std::{os::unix::net::UnixStream, time::Duration};
     let mut stream = UnixStream::connect(path)?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;

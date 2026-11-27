@@ -45,7 +45,7 @@ export function writeWorkspaceState(api: DockviewApi, root: string, sidebarVisib
     const kind = panel.view.contentComponent;
     const state = layout.panels[panel.id];
     const tab: SavedTab = {
-      id: panel.id, kind, title: panel.title ?? kind, isPinned: panel.api.isPinned,
+      id: panel.id, kind, title: panel.title ?? kind, isPinned: (panel.api.getParameters()?.pinned ?? panel.params?.pinned) === true,
     };
     if (kind === 'editor' && typeof panel.params?.path === 'string') {
       tab.filePath = panel.params.path;

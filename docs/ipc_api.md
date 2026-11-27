@@ -88,28 +88,37 @@ export interface PersistedWorkspaceState {
 
 | コマンド名 | 引数 | 戻り値 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot?, launch? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。`launch: { program, args }` を指定すると実行ファイルに引数を直接渡す。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
+| `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot?, launch?, shell? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。`launch: { program, args }` を指定すると実行ファイルに引数を直接渡す。`launch` 未指定時に `shell` を指定すると設定シェルとして起動し（Unix ではログインシェル、Windows の PowerShell 系では CWD 通知付き）、両方未指定ならシステムの既定シェルを起動する。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
 | `pty_write` | `{ sessionId, data }` | `void` | PTY標準入力へキー入力・文字列を送信 |
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
 | `pty_metadata` | `{ sessionId, includeDetails?, reportedCwd? }` | `{ cwd, process, gitBranch, gitWorktree, ports }` | macOS・Linux のシェル CWD とフォアグラウンドプロセス。詳細指定時は Git ブランチ・Worktree と、端末配下の待ち受け TCP ポートも取得する。Windows では起動したプロセスの実行ファイル名と、詳細指定時にそのプロセス配下の待ち受け TCP ポートを取得する。Windows の `reportedCwd` は OSC 9;9 または OSC 7 の通知に基づき、実在するワークスペース内のディレクトリに解決できた場合に CWD と詳細の Git 情報に使用する。取得できない値は `null` |
 | `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了 |
+| `pty_ack_output` | `{ sessionId, bytes }` | `void` | xterm.js の書き込み完了後に処理済みバイト数を通知する |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
+| `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
+| `confirm_terminal_close` | `{ sessionId }` | `boolean` | 実行中の端末を閉じる場合に確認を表示する。終了済みの端末は true を返す |
+| `normalize_terminal_drop_paths` | `{ paths }` | `string[]` | Windows のドロップパスを、解決先が同じ場合に通常形式へ変換する |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
 | `fs_read_file` | `{ path }` | `{ content, revision }` | テキストファイル内容の取得 |
 | `fs_write_file` | `{ path, content, expectedRevision }` | `{ revision }` | 基準リビジョンが一致する場合に保存。未作成のパスを明示的に作成するときは `expectedRevision: null` を指定 |
 | `fs_find_files` | `{ query }` | `{ name, path, relativePath }[]` | 名前または相対パスに一致するファイルを最大100件取得。除外設定を尊重 |
 | `confirm_document_close` | `{ name }` | `save \| discard \| cancel` | 未保存の変更を閉じる前に確認 |
 | `confirm_document_reload` | `{ name }` | `boolean` | 未保存内容を破棄して再読み込みする前に確認 |
+| `pick_document_copy` | `{ path }` | `string \| null` | 別名保存先を選択する。書き込みは `fs_write_file` の新規作成を使用 |
+| `confirm_document_replace` | `{ path, recreate }` | `boolean` | ディスク版の上書き、または削除済みファイルの再作成を確認 |
 | `notify_terminal_background` | `{ kind }` | `void` | ウィンドウが非アクティブなときに端末の OS 通知を送る。種類は `notice`、`completed`、`error` |
 | `resolve_terminal_file` | `{ cwd, path }` | `string` | ターミナルの絶対パスまたは CWD 相対パスを解決し、ワークスペース内の既存の通常ファイルのパスを返す |
 | `open_http_url` | `{ url }` | `void` | Markdown やターミナルの HTTP(S) リンクを既定ブラウザーで開く |
 | `fs_create_dir` | `{ path }` | `void` | ディレクトリを新規作成 |
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
-| `fs_remove` | `{ path }` | `void` | 確認済みのファイルまたはディレクトリを削除 |
+| `fs_reveal_in_os` | `{ path }` | `void` | ワークスペース内の実在するファイルまたはディレクトリを OS のファイルマネージャー（macOS: `open -R`、Windows: `explorer.exe /select,`、Linux: 親ディレクトリを開く）で表示する |
+| `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリの完全削除をネイティブダイアログで確認する。未保存タブがある場合は `dirtyFiles` を確認文へ表示する。取り消し時は false |
 | `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB。ワークスペース内の `node_modules` にある型定義と設定は別枠で最大8,000件・合計32 MiB。各ファイル1 MiBまで |
 | `search_text` | `{ query, isRegex, caseSensitive, replacement? }` | `{ matches: SearchMatch[], truncated: boolean, replacements: WorkspaceEditFile[] }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定に従って検索。最大500件。置換プレビューの編集データは最大8 MiB |
-| `git_status` | `{ rootPath }` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
+| `git_is_enabled` | `{}` | `boolean` | アクティブなフォルダーで Git が許可されているかを返す |
+| `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認する。許可はフォルダーを開き直すまで有効 |
+| `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
 | `git_pick_comparison_file` | `{}` | `string \| null` | 現在のワークスペースから比較対象を選択する |
@@ -127,58 +136,48 @@ export interface PersistedWorkspaceState {
 
 | イベント名 | ペイロード | 説明 |
 | :--- | :--- | :--- |
-| `pty:meta:{sessionId}` | `Partial<TerminalMetadata>` | CWD・プロセス名・ポート・Attention状態変化 |
 | `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
-| `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove' }` | ワークスペース内のファイル変更通知。UI 側でパスを約120 ms 単位で集約する |
-| `git:changed` | `string` | アプリのステージ操作が成功したワークスペースのルートパス |
+| `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | UI はパスを約120 ms 単位で集約する。監視エラーや再走査要求では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する |
+| `git:changed` | `string` | アプリのステージ操作、または `.git` 状態ファイル（`HEAD` / `index` / `refs` 等、リンク済み Worktree を含む）の変更を検知したワークスペースのルートパス |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知を要求する |
 | `control:terminal-send` | `{ pane, text }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない |
 | `control:action` | `{ action: "open", root, pane, path, line, column }` または `{ action: "split", root, pane, direction, cwd, launch }` | ローカルソケットが受理したファイル表示または端末の分割要求。行・列は1始まり。ファイル表示に `pane` がある場合は呼び出し元の隣のエディタ領域を使う |
 
 ### 2.3 PTY 出力チャネル
 
-`pty_create` の `events` に `Channel<PtyEvent>` を渡す。呼び出し前に受信ハンドラーを登録する。出力はバイト列として送り、チャンクをまたぐUTF-8文字は受信側でデコードする。
+`pty_create` の `events` に `Channel<PtyEvent>` を渡す。呼び出し前に受信ハンドラーを登録する。出力は Tauri の生バイナリ応答として同じチャネルへ送り、チャンクをまたぐUTF-8文字は受信側でデコードする。直前送信から 8 ms 以上空いた出力は即座に送り、連続出力時のみ最大約8 ms または64 KiB 単位にまとめる。
 
 ```ts
 type PtyEvent =
-  | { type: 'output'; data: number[] }
+  | ArrayBuffer
   | { type: 'exit'; exitCode: number | null };
 ```
+
+各セッションの未確認出力は最大256 KiB。上限に達するとフロントエンドからの `pty_ack_output` または明示的な終了（タブを閉じる・フォルダー切り替え・アプリ終了）まで待機する。待機時間切れでプロセスを終了させない。
 
 `exit` は最終出力の後に送る。セッションIDが無効または終了済みの場合、書き込み、リサイズ、メタデータ取得は `{ code: 'session_ended' }` を返す。終了済みセッションの再終了は成功扱いとする。
 
 IPCの失敗は `{ code, params? }` で返し、UIがコードに対応する翻訳を表示する。ファイル読み込みでは `unsupported_encoding` と `unsupported_file_type` を区別する。開いていたファイルの削除は `missing`、未保存変更のあるファイルのディスク上での更新は `conflict` として扱う。
 
-### 2.3 外部CLI制御アクション（Phase 2、`ControlActionPayload`）
+### 2.4 外部CLI制御アクション（Phase 2、`control:action`）
 
 ```typescript
 export type ControlActionPayload =
   | {
-      type: 'split_terminal';
-      targetPaneId?: string;
-      direction: 'left' | 'right' | 'top' | 'bottom';
-      cwd?: string;
-      command?: string;
-      title?: string;
-    }
-  | {
-      type: 'send_text';
-      targetSessionId: string;
-      text: string;
-      execute?: boolean; // trueの場合末尾に改行を付与
-    }
-  | {
-      type: 'open_file';
-      filePath: string;
+      action: 'open';
+      root: string;
+      pane?: string;
+      path: string;
       line?: number;
       column?: number;
-      targetPaneId?: string;
     }
   | {
-      type: 'notify_agent_state';
-      sessionId: string;
-      state: AgentActivityState;
-      message?: string;
+      action: 'split';
+      root: string;
+      pane?: string;
+      direction: 'left' | 'right' | 'above' | 'below';
+      cwd?: string;
+      launch?: { program: string; args: string[] };
     };
 ```
 

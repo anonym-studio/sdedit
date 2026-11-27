@@ -1,3 +1,5 @@
+import { getSettings, subscribeSettings } from '../../services/settings';
+import { terminalThemes } from '../../services/editorThemes';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
@@ -9,11 +11,11 @@ import { Channel, errorMessage, getCurrentWebview, invoke, listen } from '../../
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
-import { hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
+import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
 export type TerminalLaunch = { program: string; args: string[] };
 
-type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
+type PtyEvent = ArrayBuffer | number[] | { type: 'exit'; exitCode: number | null };
 
 type PtyMetadata = {
   cwd: string | null;
@@ -46,24 +48,48 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (!disposed) setError(errorMessage(error));
       });
     };
+    const initialSettings = getSettings();
+    const defaultTerminalFont = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     const terminal = new Terminal({
       linkHandler: { activate: (event, url) => { if (event.metaKey || event.ctrlKey) openUrl(url); } },
-      cursorBlink: true, fontSize: 14, theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
+      cursorBlink: api.isVisible,
+      fontSize: initialSettings.fontSize,
+      fontFamily: initialSettings.terminalFontFamily || defaultTerminalFont,
+      scrollback: initialSettings.scrollback,
+      theme: terminalThemes[initialSettings.theme] ?? terminalThemes.dark,
+    });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
-    try {
+    let webglRenderer: WebglAddon | undefined;
+    function updateRenderer(visible: boolean) {
+      terminal.options.cursorBlink = visible;
+      if (!visible) {
+        webglRenderer?.dispose();
+        webglRenderer = undefined;
+        return;
+      }
+      if (webglRenderer) return;
       const renderer = new WebglAddon();
-      renderer.onContextLoss(() => renderer.dispose());
-      terminal.loadAddon(renderer);
-    } catch {
-      // Keep xterm's default renderer when the WebView has no WebGL context.
+      try {
+        terminal.loadAddon(renderer);
+        webglRenderer = renderer;
+        renderer.onContextLoss(() => {
+          if (webglRenderer === renderer) webglRenderer = undefined;
+          renderer.dispose();
+        });
+      } catch {
+        renderer.dispose();
+        // Keep xterm's default renderer when the WebView has no WebGL context.
+      }
     }
+    updateRenderer(api.isVisible);
 
     const sessionId = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
     api.updateParameters({ sessionId });
     const events = new Channel<PtyEvent>();
-    const decoder = new TerminalOutputDecoder();
+    let decoder: TerminalOutputDecoder | undefined;
+    let captureToken: object | undefined;
     const output = params.output;
     const channel = `Terminal ${api.id}`;
     function log(text: string) { output?.append(sessionId, channel, text); }
@@ -71,6 +97,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     let ready = false;
     let exited = false;
     let operations = Promise.resolve();
+    const startupInput: string[] = [];
+    let startupInputLength = 0;
+    let startupFailed = false;
     let terminalCwd = cwd;
     const windowsPaths = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd);
     let reportedCwd: string | undefined;
@@ -157,17 +186,27 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     };
     events.onmessage = event => {
       if (disposed) return;
-      if (event.type === 'output') {
-        const bytes = Uint8Array.from(event.data);
-        terminal.write(bytes);
-        if (output) log(decoder.decode(bytes));
+      const capture = output?.terminalCapture();
+      if (capture !== captureToken) {
+        captureToken = capture;
+        decoder = capture ? new TerminalOutputDecoder() : undefined;
+      }
+      if (event instanceof ArrayBuffer || Array.isArray(event)) {
+        const bytes = event instanceof ArrayBuffer ? new Uint8Array(event) : Uint8Array.from(event);
+        terminal.write(bytes, () => {
+          if (!disposed) void invoke('pty_ack_output', { sessionId, bytes: bytes.byteLength }).catch(error => {
+            if (!disposed && !exited) setError(errorMessage(error));
+          });
+        });
+        if (decoder) log(decoder.decode(bytes));
       } else {
         exited = true;
+        startupInput.length = 0;
         const message = '[Process exited' + (event.exitCode === null ? '' : ' with code ' + event.exitCode) + ']';
         terminal.writeln('\r\n' + message, () => {
           if (!disposed) notify(event.exitCode ? 'error' : 'completed', message);
         });
-        if (output) log(decoder.decode() + '\n' + message + '\n');
+        if (decoder) log(decoder.decode() + '\n' + message + '\n');
       }
     };
 
@@ -177,11 +216,16 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       fit.fit();
       if (creation) return;
       const initialSize = { cols: terminal.cols, rows: terminal.rows };
+      const { shellPath } = getSettings();
+      const launch = params.launch;
+      const shell = launch ? undefined : (shellPath || undefined);
       creation = invoke<string>('pty_create', {
-        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot, launch: params.launch,
+        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot, launch, shell,
       }).then(startedCwd => {
         if (disposed) return;
         ready = true;
+        for (const data of startupInput) enqueue('pty_write', { data });
+        startupInput.length = 0;
         if (startedCwd && terminalCwd === cwd) {
           terminalCwd = startedCwd;
           updateTitle();
@@ -191,6 +235,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
           enqueue('pty_resize', { cols: terminal.cols, rows: terminal.rows });
         }
       }).catch(error => {
+        startupFailed = true;
+        startupInput.length = 0;
         if (!disposed) {
           const message = errorMessage(error);
           setError(message);
@@ -199,13 +245,26 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       });
     }
 
-    function paste(text: string) {
-      if (!text || !ready || disposed || exited) return;
+    let confirmingPaste = false;
+    async function paste(text: string) {
+      if (!text || !ready || disposed || exited || confirmingPaste) return;
       if (hasTerminalInputControls(text)) {
         setError('Cannot paste text that contains terminal control characters.');
         return;
       }
-      if (/[\r\n]/.test(text) && !window.confirm('Paste this text with line breaks?\n\n' + text)) return;
+      if (/[\r\n]/.test(text)) {
+        confirmingPaste = true;
+        try {
+          const preview = formatPastePreview(text);
+          if (!await invoke<boolean>('confirm_terminal_paste', { preview })) return;
+        } catch (error) {
+          if (!disposed && !exited) setError(errorMessage(error));
+          return;
+        } finally {
+          confirmingPaste = false;
+        }
+        if (disposed || exited) return;
+      }
       setError(undefined);
       api.setActive();
       terminal.focus();
@@ -267,7 +326,13 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (payload.type === 'drop') {
         if (over) {
           const paths = payload.paths.length ? payload.paths : takeWorkspacePathDrag();
-          paste(quotePaths(paths));
+          if (/Windows/.test(navigator.userAgent) && paths.some(path => path.startsWith('\\\\?\\'))) {
+            void invoke<string[]>('normalize_terminal_drop_paths', { paths })
+              .then(normalized => paste(quotePaths(normalized)))
+              .catch(error => { if (!disposed && !exited) setError(errorMessage(error)); });
+          } else {
+            void paste(quotePaths(paths));
+          }
         }
       } else if (over) {
         element.dataset.dropTarget = 'true';
@@ -321,7 +386,14 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
           error => { if (!disposed) setError(errorMessage(error)); },
         );
       }),
-      terminal.onData(data => enqueue('pty_write', { data })),
+      terminal.onData(data => {
+        if (ready) {
+          enqueue('pty_write', { data });
+        } else if (!exited && !disposed && !startupFailed && startupInputLength + data.length <= 65536) {
+          startupInput.push(data);
+          startupInputLength += data.length;
+        }
+      }),
       terminal.onResize(size => { if (ready) enqueue('pty_resize', size); }),
       terminal.onTitleChange(title => {
         shellTitle = title.trim();
@@ -349,11 +421,22 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         }
         return true;
       }),
-      api.onDidVisibilityChange(layout),
+      api.onDidVisibilityChange(({ isVisible }) => {
+        updateRenderer(isVisible);
+        if (isVisible) layout();
+      }),
       api.onDidFocusChange(event => { if (event.isFocused) { acknowledge(); terminal.focus(); } }),
       api.onDidActiveChange(acknowledge),
       api.onDidActiveGroupChange(acknowledge),
     ];
+    const unsubscribeSettings = subscribeSettings(() => {
+      const settings = getSettings();
+      terminal.options.fontSize = settings.fontSize;
+      terminal.options.fontFamily = settings.terminalFontFamily || defaultTerminalFont;
+      terminal.options.scrollback = settings.scrollback;
+      terminal.options.theme = terminalThemes[settings.theme] ?? terminalThemes.dark;
+      layout();
+    });
     window.addEventListener('focus', acknowledge);
     element.addEventListener('paste', onPaste, true);
     element.addEventListener('dragover', onDragOver);
@@ -363,6 +446,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     return () => {
       disposed = true;
+      unsubscribeSettings();
       params.attention?.set(api.id);
       window.removeEventListener('focus', acknowledge);
       resize.disconnect();

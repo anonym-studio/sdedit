@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { matchesCommandShortcut, matchPaneShortcut } from '../src/services/keybindingService.ts';
+
+function keyEvent(overrides = {}) {
+  return {
+    key: '',
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
+    ctrlKey: false,
+    defaultPrevented: false,
+    isComposing: false,
+    target: { closest: () => null },
+    ...overrides,
+  };
+}
+
+const terminalTarget = {
+  closest: selector => (selector === '.terminal-host' ? {} : null),
+};
+
+const editorTarget = {
+  closest: selector => (selector === '.editor-source' ? {} : null),
+};
+
+test('terminal focus allows pane split and navigation shortcuts by default', () => {
+  assert.deepEqual(
+    matchPaneShortcut(keyEvent({ key: 'ArrowRight', altKey: true, shiftKey: true, target: terminalTarget }), true),
+    { action: 'split', direction: 'right' },
+  );
+  assert.deepEqual(
+    matchPaneShortcut(keyEvent({ key: 'ArrowDown', altKey: true, shiftKey: true, target: terminalTarget }), false),
+    { action: 'split', direction: 'below' },
+  );
+  assert.deepEqual(
+    matchPaneShortcut(keyEvent({ key: 'PageUp', altKey: true, target: terminalTarget }), true),
+    { action: 'previous-pane' },
+  );
+  assert.deepEqual(
+    matchPaneShortcut(keyEvent({ key: 'PageDown', altKey: true, target: terminalTarget }), false),
+    { action: 'next-pane' },
+  );
+});
+
+test('terminal pane shortcuts can be disabled to pass keys through to the shell', () => {
+  assert.equal(
+    matchPaneShortcut(keyEvent({ key: 'ArrowRight', altKey: true, shiftKey: true, target: terminalTarget }), true, false),
+    undefined,
+  );
+  assert.equal(
+    matchPaneShortcut(keyEvent({ key: 'PageDown', altKey: true, target: terminalTarget }), true, false),
+    undefined,
+  );
+  assert.deepEqual(
+    matchPaneShortcut(keyEvent({ key: 'PageDown', altKey: true, target: editorTarget }), true, false),
+    { action: 'next-pane' },
+  );
+});
+
+test('editor focus preserves Alt+Shift+arrows for line duplication and word selection (N18)', () => {
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    assert.equal(
+      matchPaneShortcut(keyEvent({ key, altKey: true, shiftKey: true, target: editorTarget }), true),
+      undefined,
+    );
+  }
+});
+
+test('pane zoom uses Cmd/Ctrl+Shift+M so Cmd/Ctrl+Shift+Z remains available for Redo (N17)', () => {
+  const redoMac = { code: 'KeyZ', metaKey: true, ctrlKey: false, altKey: false, shiftKey: true };
+  const zoomMac = { code: 'KeyM', metaKey: true, ctrlKey: false, altKey: false, shiftKey: true };
+  const redoLinux = { code: 'KeyZ', metaKey: false, ctrlKey: true, altKey: false, shiftKey: true };
+  const zoomLinux = { code: 'KeyM', metaKey: false, ctrlKey: true, altKey: false, shiftKey: true };
+
+  assert.equal(matchesCommandShortcut(redoMac, 'zoom-pane', true), false);
+  assert.equal(matchesCommandShortcut(zoomMac, 'zoom-pane', true), true);
+  assert.equal(matchesCommandShortcut(redoLinux, 'zoom-pane', false), false);
+  assert.equal(matchesCommandShortcut(zoomLinux, 'zoom-pane', false), true);
+});

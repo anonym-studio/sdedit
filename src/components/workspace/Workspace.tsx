@@ -1,25 +1,28 @@
-import { listen } from '../../services/tauriBridge';
+import { canHandleKey, matchesCommandShortcut, matchPaneShortcut } from '../../services/keybindingService';
+import { useDisplayLanguage } from '../../services/displayLanguage';
+import { getSettings } from '../../services/settings';
+import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
 import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
-import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import {
   DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
-  type IDockviewPanelHeaderProps, type IDockviewPanelProps,
+  type IDockviewPanelHeaderProps,
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
-import { OutputTab } from './OutputTab';
 import { TerminalAttention } from '../../services/terminalAttention';
 import { WorkspaceOutput } from '../../services/workspaceOutput';
-import { ProblemsTab } from './ProblemsTab';
-import { DiffTab } from './DiffTab';
-import { SearchTab, type SearchMatch } from './SearchTab';
-import { TerminalTab, type TerminalLaunch } from './TerminalTab';
+import type { SearchMatch } from './SearchTab';
+import type { TerminalLaunch } from './TerminalTab';
 import type { EditorParams } from './EditorTab';
 import { parentPath } from '../../services/filePaths';
 import type { RenamePlan } from '../../services/languageProtocol';
 import { readWorkspaceState, workspacePathContains, writeWorkspaceState } from '../../services/workspaceState';
 import { WorkspaceLanguageService } from '../../services/languageService';
+import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
+
+const tabComponents = { workspace: FileTab };
 
 type File = { name: string; path: string };
 type Placement = { reference: DockviewApi['panels'][number]; direction: 'within' | 'right' };
@@ -29,26 +32,67 @@ export type WorkspaceHandle = {
   openFile(file: File, preview?: boolean): void;
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
+  renamePath(oldPath: string, newPath: string): void;
+  dirtyFilesUnder(targetPath: string): string[];
   persistLayout(): void;
   runMenuAction(action: string): void;
 };
 
-function FileTab(props: IDockviewPanelHeaderProps<EditorParams & { attention?: TerminalAttention }>) {
+function usePinned({ api, containerApi }: IDockviewPanelHeaderProps) {
+  return useSyncExternalStore(listener => {
+    const subscription = api.onDidParametersChange(listener);
+    return () => subscription.dispose();
+  }, () => (api.getParameters()?.pinned ?? containerApi.getPanel(api.id)?.params?.pinned) === true);
+}
+
+function FileTab(props: IDockviewPanelHeaderProps<EditorParams & { attention?: TerminalAttention; pinned?: boolean }>) {
+  const pinned = usePinned(props);
   if (props.params.attention) return <AttentionTab {...props} store={props.params.attention} />;
   return props.params.file
     ? <OpenFileTab {...props} file={props.params.file} />
-    : <DockviewDefaultTab {...props} />;
+    : <DockviewDefaultTab {...props} data-pinned={pinned} closeActionOverride={() => void closePanel(props.api, props.containerApi)} />;
 }
 
 function AttentionTab({ store, ...props }: IDockviewPanelHeaderProps & { store: TerminalAttention }) {
   const attention = useSyncExternalStore(store.subscribe, store.getSnapshot).get(props.api.id);
-  return <DockviewDefaultTab {...props} data-attention={attention?.kind} title={attention?.message}
+  return <DockviewDefaultTab {...props} data-pinned={usePinned(props)} closeActionOverride={() => void closePanel(props.api, props.containerApi)}
+    data-attention={attention?.kind} title={attention?.message}
     aria-label={attention ? `${props.api.title ?? 'Terminal'} · ${attention.message}` : undefined} />;
 }
 
+type ClosedTab = { kind: string; file?: File; cwd?: string; pinned: boolean };
+const recentlyClosed = new Map<string, ClosedTab[]>();
+
+const closingPanels = new WeakSet<IDockviewPanelHeaderProps['api']>();
+
 async function closePanel(api: IDockviewPanelHeaderProps['api'], container: DockviewApi, file?: EditorDocument) {
-  const views = file ? container.panels.filter(panel => panel.params?.file === file) : [];
-  if (!file || views.length > 1 || await file.confirmClose()) api.close();
+  if (closingPanels.has(api)) return false;
+  closingPanels.add(api);
+  try {
+    const views = file ? container.panels.filter(panel => panel.params?.file === file) : [];
+    if (file && views.length <= 1 && !await file.confirmClose()) return false;
+    const sessionId = api.getParameters()?.sessionId;
+    if (sessionId && !await invoke<boolean>('confirm_terminal_close', { sessionId })) return false;
+    const panel = container.getPanel(api.id);
+    if (!panel) return false;
+    const params = panel.params;
+    const history = recentlyClosed.get(container.id) ?? [];
+    history.push({
+      kind: panel.view.contentComponent,
+      file: file ? { path: file.path, name: params?.name ?? panel.title ?? 'Editor' } : undefined,
+      cwd: params?.restoreCwd ?? params?.cwd,
+      pinned: (api.getParameters()?.pinned ?? params?.pinned) === true,
+    });
+    if (history.length > 20) history.shift();
+    recentlyClosed.set(container.id, history);
+    api.close();
+    return true;
+  } catch (error) {
+    console.error('Could not close the tab:', error);
+    return false;
+  } finally {
+    closingPanels.delete(api);
+  }
 }
 
 function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: EditorDocument }) {
@@ -58,32 +102,31 @@ function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: Ed
     api.setTitle(dirty ? `● ${rest.params.name}` : rest.params.name ?? 'Editor');
     if (dirty && rest.params.preview) api.updateParameters({ preview: false });
   }, [api, dirty, rest.params.name, rest.params.preview]);
-  return <DockviewDefaultTab {...rest} data-preview={rest.params.preview && !dirty}
+  return <DockviewDefaultTab {...rest} data-pinned={usePinned(props)} data-preview={rest.params.preview && !dirty}
     onDoubleClick={() => api.updateParameters({ preview: false })}
     api={api} containerApi={containerApi} closeActionOverride={() => void closePanel(api, containerApi, file)} />;
 }
 
-const EditorTab = lazy(() => import('./EditorTab').then(module => ({ default: module.EditorTab })));
+function deferredPanel<Props extends object>(load: () => Promise<ComponentType<Props>>, label: string) {
+  const Panel = lazy(async () => ({ default: await load() }));
+  return (props: Props) => (
+    <Suspense fallback={<p className="notice" role="status">Loading {label}…</p>}>
+      <Panel {...props} />
+    </Suspense>
+  );
+}
 
 const components = {
-  editor: (props: IDockviewPanelProps<EditorParams>) => (
-    <Suspense fallback={<p className="notice" role="status">Loading editor…</p>}>
-      <EditorTab {...props} />
-    </Suspense>
-  ),
-  terminal: TerminalTab,
-  search: SearchTab,
-  diff: DiffTab,
-  problems: ProblemsTab,
-  output: OutputTab,
-  settings: () => <p className="notice">Workspace settings are coming in a later step.</p>,
+  editor: deferredPanel(async () => (await import('./EditorTab')).EditorTab, 'editor'),
+  terminal: deferredPanel(async () => (await import('./TerminalTab')).TerminalTab, 'terminal'),
+  search: deferredPanel(async () => (await import('./SearchTab')).SearchTab, 'search'),
+  diff: deferredPanel(async () => (await import('./DiffTab')).DiffTab, 'Git Changes'),
+  problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab, 'Problems'),
+  output: deferredPanel(async () => (await import('./OutputTab')).OutputTab, 'Output'),
+  settings: deferredPanel(async () => (await import('./SettingsTab')).SettingsTab, 'settings'),
 };
 
 const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
-
-const splitKeys: Partial<Record<string, Direction>> = {
-  ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'above', ArrowDown: 'below',
-};
 
 export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
@@ -95,6 +138,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   sidebarWidth: number;
   toggleSidebar?: () => void;
 }) {
+  const labels = useDisplayLanguage();
   const [api, setApi] = useState<DockviewApi>();
   const [hasPanel, setHasPanel] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -117,6 +161,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     root ? new WorkspaceLanguageService(root, () => editorDocuments.current()) : undefined, [root]);
   useEffect(() => { editorDocuments.current = openDocuments; }, [api]);
   useEffect(() => () => languageService?.dispose(), [languageService]);
+
+  useEffect(() => {
+    if (!api) return;
+    return () => { recentlyClosed.delete(api.id); };
+  }, [api]);
 
   function onReady(event: DockviewReadyEvent) {
     setApi(event.api);
@@ -175,6 +224,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             const cwd = tab.initialCwd && workspacePathContains(root, tab.initialCwd) ? tab.initialCwd : root;
             state.params = panelParams(tab.kind, cwd);
           }
+          state.params = { ...state.params, pinned: tab.isPinned === true };
+          state.tabComponent = 'workspace';
           const id = Number(tab.id);
           if (Number.isSafeInteger(id) && id < Number.MAX_SAFE_INTEGER) nextId.current = Math.max(nextId.current, id);
         }
@@ -205,7 +256,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   function addTab(kind: keyof typeof titles) {
     if (kind === 'problems' && !languageService) return;
-    if (kind !== 'terminal' && kind !== 'settings') {
+    if (kind !== 'terminal') {
       const existing = api?.panels.find(panel => panel.view.contentComponent === kind);
       if (existing) {
         existing.api.setActive();
@@ -214,7 +265,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       }
     }
     api?.addPanel({
-      id: String(++nextId.current), component: kind, title: titles[kind],
+      tabComponent: 'workspace', id: String(++nextId.current), component: kind, title: titles[kind],
       params: panelParams(kind),
       renderer: kind === 'settings' ? undefined : 'always',
     });
@@ -264,7 +315,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           if (!parent) return;
           if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
           api.addPanel({
-            id: String(++nextId.current), component: 'terminal', title: titles.terminal, renderer: 'always',
+            tabComponent: 'workspace', id: String(++nextId.current), component: 'terminal', title: titles.terminal, renderer: 'always',
             position: { referencePanel: parent.id, direction: payload.direction },
             params: { ...panelParams('terminal', payload.cwd), launch: payload.launch ?? undefined, fallbackToRoot: false },
           });
@@ -298,7 +349,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     const document = api.panels.find(panel => panel.params?.path === file.path)?.params?.file
       ?? prepared ?? new EditorDocument(file.path);
     const newPanel = api.addPanel({
-      id: String(++nextId.current), component: 'editor', title: file.name,
+      tabComponent: 'workspace', id: String(++nextId.current), component: 'editor', title: file.name,
       params: editorParams(file, document, preview, location), renderer: 'always',
       position: active ? { referencePanel: active.id, direction: placement?.direction ?? 'within' } : undefined,
     });
@@ -347,7 +398,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       return true;
     },
     refreshFiles(paths) {
-      languageService?.invalidate();
+      if (root && affectsLanguageProject(root, paths)) languageService?.invalidate();
       for (const file of openDocuments()) {
         const parent = parentPath(file.path);
         if (paths.has(file.path) || paths.has(parent) || [...paths].some(path =>
@@ -356,6 +407,39 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         }
       }
     },
+    renamePath(oldPath, newPath) {
+      if (!api || oldPath === newPath) return;
+      const renamedDocuments = new Set<EditorDocument>();
+      for (const panel of api.panels) {
+        const file: EditorDocument | undefined = panel.params?.file;
+        if (!file) continue;
+        let nextPath: string | undefined;
+        if (file.path === oldPath) {
+          nextPath = newPath;
+        } else if (file.path.startsWith(oldPath + '/') || file.path.startsWith(oldPath + '\\')) {
+          nextPath = newPath + file.path.slice(oldPath.length);
+        }
+        if (!nextPath) continue;
+        if (!renamedDocuments.has(file)) {
+          file.rename(nextPath);
+          renamedDocuments.add(file);
+        }
+        const nextName = nextPath.split(/[/\\]/).at(-1) ?? nextPath;
+        panel.api.updateParameters({ path: nextPath, name: nextName });
+        panel.api.setTitle(file.getSnapshot().dirty ? `● ${nextName}` : nextName);
+      }
+      if (renamedDocuments.size) persistLayout();
+    },
+    dirtyFilesUnder(targetPath) {
+      const names: string[] = [];
+      for (const file of openDocuments()) {
+        if (!file.getSnapshot().dirty) continue;
+        if (file.path === targetPath || file.path.startsWith(targetPath + '/') || file.path.startsWith(targetPath + '\\')) {
+          names.push(file.path.split(/[/\\]/).at(-1) ?? file.path);
+        }
+      }
+      return names;
+    },
     openFile,
     persistLayout,
     runMenuAction,
@@ -363,17 +447,42 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   function split(direction: Direction, panel = api?.activePanel) {
     if (!api || !panel) return;
+    const cwd = panel.params?.restoreCwd ?? panel.params?.cwd;
     if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
     api.addPanel({
-      id: String(++nextId.current), component: panel.view.contentComponent,
+      tabComponent: 'workspace', id: String(++nextId.current), component: panel.view.contentComponent,
       title: panel.view.contentComponent === 'terminal' ? titles.terminal : panel.title,
       params: panel.view.contentComponent === 'terminal'
-        ? panelParams('terminal', panel.params?.cwd)
+        ? panelParams('terminal', root && cwd && workspacePathContains(root, cwd) ? cwd : root)
         : panel.params?.file ? { ...panel.params, preview: false } : panel.params,
       renderer: panel.view.contentComponent === 'settings' ? undefined : 'always',
       position: { referencePanel: panel.id, direction },
     });
     api.focus();
+  }
+
+  function restoreClosedTab() {
+    if (!api) return;
+    const entry = recentlyClosed.get(api.id)?.pop();
+    if (!entry) return;
+    if (entry.file) {
+      openFile(entry.file)?.api.updateParameters({ pinned: entry.pinned });
+    } else if (Object.hasOwn(titles, entry.kind)) {
+      const cwd = root && entry.cwd && workspacePathContains(root, entry.cwd) ? entry.cwd : root;
+      const kind = entry.kind as keyof typeof titles;
+      api.addPanel({
+        tabComponent: 'workspace', id: String(++nextId.current), component: kind, title: titles[kind],
+        params: { ...panelParams(kind, cwd), pinned: entry.pinned }, renderer: kind === 'settings' ? undefined : 'always',
+        position: api.activePanel ? { referencePanel: api.activePanel.id, direction: 'within' } : undefined,
+      });
+    }
+  }
+
+  async function closeTabs(container: DockviewApi, tabs: DockviewApi['panels']) {
+    for (const tab of tabs) {
+      if (!(tab.api.getParameters()?.pinned ?? tab.params?.pinned) && container.getPanel(tab.id) &&
+          !await closePanel(tab.api, container, tab.params?.file)) return;
+    }
   }
 
   function toggleMaximize() {
@@ -382,16 +491,27 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     else api.maximizeGroup(api.activePanel);
   }
 
+  function focusAdjacentPane(previous: boolean) {
+    if (!api?.activePanel) return;
+    if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+    if (previous) api.activatePrevious();
+    else api.activateNext();
+  }
+
   function runMenuAction(action: string) {
     if (!api) return;
     const panel = api.activePanel;
     switch (action) {
+      case 'restore-closed-tab': restoreClosedTab(); break;
       case 'save': void panel?.params?.file?.save(); break;
       case 'close-tab': if (panel) void closePanel(panel.api, api, panel.params?.file); break;
       case 'split-right': split('right'); break;
       case 'split-below': split('below'); break;
+      case 'previous-pane': focusAdjacentPane(true); break;
+      case 'next-pane': focusAdjacentPane(false); break;
       case 'zoom-pane': toggleMaximize(); break;
       case 'next-attention': nextAttention(); break;
+      case 'settings': addTab('settings'); break;
       case 'terminal': case 'search': case 'diff': case 'problems': case 'output':
         if (root) addTab(action);
         break;
@@ -415,33 +535,28 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing) return;
       const mac = /Mac/.test(navigator.platform);
-      const command = mac ? event.metaKey : event.ctrlKey;
-      const direction = splitKeys[event.key];
-      if (root && command && event.shiftKey && !event.altKey && event.code === 'KeyF') {
+      const paneShortcut = api?.activePanel
+        ? matchPaneShortcut(event, mac, getSettings().terminalPaneShortcuts)
+        : undefined;
+      if (root && matchesCommandShortcut(event, 'search', mac) && canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         addTab('search');
-      } else if (command && event.shiftKey && !event.altKey && event.code === 'KeyJ' && unread.size) {
+      } else if (matchesCommandShortcut(event, 'next-attention', mac) && unread.size && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         nextAttention();
-      } else if (!command && event.altKey && event.shiftKey && direction && api?.activePanel) {
+      } else if (paneShortcut) {
         event.preventDefault();
         event.stopPropagation();
-        split(direction);
-      } else if (!command && event.altKey && !event.shiftKey && api?.activePanel &&
-        (event.key === 'PageUp' || event.key === 'PageDown')) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
-        if (event.key === 'PageUp') api.activatePrevious();
-        else api.activateNext();
-      } else if (command && !event.altKey && event.shiftKey && event.code === 'KeyZ' && api?.activePanel) {
+        if (paneShortcut.action === 'split') split(paneShortcut.direction);
+        else focusAdjacentPane(paneShortcut.action === 'previous-pane');
+      } else if (matchesCommandShortcut(event, 'zoom-pane', mac) && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         toggleMaximize();
-      } else if (command && !event.altKey && !event.shiftKey && event.code === 'KeyB' && toggleSidebar &&
-        (mac || !(event.target instanceof Element && event.target.closest('.terminal-host')))) {
+      } else if (matchesCommandShortcut(event, 'toggle-explorer', mac) && toggleSidebar &&
+        canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         toggleSidebar();
@@ -455,33 +570,33 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     <main>
       <div className="workspace-actions" role="group" aria-label="Workspace actions">
         {root && <>
-          <button className="terminal-button" title="New Terminal" aria-label="New Terminal" disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>New Terminal</span></button>
-          <button className="icon-button" title="Search in Files" aria-label="Search in Files" disabled={!api}
+          <button className="terminal-button" title={labels.terminal} aria-label={labels.terminal} disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>{labels.terminal}</span></button>
+          <button className="icon-button" title={labels.search} aria-label={labels.search} disabled={!api}
             onClick={() => addTab('search')}><Search aria-hidden="true" /></button>
-          <button className="icon-button" title="Git Changes" aria-label="Git Changes" disabled={!api}
+          <button className="icon-button" title={labels.diff} aria-label={labels.diff} disabled={!api}
             onClick={() => addTab('diff')}><FileDiff aria-hidden="true" /></button>
-          <button className="icon-button" title="Problems" aria-label="Problems" disabled={!api}
+          <button className="icon-button" title={labels.problems} aria-label={labels.problems} disabled={!api}
             onClick={() => addTab('problems')}><CircleAlert aria-hidden="true" /></button>
-          <button className="icon-button" title="Output" aria-label="Output" disabled={!api}
+          <button className="icon-button" title={labels.output} aria-label={labels.output} disabled={!api}
             onClick={() => addTab('output')}><ListTree aria-hidden="true" /></button>
-          <button className="icon-button attention-button" title="Next Terminal Notification" aria-label="Next Terminal Notification"
+          <button className="icon-button attention-button" title={labels['next-attention']} aria-label={labels['next-attention']}
             data-unread={unread.size > 0} disabled={!unread.size} onClick={nextAttention}>
             <BellRing aria-hidden="true" />
           </button>
           <span className="toolbar-divider" aria-hidden="true" />
           <label className="split-control">
             <PanelsTopLeft aria-hidden="true" />
-            <select aria-label="Split pane" disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
-              <option value="" disabled>Split Pane</option>
-              <option value="left">Left</option>
-              <option value="right">Right</option>
-              <option value="above">Up</option>
-              <option value="below">Down</option>
+            <select aria-label={labels.splitPane} disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
+              <option value="" disabled>{labels.splitPane}</option>
+              <option value="left">{labels.splitLeft}</option>
+              <option value="right">{labels.splitRight}</option>
+              <option value="above">{labels.splitUp}</option>
+              <option value="below">{labels.splitDown}</option>
             </select>
             <ChevronDown aria-hidden="true" />
           </label>
           <button className="icon-button" disabled={!hasPanel} onClick={toggleMaximize}
-            title={maximized ? 'Restore Pane' : 'Maximize Pane'} aria-label={maximized ? 'Restore Pane' : 'Maximize Pane'}>
+            title={maximized ? labels.restorePane : labels.maximizePane} aria-label={maximized ? labels.restorePane : labels.maximizePane}>
             {maximized ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
           </button>
         </>}
@@ -490,13 +605,26 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         </button>
       </div>
       <div className="dock-area">
-        <DockviewReact components={components} onReady={onReady} theme={themeAbyss} dndStrategy="pointer" defaultTabComponent={FileTab}
-          getTabContextMenuItems={({ panel, api }) => [
-            { label: 'Split Right', action: () => split('right', panel) },
-            { label: 'Split Below', action: () => split('below', panel) },
-            'maximize', 'separator',
-            { label: 'Close Tab', action: () => void closePanel(panel.api, api, panel.params?.file) },
-          ]} />
+        <DockviewReact components={components} onReady={onReady} theme={themeAbyss} dndStrategy="pointer" tabComponents={tabComponents} defaultTabComponent={FileTab}
+          getTabContextMenuItems={({ panel, api }) => {
+            const panels = panel.group.panels;
+            const index = panels.indexOf(panel);
+            const pinned = panel.api.getParameters()?.pinned ?? panel.params?.pinned;
+            return [
+              { label: 'Split Right', action: () => split('right', panel) },
+              { label: 'Split Below', action: () => split('below', panel) },
+              'maximize', 'separator',
+              { label: pinned ? 'Unpin Tab' : 'Pin Tab', action: () => {
+                panel.api.updateParameters({ pinned: !pinned, preview: false });
+                persistLayout();
+              } },
+              { label: 'Close Tab', action: () => void closePanel(panel.api, api, panel.params?.file) },
+              { label: 'Close Other Tabs', action: () => void closeTabs(api, panels.filter(tab => tab !== panel)) },
+              { label: 'Close Tabs to the Left', action: () => void closeTabs(api, panels.slice(0, index)) },
+              { label: 'Close Tabs to the Right', action: () => void closeTabs(api, panels.slice(index + 1)) },
+              { label: 'Restore Closed Tab', action: restoreClosedTab },
+            ];
+          }} />
         {!hasPanel && (
           <section className="empty">
             <div className="empty-icon">{root ? <FileText aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}</div>

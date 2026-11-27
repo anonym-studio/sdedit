@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use crate::core::paths::canonicalize;
 use serde::Serialize;
 use std::{fs, path::PathBuf, sync::Mutex};
 mod commands;
@@ -17,6 +18,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 struct Workspace(
     Mutex<Option<PathBuf>>,
     Mutex<Option<notify::RecommendedWatcher>>,
+    Mutex<Option<PathBuf>>,
     #[cfg(any(unix, windows))] Mutex<Option<core::control_server::ControlServer>>,
 );
 
@@ -39,7 +41,7 @@ async fn open_workspace(
     };
     let root = folder
         .into_path()
-        .and_then(|path| path.canonicalize().map_err(Into::into))
+        .and_then(|path| canonicalize(path).map_err(Into::into))
         .map_err(|error| error.to_string())?;
     if ptys.has_sessions()
         && !app
@@ -55,12 +57,15 @@ async fn open_workspace(
     let control = start_control(&app, &root)?;
     let mut active_root = workspace.0.lock().map_err(|error| error.to_string())?;
     let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
+    let mut git_trust = workspace.2.lock().map_err(|error| error.to_string())?;
+    *git_trust = None;
+    app.state::<OutputFlows>().cancel_all();
     ptys.kill_all();
     *active_root = Some(root.clone());
     *active_watcher = Some(watcher);
     #[cfg(any(unix, windows))]
     {
-        *workspace.2.lock().map_err(|error| error.to_string())? = Some(control);
+        *workspace.3.lock().map_err(|error| error.to_string())? = Some(control);
     }
     Ok(Some(root))
 }
@@ -85,7 +90,7 @@ fn start_control(
                 if !app.state::<PtyManager>().has_session(&pane) {
                     return Err("Terminal session has ended or does not exist.".into());
                 }
-                let cwd = cwd.canonicalize().map_err(|error| error.to_string())?;
+                let cwd = canonicalize(cwd).map_err(|error| error.to_string())?;
                 if !cwd.starts_with(&root) || !cwd.is_dir() {
                     return Err("Select a working directory inside the workspace.".into());
                 }
@@ -134,7 +139,7 @@ fn start_control(
                 if !path.is_absolute() {
                     return Err("Expected an absolute file path.".into());
                 }
-                let path = path.canonicalize().map_err(|error| error.to_string())?;
+                let path = canonicalize(path).map_err(|error| error.to_string())?;
                 if !path.starts_with(&root) || !path.is_file() {
                     return Err("Select a file inside the workspace.".into());
                 }
@@ -167,7 +172,10 @@ async fn fs_read_dir(
         let entry = entry.map_err(|error| error.to_string())?;
         let name = entry.file_name();
         let kind = entry.file_type().map_err(|error| error.to_string())?;
-        if kind.is_symlink() || (!show_hidden && name.to_string_lossy().starts_with('.')) {
+        if name == ".git"
+            || kind.is_symlink()
+            || (!show_hidden && name.to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         let Ok(name) = name.into_string() else {
@@ -193,7 +201,7 @@ fn workspace_path(workspace: &Workspace, path: PathBuf) -> Result<PathBuf, Strin
         .lock()
         .map_err(|error| error.to_string())?
         .clone();
-    let path = path.canonicalize().map_err(|error| error.to_string())?;
+    let path = canonicalize(path).map_err(|error| error.to_string())?;
     if !root.is_some_and(|root| path.starts_with(root)) {
         return Err("Path is outside the workspace.".into());
     }
@@ -215,6 +223,38 @@ async fn exit_workspace(app: tauri::AppHandle, ptys: State<'_, PtyManager>) -> R
 }
 
 #[tauri::command]
+async fn normalize_terminal_drop_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    #[cfg(windows)]
+    let paths = paths
+        .into_iter()
+        .map(core::paths::normalize_drop_path)
+        .collect();
+    paths
+}
+
+#[tauri::command]
+async fn confirm_terminal_close(
+    app: tauri::AppHandle,
+    ptys: State<'_, PtyManager>,
+    session_id: String,
+) -> Result<bool, String> {
+    Ok(!ptys.has_session(&session_id)
+        || app
+            .dialog()
+            .message("Close this running terminal?")
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show())
+}
+
+#[tauri::command]
+async fn confirm_terminal_paste(app: tauri::AppHandle, preview: String) -> bool {
+    app.dialog()
+        .message(format!("Paste this text with line breaks?\n\n{preview}"))
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+}
+
+#[tauri::command]
 async fn open_http_url(url: String) -> Result<(), String> {
     let url = tauri::Url::parse(&url).map_err(|error| error.to_string())?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -231,6 +271,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(Workspace::default())
         .manage(PtyManager::default())
+        .manage(OutputFlows::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -245,22 +286,33 @@ fn main() {
             resolve_terminal_file,
             fs_write_file,
             fs_create_dir,
+            fs_rename,
+            fs_reveal_in_os,
+            fs_remove,
             fs_find_files,
             commands::search::search_text,
             commands::language::language_project,
             commands::git::git_status,
+            commands::git::git_enable,
+            commands::git::git_is_enabled,
             commands::git::git_diff,
             commands::git::git_set_staged,
             commands::git::git_pick_comparison_file,
             commands::git::git_compare_files,
             confirm_document_close,
             confirm_document_reload,
+            pick_document_copy,
+            confirm_document_replace,
+            confirm_terminal_paste,
+            confirm_terminal_close,
+            normalize_terminal_drop_paths,
             open_http_url,
             commands::notification::notify_terminal_background,
             pty_create,
             pty_write,
             pty_resize,
             pty_kill,
+            pty_ack_output,
             pty_metadata
         ])
         .build(tauri::generate_context!())
@@ -273,9 +325,10 @@ fn main() {
                 let _ = app.emit("workspace:close-requested", ());
             }
             tauri::RunEvent::Exit => {
+                app.state::<OutputFlows>().cancel_all();
                 app.state::<PtyManager>().kill_all();
                 #[cfg(any(unix, windows))]
-                if let Ok(mut control) = app.state::<Workspace>().2.lock() {
+                if let Ok(mut control) = app.state::<Workspace>().3.lock() {
                     control.take();
                 }
             }

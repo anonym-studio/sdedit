@@ -5,6 +5,8 @@ import {
 } from './languageProtocol';
 import type { EditorDocument } from './editorDocument';
 
+const DEFAULT_WORKER_IDLE_MS = 60_000;
+
 export class WorkspaceLanguageService {
   private worker?: Worker;
   private project?: Promise<LanguageProject>;
@@ -14,8 +16,22 @@ export class WorkspaceLanguageService {
   private revision = 0;
   private listeners = new Set<() => void>();
   private disposed = false;
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private root: string;
+  private documents: () => Iterable<EditorDocument>;
+  private idleTimeoutMs: number;
+  private createWorker: () => Worker;
 
-  constructor(private root: string, private documents: () => Iterable<EditorDocument>) {}
+  constructor(
+    root: string,
+    documents: () => Iterable<EditorDocument>,
+    options?: { idleTimeoutMs?: number; createWorker?: () => Worker },
+  ) {
+    this.root = root;
+    this.documents = documents;
+    this.idleTimeoutMs = options?.idleTimeoutMs ?? DEFAULT_WORKER_IDLE_MS;
+    this.createWorker = options?.createWorker ?? (() => new Worker(new URL('../workers/languageWorker.ts', import.meta.url), { type: 'module' }));
+  }
 
   getRevision = () => this.revision;
 
@@ -42,17 +58,41 @@ export class WorkspaceLanguageService {
     return candidate.startsWith(prefix) ? candidate.slice(prefix.length) : undefined;
   }
 
+  private clearIdleTimer() {
+    if (this.idleTimer !== undefined) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = undefined;
+    }
+  }
+
+  // リクエストが途絶えた状態が続いたら TypeScript ワーカーを終了してメモリを解放する（L2）
+  private scheduleIdleShutdown() {
+    this.clearIdleTimer();
+    if (this.disposed || !this.worker || this.pending.size > 0 || this.idleTimeoutMs <= 0) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined;
+      if (this.pending.size === 0 && this.worker) {
+        this.worker.terminate();
+        this.worker = undefined;
+        this.sent = undefined;
+      }
+    }, this.idleTimeoutMs);
+  }
+
   private startWorker() {
+    this.clearIdleTimer();
     if (this.worker) return this.worker;
-    const worker = new Worker(new URL('../workers/languageWorker.ts', import.meta.url), { type: 'module' });
+    const worker = this.createWorker();
     worker.onmessage = ({ data }: MessageEvent<LanguageResponse>) => {
       const pending = this.pending.get(data.id);
       if (!pending) return;
       this.pending.delete(data.id);
       if (data.result !== undefined) pending.resolve(data.result);
       else pending.reject(new Error(data.error ?? 'TypeScript analysis failed.'));
+      if (this.pending.size === 0) this.scheduleIdleShutdown();
     };
     worker.onerror = () => {
+      this.clearIdleTimer();
       for (const pending of this.pending.values()) pending.reject(new Error('Could not load the TypeScript worker.'));
       this.pending.clear();
       worker.terminate();
@@ -83,13 +123,20 @@ export class WorkspaceLanguageService {
   ): Promise<LanguageActions[Action]['output']> {
     const path = document ? this.relativePath(document.path) : '';
     if (path === undefined) throw new Error('File is outside the current language project.');
-    const project = this.project ??= invoke<LanguageProject>('language_project');
-    const snapshot = await project.catch(error => {
-      if (this.project === project) this.project = undefined;
-      throw error;
-    });
-    if (this.disposed) throw new Error('Language project was closed.');
-    if (this.project !== project) return this.request(document, content, action, input);
+    let snapshot: LanguageProject | undefined;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const project = this.project ??= invoke<LanguageProject>('language_project');
+      const loaded = await project.catch(error => {
+        if (this.project === project) this.project = undefined;
+        throw error;
+      });
+      if (this.disposed) throw new Error('Language project was closed.');
+      if (this.project === project) {
+        snapshot = loaded;
+        break;
+      }
+    }
+    if (!snapshot) throw new Error('The language project changed during loading.');
     const overlays: ProjectFile[] = [];
     for (const other of this.documents()) {
       if (other === document || !other.getSnapshot().loaded) continue;
@@ -116,8 +163,11 @@ export class WorkspaceLanguageService {
 
   dispose() {
     this.disposed = true;
+    this.clearIdleTimer();
     this.revision += 1;
     this.worker?.terminate();
+    this.worker = undefined;
+    this.sent = undefined;
     for (const pending of this.pending.values()) pending.reject(new Error('Language project was closed.'));
     this.pending.clear();
   }

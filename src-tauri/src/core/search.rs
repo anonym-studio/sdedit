@@ -1,3 +1,4 @@
+use crate::core::paths::canonicalize;
 use regex::RegexBuilder;
 use serde::Serialize;
 use std::{
@@ -74,15 +75,11 @@ pub(crate) fn search(
         .build()
         .map_err(|error| error.to_string())?;
     let mut preview_bytes = 0;
-    for entry in ignore::WalkBuilder::new(root)
-        .require_git(false)
-        .build()
-        .flatten()
-    {
+    for entry in super::files::visible_workspace_files(root).flatten() {
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
-        let Ok(path) = entry.path().canonicalize() else {
+        let Ok(path) = canonicalize(entry.path()) else {
             continue;
         };
         let Ok(relative) = path.strip_prefix(root) else {
@@ -90,6 +87,11 @@ pub(crate) fn search(
         };
         let Some(relative_path) = relative.to_str() else {
             continue;
+        };
+        let relative_path = if cfg!(windows) {
+            relative_path.replace('\\', "/")
+        } else {
+            relative_path.to_owned()
         };
         let Some(content) = read_text(&path) else {
             continue;
@@ -143,7 +145,7 @@ pub(crate) fn search(
                 });
                 result.matches.push(SearchMatch {
                     path: path.clone(),
-                    relative_path: relative_path.to_owned(),
+                    relative_path: relative_path.clone(),
                     line: index + 1,
                     column: column + 1,
                     text: line.trim().chars().take(240).collect(),
@@ -163,11 +165,6 @@ pub(crate) fn search(
                 result.truncated = true;
                 return Ok(result);
             }
-            let relative_path = if cfg!(windows) {
-                relative_path.replace('\\', "/")
-            } else {
-                relative_path.to_owned()
-            };
             result.replacements.push(ReplacementFile {
                 relative_path,
                 expected: content,
@@ -200,7 +197,7 @@ mod tests {
     #[test]
     fn search_honors_ignore_case_literal_patterns_and_utf16_columns() {
         let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
         fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
         fs::write(root.join("ignored.txt"), "a.b").unwrap();
         fs::write(root.join("file.txt"), "\u{feff}😀a.B\r\naXb\r\n").unwrap();
@@ -220,10 +217,23 @@ mod tests {
         );
         assert!(search(&root, "[", true, true, None).is_err());
     }
+
+    #[test]
+    fn search_includes_hidden_sources_but_excludes_git_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
+        fs::create_dir(root.join(".github")).unwrap();
+        fs::create_dir(root.join(".git")).unwrap();
+        fs::write(root.join(".github/config"), "needle").unwrap();
+        fs::write(root.join(".git/config"), "needle").unwrap();
+        let result = search(&root, "needle", false, true, None).unwrap();
+        assert_eq!(result.matches.len(), 1);
+        assert_eq!(result.matches[0].relative_path, ".github/config");
+    }
     #[test]
     fn replacement_preview_expands_captures_with_normalized_utf16_offsets() {
         let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
         let path = root.join("file.txt");
         fs::write(&path, "\u{feff}😀a12\r\na34").unwrap();
         let result = search(&root, "a(\\d+)", true, true, Some("b$1")).unwrap();

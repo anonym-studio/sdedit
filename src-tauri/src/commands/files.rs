@@ -49,6 +49,106 @@ pub(crate) async fn fs_create_dir(
 }
 
 #[tauri::command]
+pub(crate) async fn fs_rename(
+    workspace: State<'_, Workspace>,
+    from: PathBuf,
+    to: PathBuf,
+) -> Result<(), String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::rename(root.as_deref().ok_or("No workspace is open.")?, &from, &to)
+}
+
+#[tauri::command]
+pub(crate) async fn fs_reveal_in_os(
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<(), String> {
+    let root = workspace
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("No workspace is open.")?;
+    let target = files::resolve(&root, &path)?;
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(&target)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        let mut command = std::process::Command::new("explorer.exe");
+        if target.is_dir() {
+            command.arg(&target);
+        } else {
+            let mut arg = std::ffi::OsString::from("/select,");
+            arg.push(&target);
+            command.arg(arg);
+        }
+        command.spawn().map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let directory = if target.is_dir() {
+            target.as_path()
+        } else {
+            target.parent().unwrap_or(&root)
+        };
+        open::that_detached(directory).map_err(|error| error.to_string())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn fs_remove(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+    dirty_files: Option<Vec<String>>,
+) -> Result<bool, String> {
+    let root = workspace
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("No workspace is open.")?;
+    let target = files::mutation_target(&root, &path)?;
+    let mut message = format!(
+        "Permanently delete this item and any contents?\n\n{}",
+        target.display()
+    );
+    if let Some(dirty) = dirty_files.filter(|list| !list.is_empty()) {
+        let preview = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+        let suffix = if dirty.len() > 5 {
+            format!(" (+{} more)", dirty.len() - 5)
+        } else {
+            String::new()
+        };
+        message.push_str(&format!(
+            "\n\nWarning: Unsaved changes in open tab(s): {preview}{suffix}"
+        ));
+    }
+    if !app
+        .dialog()
+        .message(message)
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+    {
+        return Ok(false);
+    }
+    let active = workspace.0.lock().map_err(|error| error.to_string())?;
+    if active.as_ref() != Some(&root) {
+        return Err("The workspace has changed.".into());
+    }
+    files::remove(&root, &target)?;
+    Ok(true)
+}
+
+#[tauri::command]
 pub(crate) async fn fs_find_files(
     workspace: State<'_, Workspace>,
     query: String,
@@ -110,4 +210,40 @@ pub(crate) async fn resolve_terminal_file(
         return Err("Select a regular file inside the workspace.".into());
     }
     Ok(path)
+}
+
+#[tauri::command]
+pub(crate) async fn pick_document_copy(
+    app: tauri::AppHandle,
+    path: PathBuf,
+) -> Result<Option<PathBuf>, String> {
+    let parent = path.parent().ok_or("Select a file path.")?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("document");
+    app.dialog()
+        .file()
+        .set_directory(parent)
+        .set_file_name(format!("{name}.copy"))
+        .blocking_save_file()
+        .map(|file| file.into_path().map_err(|error| error.to_string()))
+        .transpose()
+}
+
+#[tauri::command]
+pub(crate) async fn confirm_document_replace(
+    app: tauri::AppHandle,
+    path: PathBuf,
+    recreate: bool,
+) -> bool {
+    let action = if recreate {
+        "Re-create the missing file"
+    } else {
+        "Overwrite the current disk version"
+    };
+    app.dialog()
+        .message(format!("{action}?\n\n{}", path.display()))
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
 }
