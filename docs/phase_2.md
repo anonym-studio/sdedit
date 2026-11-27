@@ -30,7 +30,7 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 | 復元 | タブのピン留め状態を保存 | デスクトップの再起動をまたぐ確認 |
 | 軽量化 | リリース設定、画面の遅延読み込み | 起動時間、メモリ、CPU が未計測 |
 
-検証: macOS で `npm run build`、Rust テスト29件（デスクトップ28、CLI 1）、`cargo fmt --check` が通過した。Windows CI の最後の成功は `d798770` で、それ以降は未実行。macOS／Linux の CI は未実行。デスクトップの画面操作は未確認。
+検証: PR [#1](https://github.com/anonym-studio/sdedit/pull/1)（`2d3eb36`）で macOS・Ubuntu 24.04・Windows 2025 の 3 OS CI がすべて通過した（[検証記録](test_results/2026-11-28_macOS.md)）。ローカル macOS では `npm run check`（ビルド、フロントエンド単体テスト 18 件、Rust テスト 36 件、fmt、clippy）が通過。デスクトップの実機画面操作と性能実測（L0）が残る。
 
 ## 進捗の記録
 
@@ -73,3 +73,4 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - N11・N13（P2）を修正した。N11 は `pty_metadata.rs` で `lsof -nP -iTCP -sTCP:LISTEN -Fpn` の結果を全端末で 2 秒間共有キャッシュするように統合し（プロセス一覧キャッシュも 2 秒に揃え、既存の `type_complexity` clippy 警告も解消）、PID ごとのポート抽出テストを更新した。N13 は `files.rs` にクイックオープン用のファイル一覧キャッシュ（10 秒 TTL）と `file_watcher.rs` からの `create` / `remove` / `rescan` 連動無効化を追加し、`quick_open_reuses_cached_index_until_invalidated` で検証した。
 - N14・N15（P2）を改善した。N14 は `files.rs` のリネーム衝突を `conflict` として返し、`EditorDocument.rename` と `WorkspaceHandle.renamePath` でファイル／フォルダーの名前変更に開いているタブを追従させ、`fs_remove` 確認ダイアログに未保存タブの警告を追加した（`tests/editorDocument.test.mjs` にリネーム追従テストを追加）。N15 は Explorer 上部に未信頼時の状態表示と `Trust…` ボタンを追加し、DiffTab を開かずに Git を有効化できるようにした。ごみ箱への移動と信頼状態の永続化方針は残る。
 - Phase 1 Step 5 のプラグイン境界インターフェイス（`src/plugins/types.ts`、`src/plugins/pluginRegistry.ts`）を実装し、権限チェック・イベント配信・コマンドパレット統合と単体テスト（`tests/pluginRegistry.test.mjs`）を追加した。あわせて N16 の一部として、アプリバー・Explorer・ワークスペースのツールバー文言を日英翻訳辞書（`displayLanguage.ts`）へ統合した。
+- フロントエンド単体テスト（`npm run test:frontend`）を 3 OS の CI ワークフローへ追加し、PR [#1](https://github.com/anonym-studio/sdedit/pull/1)（`2d3eb36`）で macOS・Ubuntu 24.04・Windows 2025 の全 CI ジョブが通過した（[検証記録](test_results/2026-11-28_macOS.md)）。残作業はデスクトップ実機での画面操作確認（RT01・RT02 等）と性能実測（L0）。
