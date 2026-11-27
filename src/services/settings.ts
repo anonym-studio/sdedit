@@ -5,8 +5,14 @@ export const terminalSettingLimits = {
   scrollback: [0, 100_000],
 } as const;
 
-const defaults = { fontSize: 14, scrollback: 1000 };
-export type Settings = typeof defaults;
+export type Settings = {
+  fontSize: number;
+  scrollback: number;
+  theme: 'dark' | 'light';
+  shellPath: string;
+};
+
+const defaults: Settings = { fontSize: 14, scrollback: 1000, theme: 'dark', shellPath: '' };
 
 function checkedSettings(value: unknown): Settings {
   if (!value || typeof value !== 'object' || !('fontSize' in value) || !('scrollback' in value)) {
@@ -21,7 +27,14 @@ function checkedSettings(value: unknown): Settings {
       scrollback < terminalSettingLimits.scrollback[0] || scrollback > terminalSettingLimits.scrollback[1]) {
     throw new Error('Scrollback must be an integer from 0 to 100,000.');
   }
-  return { fontSize, scrollback };
+  const theme = 'theme' in value ? value.theme : defaults.theme;
+  const shellPath = 'shellPath' in value ? value.shellPath : defaults.shellPath;
+  if (theme !== 'dark' && theme !== 'light') throw new Error('Choose dark or light for the terminal theme.');
+  if (typeof shellPath !== 'string' || (shellPath && !/^(?:\/|[A-Za-z]:[/\\]|\\\\)/.test(shellPath)) ||
+      Array.from(shellPath).some(char => char.charCodeAt(0) < 32)) {
+    throw new Error('Enter an absolute shell path or leave it blank for the system default.');
+  }
+  return { fontSize, scrollback, theme, shellPath };
 }
 
 function load(): Settings {

@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { getSettings, saveSettings, terminalSettingLimits } from '../../services/settings';
+import { getSettings, saveSettings, terminalSettingLimits, type Settings } from '../../services/settings';
 import { errorMessage } from '../../services/tauriBridge';
 
 export function SettingsTab() {
   const initial = getSettings();
   const [fontSize, setFontSize] = useState(String(initial.fontSize));
   const [scrollback, setScrollback] = useState(String(initial.scrollback));
+  const [theme, setTheme] = useState(initial.theme);
+  const [shellPath, setShellPath] = useState(initial.shellPath);
   const [json, setJson] = useState(JSON.stringify(initial, null, 2));
   const [mode, setMode] = useState<'form' | 'json'>('form');
   const [error, setError] = useState<string>();
@@ -18,6 +20,8 @@ export function SettingsTab() {
     const current = getSettings();
     setFontSize(String(current.fontSize));
     setScrollback(String(current.scrollback));
+    setTheme(current.theme);
+    setShellPath(current.shellPath);
     setJson(JSON.stringify(current, null, 2));
     setMode(next);
   }
@@ -28,7 +32,7 @@ export function SettingsTab() {
       setError(undefined);
       setSaved(false);
       try {
-        saveSettings(mode === 'json' ? JSON.parse(json) : { fontSize: Number(fontSize), scrollback: Number(scrollback) });
+        saveSettings(mode === 'json' ? JSON.parse(json) : { fontSize: Number(fontSize), scrollback: Number(scrollback), theme, shellPath });
         setSaved(true);
       } catch (error) {
         setError(errorMessage(error));
@@ -46,6 +50,15 @@ export function SettingsTab() {
         <label>Terminal scrollback lines
           <input type="number" required min={terminalSettingLimits.scrollback[0]} max={terminalSettingLimits.scrollback[1]}
             value={scrollback} onChange={event => setScrollback(event.target.value)} />
+        </label>
+        <label>Terminal theme
+          <select value={theme} onChange={event => setTheme(event.target.value as Settings['theme'])}>
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+        <label>Shell executable for new terminals
+          <input value={shellPath} placeholder="System default" onChange={event => setShellPath(event.target.value)} />
         </label>
       </> : <label>Settings JSON
         <textarea rows={8} spellCheck={false} value={json} onChange={event => setJson(event.target.value)} />

@@ -12,6 +12,11 @@ import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
 import { hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
+const terminalThemes = {
+  dark: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' },
+  light: { background: '#f5f5fa', foreground: '#242434', cursor: '#494072', selectionBackground: '#d4c9f2' },
+};
+
 export type TerminalLaunch = { program: string; args: string[] };
 
 type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
@@ -47,9 +52,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (!disposed) setError(errorMessage(error));
       });
     };
+    const initialSettings = getSettings();
     const terminal = new Terminal({
       linkHandler: { activate: (event, url) => { if (event.metaKey || event.ctrlKey) openUrl(url); } },
-      cursorBlink: api.isVisible, ...getSettings(), theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
+      cursorBlink: api.isVisible, fontSize: initialSettings.fontSize, scrollback: initialSettings.scrollback, theme: terminalThemes[initialSettings.theme] });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
@@ -204,8 +210,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       fit.fit();
       if (creation) return;
       const initialSize = { cols: terminal.cols, rows: terminal.rows };
+      const { shellPath } = getSettings();
+      const launch = params.launch ?? (shellPath ? { program: shellPath, args: [] } : undefined);
       creation = invoke<string>('pty_create', {
-        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot, launch: params.launch,
+        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot, launch,
       }).then(startedCwd => {
         if (disposed) return;
         ready = true;
@@ -418,6 +426,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       const settings = getSettings();
       terminal.options.fontSize = settings.fontSize;
       terminal.options.scrollback = settings.scrollback;
+      terminal.options.theme = terminalThemes[settings.theme];
       layout();
     });
     window.addEventListener('focus', acknowledge);
