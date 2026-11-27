@@ -119,23 +119,70 @@ fn send_output(queue: mpsc::Receiver<Vec<u8>>, send: impl Fn(PtyEvent) -> bool) 
     if !send(PtyEvent::Output { data: first }) {
         return false;
     }
+    let mut last_sent = Instant::now();
     while let Ok(mut batch) = queue.recv() {
-        let deadline = Instant::now() + PTY_BATCH_INTERVAL;
-        while batch.len() <= PTY_BATCH_BYTES - PTY_READ_BYTES {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                break;
+        let now = Instant::now();
+        // 直前の送信から間が空いている場合は対話エコーの遅延を防ぐため待たずに送る（N10）
+        if now.saturating_duration_since(last_sent) >= PTY_BATCH_INTERVAL {
+            while batch.len() <= PTY_BATCH_BYTES - PTY_READ_BYTES {
+                let Ok(chunk) = queue.try_recv() else {
+                    break;
+                };
+                batch.extend(chunk);
             }
-            let Ok(chunk) = queue.recv_timeout(remaining) else {
-                break;
-            };
-            batch.extend(chunk);
+        } else {
+            let deadline = last_sent + PTY_BATCH_INTERVAL;
+            while batch.len() <= PTY_BATCH_BYTES - PTY_READ_BYTES {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let Ok(chunk) = queue.recv_timeout(remaining) else {
+                    break;
+                };
+                batch.extend(chunk);
+            }
         }
         if !send(PtyEvent::Output { data: batch }) {
             return false;
         }
+        last_sent = Instant::now();
     }
     true
+}
+
+#[cfg(test)]
+#[test]
+fn pty_output_sends_interactive_chunks_immediately_after_idle_gap() {
+    let (sender, queue) = mpsc::channel();
+    let (sent_tx, sent_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        send_output(queue, |event| {
+            if let PtyEvent::Output { data } = event {
+                let _ = sent_tx.send((Instant::now(), data));
+            }
+            true
+        })
+    });
+
+    sender.send(b"a".to_vec()).unwrap();
+    let (_, first) = sent_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(first, b"a");
+
+    // 集約間隔以上空けてから単発のキーエコーを送ると、8ms 待たずに即座に届く
+    thread::sleep(PTY_BATCH_INTERVAL + Duration::from_millis(8));
+    let started = Instant::now();
+    sender.send(b"b".to_vec()).unwrap();
+    let (arrived, second) = sent_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(second, b"b");
+    assert!(
+        arrived.saturating_duration_since(started) < PTY_BATCH_INTERVAL,
+        "interactive echo waited too long: {:?}",
+        arrived.saturating_duration_since(started)
+    );
+
+    drop(sender);
+    assert!(worker.join().unwrap());
 }
 
 #[cfg(test)]
