@@ -1,4 +1,5 @@
-import { canHandleKey, matchesCommandShortcut } from '../../services/keybindingService';
+import { canHandleKey, matchesCommandShortcut, matchPaneShortcut } from '../../services/keybindingService';
+import { getSettings } from '../../services/settings';
 import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
 import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
@@ -122,10 +123,6 @@ const components = {
 };
 
 const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
-
-const splitKeys: Partial<Record<string, Direction>> = {
-  ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'above', ArrowDown: 'below',
-};
 
 export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
@@ -456,6 +453,13 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     else api.maximizeGroup(api.activePanel);
   }
 
+  function focusAdjacentPane(previous: boolean) {
+    if (!api?.activePanel) return;
+    if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+    if (previous) api.activatePrevious();
+    else api.activateNext();
+  }
+
   function runMenuAction(action: string) {
     if (!api) return;
     const panel = api.activePanel;
@@ -465,6 +469,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       case 'close-tab': if (panel) void closePanel(panel.api, api, panel.params?.file); break;
       case 'split-right': split('right'); break;
       case 'split-below': split('below'); break;
+      case 'previous-pane': focusAdjacentPane(true); break;
+      case 'next-pane': focusAdjacentPane(false); break;
       case 'zoom-pane': toggleMaximize(); break;
       case 'next-attention': nextAttention(); break;
       case 'settings': addTab('settings'); break;
@@ -491,8 +497,9 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing) return;
       const mac = /Mac/.test(navigator.platform);
-      const command = mac ? event.metaKey : event.ctrlKey;
-      const direction = splitKeys[event.key];
+      const paneShortcut = api?.activePanel
+        ? matchPaneShortcut(event, mac, getSettings().terminalPaneShortcuts)
+        : undefined;
       if (root && matchesCommandShortcut(event, 'search', mac) && canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
@@ -501,17 +508,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.preventDefault();
         event.stopPropagation();
         nextAttention();
-      } else if (!command && event.altKey && event.shiftKey && direction && api?.activePanel && canHandleKey(event, { editor: event.key !== 'ArrowUp' && event.key !== 'ArrowDown' })) {
+      } else if (paneShortcut) {
         event.preventDefault();
         event.stopPropagation();
-        split(direction);
-      } else if (!command && event.altKey && !event.shiftKey && api?.activePanel &&
-        (event.key === 'PageUp' || event.key === 'PageDown') && canHandleKey(event)) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
-        if (event.key === 'PageUp') api.activatePrevious();
-        else api.activateNext();
+        if (paneShortcut.action === 'split') split(paneShortcut.direction);
+        else focusAdjacentPane(paneShortcut.action === 'previous-pane');
       } else if (matchesCommandShortcut(event, 'zoom-pane', mac) && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();

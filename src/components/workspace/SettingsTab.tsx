@@ -12,6 +12,7 @@ export function SettingsTab() {
   const [theme, setTheme] = useState(initial.theme);
   const [shellPath, setShellPath] = useState(initial.shellPath);
   const [language, setLanguage] = useState(initial.language);
+  const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
   const [json, setJson] = useState(JSON.stringify(initial, null, 2));
   const [mode, setMode] = useState<'form' | 'json'>('form');
   const [error, setError] = useState<string>();
@@ -27,6 +28,7 @@ export function SettingsTab() {
     setTheme(current.theme);
     setShellPath(current.shellPath);
     setLanguage(current.language);
+    setTerminalPaneShortcuts(current.terminalPaneShortcuts);
     setJson(JSON.stringify(current, null, 2));
     setMode(next);
   }
@@ -37,7 +39,14 @@ export function SettingsTab() {
       setError(undefined);
       setSaved(false);
       try {
-        saveSettings(mode === 'json' ? JSON.parse(json) : { fontSize: Number(fontSize), scrollback: Number(scrollback), theme, shellPath, language });
+        saveSettings(mode === 'json' ? JSON.parse(json) : {
+          fontSize: Number(fontSize),
+          scrollback: Number(scrollback),
+          theme,
+          shellPath,
+          language,
+          terminalPaneShortcuts,
+        });
         setSaved(true);
       } catch (error) {
         setError(errorMessage(error));
@@ -70,6 +79,10 @@ export function SettingsTab() {
         </label>
         <label>{labels.shell}
           <input value={shellPath} placeholder={labels.systemDefault} onChange={event => setShellPath(event.target.value)} />
+        </label>
+        <label className="settings-checkbox">
+          <input type="checkbox" checked={terminalPaneShortcuts} onChange={event => setTerminalPaneShortcuts(event.target.checked)} />
+          <span>{labels.terminalPaneShortcuts}</span>
         </label>
       </> : <label>{labels.settingsJson}
         <textarea rows={8} spellCheck={false} value={json} onChange={event => setJson(event.target.value)} />

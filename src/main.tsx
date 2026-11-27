@@ -104,6 +104,8 @@ const workspaceCommands = [
   'close-tab',
   'split-right',
   'split-below',
+  'previous-pane',
+  'next-pane',
   'zoom-pane',
 ] as const;
 

@@ -289,6 +289,12 @@ html, body { overflow: hidden; }
   gap: 0.25rem;
 }
 
+.settings-form label.settings-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .settings-form textarea {
   width: min(30rem, 100%);
   font-family: monospace;

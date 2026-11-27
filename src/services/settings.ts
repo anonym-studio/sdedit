@@ -11,9 +11,10 @@ export type Settings = {
   theme: 'dark' | 'light';
   shellPath: string;
   language: 'en' | 'ja';
+  terminalPaneShortcuts: boolean;
 };
 
-const defaults: Settings = { fontSize: 14, scrollback: 1000, theme: 'dark', shellPath: '', language: 'en' };
+const defaults: Settings = { fontSize: 14, scrollback: 1000, theme: 'dark', shellPath: '', language: 'en', terminalPaneShortcuts: true };
 
 function checkedSettings(value: unknown): Settings {
   if (!value || typeof value !== 'object' || !('fontSize' in value) || !('scrollback' in value)) {
@@ -37,10 +38,15 @@ function checkedSettings(value: unknown): Settings {
   }
   const language = 'language' in value ? value.language : defaults.language;
   if (language !== 'en' && language !== 'ja') throw new Error('Choose en or ja for the display language.');
-  return { fontSize, scrollback, theme, shellPath, language };
+  const terminalPaneShortcuts = 'terminalPaneShortcuts' in value ? value.terminalPaneShortcuts : defaults.terminalPaneShortcuts;
+  if (typeof terminalPaneShortcuts !== 'boolean') {
+    throw new Error('terminalPaneShortcuts must be true or false.');
+  }
+  return { fontSize, scrollback, theme, shellPath, language, terminalPaneShortcuts };
 }
 
 function load(): Settings {
+  if (typeof localStorage === 'undefined') return defaults;
   try {
     const saved = localStorage.getItem(settingsKey);
     return saved ? checkedSettings(JSON.parse(saved)) : defaults;

@@ -59,6 +59,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .text("split-right", "Split Right")
         .text("split-below", "Split Below")
+        .text("previous-pane", "Focus Previous Pane")
+        .text("next-pane", "Focus Next Pane")
         .text("zoom-pane", "Maximize or Restore Pane")
         .build()?;
     menu.items(&[&file, &edit, &view, &terminal, &window])
@@ -72,7 +74,8 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         }
         "open-folder" | "quick-open" | "command-palette" | "save" | "close-tab"
         | "toggle-explorer" | "search" | "diff" | "problems" | "output" | "terminal"
-        | "next-attention" | "split-right" | "split-below" | "zoom-pane" => {
+        | "next-attention" | "split-right" | "split-below" | "previous-pane" | "next-pane"
+        | "zoom-pane" => {
             let _ = app.emit("desktop:menu-action", id);
         }
         _ => {}

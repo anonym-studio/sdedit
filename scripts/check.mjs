@@ -22,6 +22,7 @@ const embedded = ['--features', 'custom-protocol'];
 
 const steps = [
   { name: 'frontend build', command: process.execPath, args: [npm, 'run', 'build'] },
+  { name: 'test (frontend)', command: process.execPath, args: ['--experimental-strip-types', '--test', 'tests/keybindingService.test.mjs'] },
   { name: 'format (cli)', command: 'cargo', args: ['fmt', ...cli, '--check'] },
   { name: 'format (desktop)', command: 'cargo', args: ['fmt', ...desktop, '--check'] },
   { name: 'clippy (cli)', command: 'cargo', args: ['clippy', '--locked', ...cli, '--all-targets'] },

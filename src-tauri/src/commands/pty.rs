@@ -7,7 +7,6 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex},
-    time::Duration,
 };
 use tauri::{
     ipc::{Channel, InvokeResponseBody},
@@ -37,7 +36,7 @@ struct OutputFlow {
 #[cfg(test)]
 #[test]
 fn output_window_reopens_on_acknowledgement_and_wakes_on_close() {
-    use std::{sync::mpsc, thread};
+    use std::{sync::mpsc, thread, time::Duration};
     let flow = OutputFlow {
         pending: Mutex::new(Some(0)),
         changed: Condvar::new(),
@@ -61,21 +60,93 @@ fn output_window_reopens_on_acknowledgement_and_wakes_on_close() {
     });
 }
 
+#[cfg(all(test, unix))]
+#[test]
+fn stalled_output_resumes_without_terminating_pty_when_acknowledged() {
+    use std::{sync::mpsc, time::Duration};
+
+    let manager = PtyManager::default();
+    let flow = Arc::new(OutputFlow {
+        pending: Mutex::new(Some(0)),
+        changed: Condvar::new(),
+    });
+    let (send, receive) = mpsc::channel();
+    let root = tempfile::tempdir().unwrap();
+    let total_bytes = 1024 * 1024;
+    let script = format!("head -c {total_bytes} /dev/zero");
+    let flow_for_pty = Arc::clone(&flow);
+    manager
+        .create(
+            "stalled".into(),
+            root.path(),
+            80,
+            24,
+            None,
+            Some(sdedit_control::Launch {
+                program: "/bin/sh".into(),
+                args: vec!["-c".into(), script],
+            }),
+            move |event| {
+                if let PtyEvent::Output { data } = &event {
+                    if !flow_for_pty.reserve(data.len()) {
+                        return false;
+                    }
+                }
+                send.send(event).is_ok()
+            },
+        )
+        .unwrap();
+
+    // ウィンドウ上限に近づいて送信がブロックされるまで受信確認を返さずに読む
+    let mut received_bytes = 0usize;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let remaining = deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .min(Duration::from_millis(150));
+        assert!(
+            !remaining.is_zero(),
+            "Timed out waiting for output flow to stall."
+        );
+        match receive.recv_timeout(remaining) {
+            Ok(PtyEvent::Output { data }) => received_bytes += data.len(),
+            Ok(PtyEvent::Exit { .. }) => panic!("PTY exited before reaching the flow window."),
+            Err(mpsc::RecvTimeoutError::Timeout) if received_bytes > 0 => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(error) => panic!("Unexpected receive error while stalling: {error}"),
+        }
+    }
+    assert!(received_bytes <= OUTPUT_WINDOW);
+    assert!(manager.has_session("stalled"));
+
+    // 受信確認を返すと残りの出力と正常終了が届く
+    flow.acknowledge(received_bytes);
+    let exit_code = loop {
+        let remaining = Duration::from_secs(5);
+        match receive.recv_timeout(remaining).unwrap() {
+            PtyEvent::Output { data } => {
+                received_bytes += data.len();
+                flow.acknowledge(data.len());
+            }
+            PtyEvent::Exit { exit_code } => break exit_code,
+        }
+    };
+    assert_eq!(exit_code, Some(0));
+    assert_eq!(received_bytes, total_bytes);
+}
+
 impl OutputFlow {
     fn reserve(&self, bytes: usize) -> bool {
         let Ok(pending) = self.pending.lock() else {
             return false;
         };
-        let Ok((mut pending, _)) =
-            self.changed
-                .wait_timeout_while(pending, Duration::from_secs(10), |pending| {
-                    pending.is_some_and(|total| total + bytes > OUTPUT_WINDOW)
-                })
-        else {
+        let Ok(mut pending) = self.changed.wait_while(pending, |pending| {
+            pending.is_some_and(|total| total > 0 && total + bytes > OUTPUT_WINDOW)
+        }) else {
             return false;
         };
         match *pending {
-            Some(total) if total + bytes <= OUTPUT_WINDOW => {
+            Some(total) if total == 0 || total + bytes <= OUTPUT_WINDOW => {
                 *pending = Some(total + bytes);
                 true
             }

@@ -64,3 +64,4 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - macOS の zsh に、通常・日本語と空白入り・引用符入りの3パスを渡し、元の絶対パスが独立した3引数として届くことを確認した。
 - Windows CI の手動実行で、リリースビルドした `sdedit.exe` と `wsctl.exe` を1つの検証用アーティファクトとして取得できるようにした。通常の push とプルリクエストではビルド・テストを実行する。成果物の生成と中身は手動実行で確認する。
 - Windows x64 の検証用 ZIP の初回ビルドが通過した。成果物をダウンロードし、同じディレクトリにある `sdedit.exe` が GUI 用、`wsctl.exe` がコンソール用の x86-64 PE32+ 実行ファイルであることを確認した。Windows でのアプリ起動と画面操作の確認は残る。[検証用 ZIP](https://github.com/anonym-studio/sdedit/actions/runs/45909989645/artifacts/15159864405)
+- N1（P0）と N2（P1）を修正した。`OutputFlow::reserve` の 10 秒タイムアウトを撤廃して明示的な受信確認または終了まで待機するようにし、`stalled_output_resumes_without_terminating_pty_when_acknowledged` でウィンドウ到達後の再開を検証した。また、端末フォーカス時のペイン分割（`Alt+Shift+矢印`）・前後移動（`Alt+PageUp/PageDown`）を `matchPaneShortcut` に統合して `terminalIntercept` 対象とし、設定（`terminalPaneShortcuts`）での無効化とコマンドパレット・メニューへの前後移動追加を行い、`tests/keybindingService.test.mjs` を `npm run check` に組み込んだ。デスクトップ実機での操作確認と各 OS の CI 実行は残る。
