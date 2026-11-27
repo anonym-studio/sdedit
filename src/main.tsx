@@ -12,6 +12,7 @@ import { readWorkspaceState } from './services/workspaceState';
 import { canHandleKey, matchesCommandShortcut } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
+import { getSettings, subscribeSettings } from './services/settings';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
@@ -131,6 +132,14 @@ function App() {
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const workspace = useRef<WorkspaceHandle>(null);
   const generation = useRef(0);
+
+  useEffect(() => {
+    const applyTheme = () => {
+      document.documentElement.dataset.theme = getSettings().uiTheme;
+    };
+    applyTheme();
+    return subscribeSettings(applyTheme);
+  }, []);
 
   useEffect(() => {
     if (!window.__TAURI__) return;
@@ -393,6 +402,11 @@ function App() {
     const parent = !file || file.isDirectory ? target : parentPath(target);
     const copy = (path: string) => void copyText(path).catch(error => setError(errorMessage(error)));
     const relative = target === root ? '.' : target.slice(root.replace(/[/\\]$/, '').length + 1);
+    const revealLabel = /Mac/.test(navigator.platform)
+      ? labels.revealInFinder
+      : /Windows/.test(navigator.userAgent)
+        ? labels.revealInExplorer
+        : labels.revealInFileManager;
     setContext(menuAt(event, [
       { label: showHidden ? 'Hide Hidden Files' : 'Show Hidden Files', run: () => {
         setShowHidden(!showHidden);
@@ -402,6 +416,7 @@ function App() {
         label: file.isDirectory ? (expanded.has(target) ? 'Collapse Folder' : 'Expand Folder') : 'Open File',
         run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
       }] : []),
+      { label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
       ...(file ? [
         { label: 'Rename…', run: () => setCreateEntry({
           parent: parentPath(target), kind: file.isDirectory ? 'folder' : 'file', renameFrom: file,

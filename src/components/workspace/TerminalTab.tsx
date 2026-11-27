@@ -1,4 +1,5 @@
 import { getSettings, subscribeSettings } from '../../services/settings';
+import { terminalThemes } from '../../services/editorThemes';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
@@ -11,11 +12,6 @@ import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/work
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
-
-const terminalThemes = {
-  dark: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' },
-  light: { background: '#f5f5fa', foreground: '#242434', cursor: '#494072', selectionBackground: '#d4c9f2' },
-};
 
 export type TerminalLaunch = { program: string; args: string[] };
 
@@ -53,9 +49,15 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       });
     };
     const initialSettings = getSettings();
+    const defaultTerminalFont = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     const terminal = new Terminal({
       linkHandler: { activate: (event, url) => { if (event.metaKey || event.ctrlKey) openUrl(url); } },
-      cursorBlink: api.isVisible, fontSize: initialSettings.fontSize, scrollback: initialSettings.scrollback, theme: terminalThemes[initialSettings.theme] });
+      cursorBlink: api.isVisible,
+      fontSize: initialSettings.fontSize,
+      fontFamily: initialSettings.terminalFontFamily || defaultTerminalFont,
+      scrollback: initialSettings.scrollback,
+      theme: terminalThemes[initialSettings.theme] ?? terminalThemes.dark,
+    });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
@@ -430,8 +432,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     const unsubscribeSettings = subscribeSettings(() => {
       const settings = getSettings();
       terminal.options.fontSize = settings.fontSize;
+      terminal.options.fontFamily = settings.terminalFontFamily || defaultTerminalFont;
       terminal.options.scrollback = settings.scrollback;
-      terminal.options.theme = terminalThemes[settings.theme];
+      terminal.options.theme = terminalThemes[settings.theme] ?? terminalThemes.dark;
       layout();
     });
     window.addEventListener('focus', acknowledge);

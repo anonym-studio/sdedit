@@ -3,24 +3,61 @@ export const settingsKey = 'sdedit.settings';
 export const terminalSettingLimits = {
   fontSize: [8, 48],
   scrollback: [0, 100_000],
+  editorFontSize: [8, 48],
 } as const;
 
+export const uiThemes = ['dark', 'light', 'midnight'] as const;
+export type UiTheme = (typeof uiThemes)[number];
+
+export const codeThemes = ['abyss', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
+export type CodeTheme = (typeof codeThemes)[number];
+
+export const terminalThemeNames = ['dark', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
+export type TerminalThemeName = (typeof terminalThemeNames)[number];
+
 export type Settings = {
+  uiTheme: UiTheme;
+  editorTheme: CodeTheme;
+  editorFontSize: number;
+  editorFontFamily: string;
+  editorWordWrap: boolean;
   fontSize: number;
+  terminalFontFamily: string;
   scrollback: number;
-  theme: 'dark' | 'light';
+  theme: TerminalThemeName;
   shellPath: string;
   language: 'en' | 'ja';
   terminalPaneShortcuts: boolean;
 };
 
-const defaults: Settings = { fontSize: 14, scrollback: 1000, theme: 'dark', shellPath: '', language: 'en', terminalPaneShortcuts: true };
+const defaults: Settings = {
+  uiTheme: 'dark',
+  editorTheme: 'abyss',
+  editorFontSize: 13,
+  editorFontFamily: '',
+  editorWordWrap: false,
+  fontSize: 14,
+  terminalFontFamily: '',
+  scrollback: 1000,
+  theme: 'dark',
+  shellPath: '',
+  language: 'en',
+  terminalPaneShortcuts: true,
+};
 
-function checkedSettings(value: unknown): Settings {
+function checkFontFamily(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.length > 200 || Array.from(value).some(char => char.charCodeAt(0) < 32)) {
+    throw new Error(`${label} must be a single-line font family string.`);
+  }
+  return value.trim();
+}
+
+export function checkedSettings(value: unknown): Settings {
   if (!value || typeof value !== 'object' || !('fontSize' in value) || !('scrollback' in value)) {
     throw new Error('Provide fontSize and scrollback.');
   }
-  const { fontSize, scrollback } = value;
+  const record = value as Record<string, unknown>;
+  const { fontSize, scrollback } = record;
   if (typeof fontSize !== 'number' || !Number.isInteger(fontSize) ||
       fontSize < terminalSettingLimits.fontSize[0] || fontSize > terminalSettingLimits.fontSize[1]) {
     throw new Error('Font size must be an integer from 8 to 48.');
@@ -29,20 +66,58 @@ function checkedSettings(value: unknown): Settings {
       scrollback < terminalSettingLimits.scrollback[0] || scrollback > terminalSettingLimits.scrollback[1]) {
     throw new Error('Scrollback must be an integer from 0 to 100,000.');
   }
-  const theme = 'theme' in value ? value.theme : defaults.theme;
-  const shellPath = 'shellPath' in value ? value.shellPath : defaults.shellPath;
-  if (theme !== 'dark' && theme !== 'light') throw new Error('Choose dark or light for the terminal theme.');
+  const uiTheme = 'uiTheme' in record ? record.uiTheme : defaults.uiTheme;
+  if (typeof uiTheme !== 'string' || !uiThemes.includes(uiTheme as UiTheme)) {
+    throw new Error(`Choose one of ${uiThemes.join(', ')} for the UI theme.`);
+  }
+  const editorTheme = 'editorTheme' in record ? record.editorTheme : defaults.editorTheme;
+  if (typeof editorTheme !== 'string' || !codeThemes.includes(editorTheme as CodeTheme)) {
+    throw new Error(`Choose one of ${codeThemes.join(', ')} for the editor theme.`);
+  }
+  const editorFontSize = 'editorFontSize' in record ? record.editorFontSize : defaults.editorFontSize;
+  if (typeof editorFontSize !== 'number' || !Number.isInteger(editorFontSize) ||
+      editorFontSize < terminalSettingLimits.editorFontSize[0] || editorFontSize > terminalSettingLimits.editorFontSize[1]) {
+    throw new Error('Editor font size must be an integer from 8 to 48.');
+  }
+  const editorFontFamily = 'editorFontFamily' in record
+    ? checkFontFamily(record.editorFontFamily, 'Editor font family')
+    : defaults.editorFontFamily;
+  const editorWordWrap = 'editorWordWrap' in record ? record.editorWordWrap : defaults.editorWordWrap;
+  if (typeof editorWordWrap !== 'boolean') {
+    throw new Error('editorWordWrap must be true or false.');
+  }
+  const terminalFontFamily = 'terminalFontFamily' in record
+    ? checkFontFamily(record.terminalFontFamily, 'Terminal font family')
+    : defaults.terminalFontFamily;
+  const theme = 'theme' in record ? record.theme : defaults.theme;
+  if (typeof theme !== 'string' || !terminalThemeNames.includes(theme as TerminalThemeName)) {
+    throw new Error(`Choose one of ${terminalThemeNames.join(', ')} for the terminal theme.`);
+  }
+  const shellPath = 'shellPath' in record ? record.shellPath : defaults.shellPath;
   if (typeof shellPath !== 'string' || (shellPath && !/^(?:\/|[A-Za-z]:[/\\]|\\\\)/.test(shellPath)) ||
       Array.from(shellPath).some(char => char.charCodeAt(0) < 32)) {
     throw new Error('Enter an absolute shell path or leave it blank for the system default.');
   }
-  const language = 'language' in value ? value.language : defaults.language;
+  const language = 'language' in record ? record.language : defaults.language;
   if (language !== 'en' && language !== 'ja') throw new Error('Choose en or ja for the display language.');
-  const terminalPaneShortcuts = 'terminalPaneShortcuts' in value ? value.terminalPaneShortcuts : defaults.terminalPaneShortcuts;
+  const terminalPaneShortcuts = 'terminalPaneShortcuts' in record ? record.terminalPaneShortcuts : defaults.terminalPaneShortcuts;
   if (typeof terminalPaneShortcuts !== 'boolean') {
     throw new Error('terminalPaneShortcuts must be true or false.');
   }
-  return { fontSize, scrollback, theme, shellPath, language, terminalPaneShortcuts };
+  return {
+    uiTheme: uiTheme as UiTheme,
+    editorTheme: editorTheme as CodeTheme,
+    editorFontSize,
+    editorFontFamily,
+    editorWordWrap,
+    fontSize,
+    terminalFontFamily,
+    scrollback,
+    theme: theme as TerminalThemeName,
+    shellPath,
+    language,
+    terminalPaneShortcuts,
+  };
 }
 
 function load(): Settings {

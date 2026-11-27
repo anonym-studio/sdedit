@@ -1,15 +1,29 @@
 import { useState } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
-import { getSettings, saveSettings, terminalSettingLimits, type Settings } from '../../services/settings';
+import {
+  getSettings,
+  saveSettings,
+  terminalSettingLimits,
+  type CodeTheme,
+  type Settings,
+  type TerminalThemeName,
+  type UiTheme,
+} from '../../services/settings';
 import { platformShortcuts } from '../../services/keybindingService';
 import { errorMessage } from '../../services/tauriBridge';
 
 export function SettingsTab() {
   const labels = useDisplayLanguage();
   const initial = getSettings();
+  const [uiTheme, setUiTheme] = useState<UiTheme>(initial.uiTheme);
+  const [editorTheme, setEditorTheme] = useState<CodeTheme>(initial.editorTheme);
+  const [editorFontSize, setEditorFontSize] = useState(String(initial.editorFontSize));
+  const [editorFontFamily, setEditorFontFamily] = useState(initial.editorFontFamily);
+  const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
   const [fontSize, setFontSize] = useState(String(initial.fontSize));
+  const [terminalFontFamily, setTerminalFontFamily] = useState(initial.terminalFontFamily);
   const [scrollback, setScrollback] = useState(String(initial.scrollback));
-  const [theme, setTheme] = useState(initial.theme);
+  const [theme, setTheme] = useState<TerminalThemeName>(initial.theme);
   const [shellPath, setShellPath] = useState(initial.shellPath);
   const [language, setLanguage] = useState(initial.language);
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
@@ -18,87 +32,209 @@ export function SettingsTab() {
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
 
-  function changeMode(next: typeof mode) {
-    if (next === mode) return;
-    setError(undefined);
-    setSaved(false);
+  function syncFromCurrent() {
     const current = getSettings();
+    setUiTheme(current.uiTheme);
+    setEditorTheme(current.editorTheme);
+    setEditorFontSize(String(current.editorFontSize));
+    setEditorFontFamily(current.editorFontFamily);
+    setEditorWordWrap(current.editorWordWrap);
     setFontSize(String(current.fontSize));
+    setTerminalFontFamily(current.terminalFontFamily);
     setScrollback(String(current.scrollback));
     setTheme(current.theme);
     setShellPath(current.shellPath);
     setLanguage(current.language);
     setTerminalPaneShortcuts(current.terminalPaneShortcuts);
     setJson(JSON.stringify(current, null, 2));
+  }
+
+  function changeMode(next: typeof mode) {
+    if (next === mode) return;
+    setError(undefined);
+    setSaved(false);
+    syncFromCurrent();
     setMode(next);
   }
 
-  return <section className="search-panel" aria-label={labels.settings}>
-    <form className="settings-form" onChange={() => { setSaved(false); setError(undefined); }} onSubmit={event => {
-      event.preventDefault();
-      setError(undefined);
-      setSaved(false);
-      try {
-        saveSettings(mode === 'json' ? JSON.parse(json) : {
-          fontSize: Number(fontSize),
-          scrollback: Number(scrollback),
-          theme,
-          shellPath,
-          language,
-          terminalPaneShortcuts,
-        });
-        setSaved(true);
-      } catch (error) {
-        setError(errorMessage(error));
-      }
-    }}>
-      <div role="group" aria-label={labels.settingsFormat}>
-        <button type="button" aria-pressed={mode === 'form'} onClick={() => changeMode('form')}>{labels.form}</button>
-        <button type="button" aria-pressed={mode === 'json'} onClick={() => changeMode('json')}>JSON</button>
+  return (
+    <section className="settings-panel" aria-label={labels.settings}>
+      <div className="settings-container">
+        <form
+          className="settings-form"
+          onChange={() => { setSaved(false); setError(undefined); }}
+          onSubmit={event => {
+            event.preventDefault();
+            setError(undefined);
+            setSaved(false);
+            try {
+              saveSettings(mode === 'json' ? JSON.parse(json) : {
+                uiTheme,
+                editorTheme,
+                editorFontSize: Number(editorFontSize),
+                editorFontFamily,
+                editorWordWrap,
+                fontSize: Number(fontSize),
+                terminalFontFamily,
+                scrollback: Number(scrollback),
+                theme,
+                shellPath,
+                language,
+                terminalPaneShortcuts,
+              });
+              syncFromCurrent();
+              setSaved(true);
+            } catch (error) {
+              setError(errorMessage(error));
+            }
+          }}
+        >
+          <div className="settings-header">
+            <div className="settings-mode-switch" role="group" aria-label={labels.settingsFormat}>
+              <button type="button" aria-pressed={mode === 'form'} onClick={() => changeMode('form')}>{labels.form}</button>
+              <button type="button" aria-pressed={mode === 'json'} onClick={() => changeMode('json')}>JSON</button>
+            </div>
+            <button className="button-primary" type="submit">{labels.saveSettings}</button>
+          </div>
+          {error && <p className="settings-status" role="alert">{error}</p>}
+          {saved && <p className="settings-status" role="status">{labels.saved}</p>}
+
+          {mode === 'form' ? (
+            <>
+              <fieldset className="settings-group">
+                <legend>{labels.appearanceSection}</legend>
+                <div className="settings-grid">
+                  <label>
+                    <span>{labels.language}</span>
+                    <select value={language} onChange={event => setLanguage(event.target.value as Settings['language'])}>
+                      <option value="en">English</option>
+                      <option value="ja">日本語</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>{labels.uiTheme}</span>
+                    <select value={uiTheme} onChange={event => setUiTheme(event.target.value as UiTheme)}>
+                      <option value="dark">{labels.dark}</option>
+                      <option value="light">{labels.light}</option>
+                      <option value="midnight">{labels.midnight}</option>
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset className="settings-group">
+                <legend>{labels.editorSection}</legend>
+                <div className="settings-grid">
+                  <label>
+                    <span>{labels.editorTheme}</span>
+                    <select value={editorTheme} onChange={event => setEditorTheme(event.target.value as CodeTheme)}>
+                      <option value="abyss">{labels.abyss}</option>
+                      <option value="light">{labels.light}</option>
+                      <option value="nord">{labels.nord}</option>
+                      <option value="monokai">{labels.monokai}</option>
+                      <option value="solarized-dark">{labels.solarizedDark}</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>{labels.editorFontSize}</span>
+                    <input
+                      type="number"
+                      required
+                      min={terminalSettingLimits.editorFontSize[0]}
+                      max={terminalSettingLimits.editorFontSize[1]}
+                      value={editorFontSize}
+                      onChange={event => setEditorFontSize(event.target.value)}
+                    />
+                  </label>
+                </div>
+                <label>
+                  <span>{labels.editorFontFamily}</span>
+                  <input
+                    value={editorFontFamily}
+                    placeholder={labels.fontFamilyPlaceholder}
+                    onChange={event => setEditorFontFamily(event.target.value)}
+                  />
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorWordWrap} onChange={event => setEditorWordWrap(event.target.checked)} />
+                  <span>{labels.editorWordWrap}</span>
+                </label>
+              </fieldset>
+
+              <fieldset className="settings-group">
+                <legend>{labels.terminalSection}</legend>
+                <div className="settings-grid">
+                  <label>
+                    <span>{labels.theme}</span>
+                    <select value={theme} onChange={event => setTheme(event.target.value as TerminalThemeName)}>
+                      <option value="dark">{labels.dark}</option>
+                      <option value="light">{labels.light}</option>
+                      <option value="nord">{labels.nord}</option>
+                      <option value="monokai">{labels.monokai}</option>
+                      <option value="solarized-dark">{labels.solarizedDark}</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>{labels.fontSize}</span>
+                    <input
+                      type="number"
+                      required
+                      min={terminalSettingLimits.fontSize[0]}
+                      max={terminalSettingLimits.fontSize[1]}
+                      value={fontSize}
+                      onChange={event => setFontSize(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span>{labels.scrollback}</span>
+                    <input
+                      type="number"
+                      required
+                      min={terminalSettingLimits.scrollback[0]}
+                      max={terminalSettingLimits.scrollback[1]}
+                      value={scrollback}
+                      onChange={event => setScrollback(event.target.value)}
+                    />
+                  </label>
+                </div>
+                <label>
+                  <span>{labels.terminalFontFamily}</span>
+                  <input
+                    value={terminalFontFamily}
+                    placeholder={labels.fontFamilyPlaceholder}
+                    onChange={event => setTerminalFontFamily(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>{labels.shell}</span>
+                  <input value={shellPath} placeholder={labels.systemDefault} onChange={event => setShellPath(event.target.value)} />
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={terminalPaneShortcuts} onChange={event => setTerminalPaneShortcuts(event.target.checked)} />
+                  <span>{labels.terminalPaneShortcuts}</span>
+                </label>
+              </fieldset>
+            </>
+          ) : (
+            <label className="settings-json-field">
+              <span>{labels.settingsJson}</span>
+              <textarea rows={14} spellCheck={false} value={json} onChange={event => setJson(event.target.value)} />
+            </label>
+          )}
+        </form>
+
+        <section className="settings-group" aria-label={labels.shortcuts}>
+          <h3>{labels.shortcuts}</h3>
+          <dl className="settings-shortcuts">
+            {platformShortcuts(/Mac/.test(navigator.platform)).map(({ id, shortcut }) => (
+              <div key={id}>
+                <dt>{labels[id]}</dt>
+                <dd><kbd>{shortcut}</kbd></dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       </div>
-      {mode === 'form' ? <>
-        <label>{labels.language}
-          <select value={language} onChange={event => setLanguage(event.target.value as Settings['language'])}>
-            <option value="en">English</option>
-            <option value="ja">日本語</option>
-          </select>
-        </label>
-        <label>{labels.fontSize}
-          <input type="number" required min={terminalSettingLimits.fontSize[0]} max={terminalSettingLimits.fontSize[1]}
-            value={fontSize} onChange={event => setFontSize(event.target.value)} />
-        </label>
-        <label>{labels.scrollback}
-          <input type="number" required min={terminalSettingLimits.scrollback[0]} max={terminalSettingLimits.scrollback[1]}
-            value={scrollback} onChange={event => setScrollback(event.target.value)} />
-        </label>
-        <label>{labels.theme}
-          <select value={theme} onChange={event => setTheme(event.target.value as Settings['theme'])}>
-            <option value="dark">{labels.dark}</option>
-            <option value="light">{labels.light}</option>
-          </select>
-        </label>
-        <label>{labels.shell}
-          <input value={shellPath} placeholder={labels.systemDefault} onChange={event => setShellPath(event.target.value)} />
-        </label>
-        <label className="settings-checkbox">
-          <input type="checkbox" checked={terminalPaneShortcuts} onChange={event => setTerminalPaneShortcuts(event.target.checked)} />
-          <span>{labels.terminalPaneShortcuts}</span>
-        </label>
-      </> : <label>{labels.settingsJson}
-        <textarea rows={8} spellCheck={false} value={json} onChange={event => setJson(event.target.value)} />
-      </label>}
-      <button className="button-primary" type="submit">{labels.saveSettings}</button>
-      {error && <p role="alert">{error}</p>}
-      {saved && <p role="status">{labels.saved}</p>}
-    </form>
-    <section className="settings-form" aria-label={labels.shortcuts}>
-      <h3>{labels.shortcuts}</h3>
-      <dl className="settings-shortcuts">
-        {platformShortcuts(/Mac/.test(navigator.platform)).map(({ id, shortcut }) => <div key={id}>
-          <dt>{labels[id]}</dt>
-          <dd><kbd>{shortcut}</kbd></dd>
-        </div>)}
-      </dl>
     </section>
-  </section>;
+  );
 }

@@ -1,6 +1,5 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
-import { tags } from '@lezer/highlight';
 import { Save } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
@@ -8,10 +7,12 @@ import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/s
 import { copyLineDown } from '@codemirror/commands';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
-import { ensureSyntaxTree, HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { errorMessage } from '../../services/tauriBridge';
 import { editorLanguage } from '../../services/editorLanguage';
+import { createEditorAppearance } from '../../services/editorThemes';
+import { getSettings, subscribeSettings } from '../../services/settings';
 import { isTypeScriptOrJavaScript, type LanguageResult, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
 import { RenameSymbol } from './RenameSymbol';
 import { projectLanguageFeatures } from '../../services/editorLanguageFeatures';
@@ -22,31 +23,6 @@ const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
 export type EditorParams = { file?: EditorDocument; path?: string; name?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number } };
 const sharedChange = Annotation.define<boolean>();
-
-const theme = EditorView.theme({
-  '&': { height: '100%', fontSize: '13px', color: '#e7e6ef' },
-  '.cm-content': { fontFamily: 'ui-monospace, monospace', lineHeight: '1.55', paddingBlock: '8px' },
-  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#252631' },
-  '.cm-cursor': { borderLeftColor: 'var(--accent)' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: '#403952' },
-  '.cm-scroller': { overflow: 'auto' },
-  '.cm-gutters': { backgroundColor: 'var(--canvas)', borderRight: '1px solid var(--line)' },
-}, { dark: true });
-
-const syntaxColors = HighlightStyle.define([
-  { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: '#c5b7ff' },
-  { tag: [tags.string, tags.regexp], color: '#afd7a8' },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#f2bf95' },
-  { tag: [tags.typeName, tags.className], color: '#f0d795' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: '#a9c9fa' },
-  { tag: [tags.comment, tags.meta, tags.processingInstruction], color: '#9794a7' },
-  { tag: tags.heading, color: '#d4caff', fontWeight: 'bold' },
-  { tag: tags.link, color: '#a9c9fa', textDecoration: 'underline' },
-  { tag: tags.emphasis, fontStyle: 'italic' },
-  { tag: tags.strong, fontWeight: 'bold' },
-  { tag: tags.strikethrough, textDecoration: 'line-through' },
-  { tag: tags.invalid, color: '#ffbcac' },
-]);
 
 function syntaxDiagnostics(view: EditorView) {
   const tree = ensureSyntaxTree(view.state, view.state.doc.length, 30) ?? syntaxTree(view.state);
@@ -137,6 +113,16 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   useEffect(() => {
     if (!snapshot.loaded || !host.current) return;
     const language = new Compartment();
+    const appearance = new Compartment();
+    const readAppearance = () => {
+      const settings = getSettings();
+      return createEditorAppearance({
+        theme: settings.editorTheme,
+        fontSize: settings.editorFontSize,
+        fontFamily: settings.editorFontFamily,
+        wordWrap: settings.editorWordWrap,
+      });
+    };
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -152,7 +138,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
               { key: 'Alt-Shift-f', run: () => { void performLanguageAction('format'); return true; } },
             ] : []),
           ]),
-          basicSetup, theme, syntaxHighlighting(syntaxColors), language.of([]),
+          basicSetup, appearance.of(readAppearance()), language.of([]),
           service ? projectLanguageFeatures(service, file) : [],
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(sharedChange))) {
@@ -169,6 +155,9 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
       if (source === editor) return;
       editor.dispatch({ changes, annotations: [sharedChange.of(true), Transaction.addToHistory.of(source === undefined)] });
     });
+    const unsubscribeSettings = subscribeSettings(() => {
+      editor.dispatch({ effects: appearance.reconfigure(readAppearance()) });
+    });
     const focus = api.onDidFocusChange(event => {
       if (event.isFocused && !editor.dom.parentElement?.hidden) editor.focus();
     });
@@ -181,6 +170,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
 
     return () => {
       disposed = true;
+      unsubscribeSettings();
       focus.dispose();
       unsubscribe();
       view.current = null;

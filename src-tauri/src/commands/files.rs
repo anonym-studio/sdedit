@@ -59,6 +59,51 @@ pub(crate) async fn fs_rename(
 }
 
 #[tauri::command]
+pub(crate) async fn fs_reveal_in_os(
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<(), String> {
+    let root = workspace
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("No workspace is open.")?;
+    let target = files::resolve(&root, &path)?;
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(&target)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        let mut command = std::process::Command::new("explorer.exe");
+        if target.is_dir() {
+            command.arg(&target);
+        } else {
+            let mut arg = std::ffi::OsString::from("/select,");
+            arg.push(&target);
+            command.arg(arg);
+        }
+        command.spawn().map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let directory = if target.is_dir() {
+            target.as_path()
+        } else {
+            target.parent().unwrap_or(&root)
+        };
+        open::that_detached(directory).map_err(|error| error.to_string())
+    }
+}
+
+#[tauri::command]
 pub(crate) async fn fs_remove(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,

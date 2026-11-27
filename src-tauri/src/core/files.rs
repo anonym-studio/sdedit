@@ -35,7 +35,7 @@ fn within_root(root: &Path, path: PathBuf) -> Result<PathBuf, String> {
     }
 }
 
-fn resolve(root: &Path, path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn resolve(root: &Path, path: &Path) -> Result<PathBuf, String> {
     within_root(root, canonicalize(path).map_err(io_error)?)
 }
 
@@ -216,30 +216,23 @@ struct IndexedFile {
     relative_lower: String,
 }
 
-type IndexEntry = (
-    PathBuf,
-    std::time::Instant,
-    std::sync::Arc<Vec<IndexedFile>>,
-);
+type IndexMap =
+    std::collections::HashMap<PathBuf, (std::time::Instant, std::sync::Arc<Vec<IndexedFile>>)>;
 
-static FILE_INDEX_CACHE: std::sync::Mutex<Option<IndexEntry>> = std::sync::Mutex::new(None);
+static FILE_INDEX_CACHE: std::sync::LazyLock<std::sync::Mutex<IndexMap>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 const FILE_INDEX_TTL: std::time::Duration = std::time::Duration::from_secs(10);
 
 pub(crate) fn invalidate_index(root: &Path) {
     if let Ok(mut cache) = FILE_INDEX_CACHE.lock() {
-        if cache
-            .as_ref()
-            .is_some_and(|(cached_root, _, _)| cached_root == root)
-        {
-            *cache = None;
-        }
+        cache.remove(root);
     }
 }
 
 fn indexed_files(root: &Path) -> std::sync::Arc<Vec<IndexedFile>> {
     if let Ok(cache) = FILE_INDEX_CACHE.lock() {
-        if let Some((cached_root, when, files)) = cache.as_ref() {
-            if cached_root == root && when.elapsed() < FILE_INDEX_TTL {
+        if let Some((when, files)) = cache.get(root) {
+            if when.elapsed() < FILE_INDEX_TTL {
                 return std::sync::Arc::clone(files);
             }
         }
@@ -265,11 +258,20 @@ fn indexed_files(root: &Path) -> std::sync::Arc<Vec<IndexedFile>> {
     }
     let files = std::sync::Arc::new(files);
     if let Ok(mut cache) = FILE_INDEX_CACHE.lock() {
-        *cache = Some((
+        cache.retain(|_, (when, _)| when.elapsed() < FILE_INDEX_TTL);
+        if cache.len() >= 8 {
+            if let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, (when, _))| *when)
+                .map(|(path, _)| path.clone())
+            {
+                cache.remove(&oldest);
+            }
+        }
+        cache.insert(
             root.to_path_buf(),
-            std::time::Instant::now(),
-            std::sync::Arc::clone(&files),
-        ));
+            (std::time::Instant::now(), std::sync::Arc::clone(&files)),
+        );
     }
     files
 }
