@@ -27,7 +27,6 @@ export function ProblemsTab({ api, params }: IDockviewPanelProps<Props>) {
   useEffect(() => {
     if (!visible) return;
     let current = true;
-    setResult(undefined);
     setError(undefined);
     const timer = window.setTimeout(() => {
       void service.problems().then(

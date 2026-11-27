@@ -89,7 +89,7 @@ export class WorkspaceLanguageService {
       throw error;
     });
     if (this.disposed) throw new Error('Language project was closed.');
-    if (this.project !== project) return this.request(document, content, action, input);
+    if (this.project !== project) throw new Error('The language project changed during loading.');
     const overlays: ProjectFile[] = [];
     for (const other of this.documents()) {
       if (other === document || !other.getSnapshot().loaded) continue;

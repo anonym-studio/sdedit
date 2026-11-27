@@ -199,9 +199,12 @@ function App() {
   useEffect(() => {
     if (!root || !directoryUpdates.size) return;
     const affected = new Set<string>();
+    if (directoryUpdates.has(root)) {
+      for (const path of expanded) affected.add(path);
+    }
     for (const path of directoryUpdates) {
       affected.add(path);
-      affected.add(parentPath(path));
+      if (path !== root) affected.add(parentPath(path));
     }
     for (const path of affected) {
       if (path === root || expanded.has(path)) void readDirectory(path, true);
