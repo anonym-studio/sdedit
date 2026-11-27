@@ -288,7 +288,13 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (payload.type === 'drop') {
         if (over) {
           const paths = payload.paths.length ? payload.paths : takeWorkspacePathDrag();
-          paste(quotePaths(paths));
+          if (/Windows/.test(navigator.userAgent) && paths.some(path => path.startsWith('\\\\?\\'))) {
+            void invoke<string[]>('normalize_terminal_drop_paths', { paths })
+              .then(normalized => paste(quotePaths(normalized)))
+              .catch(error => { if (!disposed && !exited) setError(errorMessage(error)); });
+          } else {
+            void paste(quotePaths(paths));
+          }
         }
       } else if (over) {
         element.dataset.dropTarget = 'true';

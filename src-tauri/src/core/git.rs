@@ -1,3 +1,4 @@
+use crate::core::paths::canonicalize;
 use serde::Serialize;
 use std::{
     ffi::OsStr,
@@ -67,7 +68,7 @@ pub(crate) fn worktree(root: &Path) -> (Option<String>, Option<String>) {
     else {
         return (None, None);
     };
-    let common = root.join(common).canonicalize().ok();
+    let common = canonicalize(root.join(common)).ok();
     let directory = Path::new(git_dir);
     let name = if common
         .as_deref()
@@ -138,7 +139,7 @@ fn workspace_file<'a>(root: &Path, file: &'a Path) -> Result<&'a Path, String> {
 
     // The file itself may have been deleted. Validate the first existing parent.
     for ancestor in file.ancestors() {
-        match ancestor.canonicalize() {
+        match canonicalize(ancestor) {
             Ok(path) if path.starts_with(root) => break,
             Ok(_) => return Err("Path is outside the workspace.".into()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -254,7 +255,7 @@ mod tests {
     #[test]
     fn git_status_and_diff_work_from_a_nested_workspace_with_literal_paths() {
         let directory = tempfile::tempdir().unwrap();
-        let repository = directory.path().canonicalize().unwrap();
+        let repository = canonicalize(directory.path()).unwrap();
         let root = repository.join("nested");
         fs::create_dir(&root).unwrap();
         stdout(git(&repository, ["init", "-q"]).unwrap()).unwrap();

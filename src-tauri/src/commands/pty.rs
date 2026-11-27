@@ -1,3 +1,4 @@
+use crate::core::paths::canonicalize;
 use crate::{
     core::pty_manager::{PtyError, PtyEvent, PtyManager},
     Workspace,
@@ -24,7 +25,7 @@ pub async fn pty_create(
     let root = root
         .as_ref()
         .ok_or_else(|| PtyError::OperationFailed("No workspace is open.".into()))?;
-    let cwd = match cwd.canonicalize() {
+    let cwd = match canonicalize(cwd) {
         Ok(path) if path.is_dir() && path.starts_with(root) => path,
         _ if fallback_to_root == Some(true) => root.clone(),
         Err(error) => return Err(PtyError::OperationFailed(error.to_string())),
@@ -107,7 +108,7 @@ pub async fn pty_metadata(
         if let (Some(root), Some(cwd)) = (root, reported_cwd) {
             if let Some(cwd) = Some(cwd)
                 .filter(|cwd| cwd.is_absolute())
-                .and_then(|cwd| cwd.canonicalize().ok())
+                .and_then(|cwd| canonicalize(cwd).ok())
                 .filter(|cwd| cwd.starts_with(root) && cwd.is_dir())
             {
                 metadata.cwd = Some(cwd.to_string_lossy().into_owned());
@@ -116,12 +117,7 @@ pub async fn pty_metadata(
         if let Some(cwd) = trusted_root
             .filter(|_| include_details)
             .zip(metadata.cwd.as_deref())
-            .and_then(|(root, cwd)| {
-                PathBuf::from(cwd)
-                    .canonicalize()
-                    .ok()
-                    .filter(|cwd| cwd.starts_with(root))
-            })
+            .and_then(|(root, cwd)| canonicalize(cwd).ok().filter(|cwd| cwd.starts_with(root)))
         {
             (metadata.git_branch, metadata.git_worktree) = crate::core::git::worktree(&cwd);
         }

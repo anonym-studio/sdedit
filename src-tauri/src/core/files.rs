@@ -1,3 +1,4 @@
+use crate::core::paths::canonicalize;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -35,7 +36,7 @@ fn within_root(root: &Path, path: PathBuf) -> Result<PathBuf, String> {
 }
 
 fn resolve(root: &Path, path: &Path) -> Result<PathBuf, String> {
-    within_root(root, path.canonicalize().map_err(io_error)?)
+    within_root(root, canonicalize(path).map_err(io_error)?)
 }
 
 fn validate_content(content: &str) -> Result<(), String> {
@@ -235,7 +236,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let standard = root.join("standard.txt");
         let created = root.join("created.txt");
         fs::File::create(&standard).unwrap();
@@ -249,7 +250,7 @@ mod tests {
     #[test]
     fn save_preserves_exact_text_and_returns_the_new_revision() {
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let path = root.join("example.txt");
         let original = "\u{feff}一行目\r\n";
         let updated = "\u{feff}二行目\r\n";
@@ -267,7 +268,7 @@ mod tests {
     #[test]
     fn save_detects_changes_and_never_recreates_a_deleted_file() {
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let path = root.join("example.txt");
         let opened = write(&root, &path, "original", None).unwrap();
         fs::write(&path, b"external edit").unwrap();
@@ -294,7 +295,7 @@ mod tests {
     #[test]
     fn invalid_utf8_cannot_be_read_or_overwritten() {
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let path = root.join("binary");
         fs::write(&path, [0xff]).unwrap();
 
@@ -309,7 +310,7 @@ mod tests {
 
         let workspace = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         let outside_file = outside.path().join("outside.txt");
         fs::write(&outside_file, b"outside").unwrap();
         symlink(outside.path(), root.join("link")).unwrap();
@@ -323,7 +324,7 @@ mod tests {
     #[test]
     fn quick_open_filters_by_relative_path_and_respects_ignore_rules() {
         let workspace = tempfile::tempdir().unwrap();
-        let root = workspace.path().canonicalize().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
         fs::create_dir(root.join("src")).unwrap();
         fs::write(root.join(".gitignore"), "src/generated.ts\n").unwrap();
         fs::write(root.join("src/generated.ts"), "").unwrap();

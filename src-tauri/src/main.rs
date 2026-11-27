@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use crate::core::paths::canonicalize;
 use serde::Serialize;
 use std::{fs, path::PathBuf, sync::Mutex};
 mod commands;
@@ -40,7 +41,7 @@ async fn open_workspace(
     };
     let root = folder
         .into_path()
-        .and_then(|path| path.canonicalize().map_err(Into::into))
+        .and_then(|path| canonicalize(path).map_err(Into::into))
         .map_err(|error| error.to_string())?;
     if ptys.has_sessions()
         && !app
@@ -88,7 +89,7 @@ fn start_control(
                 if !app.state::<PtyManager>().has_session(&pane) {
                     return Err("Terminal session has ended or does not exist.".into());
                 }
-                let cwd = cwd.canonicalize().map_err(|error| error.to_string())?;
+                let cwd = canonicalize(cwd).map_err(|error| error.to_string())?;
                 if !cwd.starts_with(&root) || !cwd.is_dir() {
                     return Err("Select a working directory inside the workspace.".into());
                 }
@@ -137,7 +138,7 @@ fn start_control(
                 if !path.is_absolute() {
                     return Err("Expected an absolute file path.".into());
                 }
-                let path = path.canonicalize().map_err(|error| error.to_string())?;
+                let path = canonicalize(path).map_err(|error| error.to_string())?;
                 if !path.starts_with(&root) || !path.is_file() {
                     return Err("Select a file inside the workspace.".into());
                 }
@@ -199,7 +200,7 @@ fn workspace_path(workspace: &Workspace, path: PathBuf) -> Result<PathBuf, Strin
         .lock()
         .map_err(|error| error.to_string())?
         .clone();
-    let path = path.canonicalize().map_err(|error| error.to_string())?;
+    let path = canonicalize(path).map_err(|error| error.to_string())?;
     if !root.is_some_and(|root| path.starts_with(root)) {
         return Err("Path is outside the workspace.".into());
     }
@@ -218,6 +219,16 @@ async fn exit_workspace(app: tauri::AppHandle, ptys: State<'_, PtyManager>) -> R
         app.exit(0);
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn normalize_terminal_drop_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    #[cfg(windows)]
+    let paths = paths
+        .into_iter()
+        .map(core::paths::normalize_drop_path)
+        .collect();
+    paths
 }
 
 #[tauri::command]
@@ -274,6 +285,7 @@ fn main() {
             pick_document_copy,
             confirm_document_replace,
             confirm_terminal_paste,
+            normalize_terminal_drop_paths,
             open_http_url,
             commands::notification::notify_terminal_background,
             pty_create,

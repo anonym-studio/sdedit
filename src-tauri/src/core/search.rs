@@ -1,3 +1,4 @@
+use crate::core::paths::canonicalize;
 use regex::RegexBuilder;
 use serde::Serialize;
 use std::{
@@ -78,7 +79,7 @@ pub(crate) fn search(
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
-        let Ok(path) = entry.path().canonicalize() else {
+        let Ok(path) = canonicalize(entry.path()) else {
             continue;
         };
         let Ok(relative) = path.strip_prefix(root) else {
@@ -196,7 +197,7 @@ mod tests {
     #[test]
     fn search_honors_ignore_case_literal_patterns_and_utf16_columns() {
         let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
         fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
         fs::write(root.join("ignored.txt"), "a.b").unwrap();
         fs::write(root.join("file.txt"), "\u{feff}😀a.B\r\naXb\r\n").unwrap();
@@ -220,7 +221,7 @@ mod tests {
     #[test]
     fn search_includes_hidden_sources_but_excludes_git_metadata() {
         let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
         fs::create_dir(root.join(".github")).unwrap();
         fs::create_dir(root.join(".git")).unwrap();
         fs::write(root.join(".github/config"), "needle").unwrap();
@@ -232,7 +233,7 @@ mod tests {
     #[test]
     fn replacement_preview_expands_captures_with_normalized_utf16_offsets() {
         let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
         let path = root.join("file.txt");
         fs::write(&path, "\u{feff}😀a12\r\na34").unwrap();
         let result = search(&root, "a(\\d+)", true, true, Some("b$1")).unwrap();

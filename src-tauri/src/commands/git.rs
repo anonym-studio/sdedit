@@ -1,3 +1,4 @@
+use crate::core::paths::canonicalize;
 use crate::{core::git, Workspace};
 use std::path::PathBuf;
 use tauri::{Emitter, Manager, State};
@@ -116,10 +117,7 @@ pub(crate) async fn git_pick_comparison_file(
     else {
         return Ok(None);
     };
-    let file = file
-        .into_path()
-        .map_err(|error| error.to_string())?
-        .canonicalize()
+    let file = canonicalize(file.into_path().map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
     if !file.starts_with(root) || !file.is_file() {
         return Err("Select a regular file inside the workspace.".into());
