@@ -88,7 +88,7 @@ export interface PersistedWorkspaceState {
 
 | コマンド名 | 引数 | 戻り値 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot?, launch? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。`launch: { program, args }` を指定すると実行ファイルに引数を直接渡す。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
+| `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot?, launch?, shell? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。`launch: { program, args }` を指定すると実行ファイルに引数を直接渡す。`launch` 未指定時に `shell` を指定すると設定シェルとして起動し（Unix ではログインシェル、Windows の PowerShell 系では CWD 通知付き）、両方未指定ならシステムの既定シェルを起動する。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
 | `pty_write` | `{ sessionId, data }` | `void` | PTY標準入力へキー入力・文字列を送信 |
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
 | `pty_metadata` | `{ sessionId, includeDetails?, reportedCwd? }` | `{ cwd, process, gitBranch, gitWorktree, ports }` | macOS・Linux のシェル CWD とフォアグラウンドプロセス。詳細指定時は Git ブランチ・Worktree と、端末配下の待ち受け TCP ポートも取得する。Windows では起動したプロセスの実行ファイル名と、詳細指定時にそのプロセス配下の待ち受け TCP ポートを取得する。Windows の `reportedCwd` は OSC 9;9 または OSC 7 の通知に基づき、実在するワークスペース内のディレクトリに解決できた場合に CWD と詳細の Git 情報に使用する。取得できない値は `null` |

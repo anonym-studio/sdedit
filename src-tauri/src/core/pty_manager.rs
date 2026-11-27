@@ -173,6 +173,72 @@ fn size(cols: u16, rows: u16) -> Result<PtySize, PtyError> {
     })
 }
 
+pub enum PtyLaunch {
+    DefaultShell,
+    Shell(String),
+    Program(sdedit_control::Launch),
+}
+
+fn build_command(target: PtyLaunch) -> Result<CommandBuilder, PtyError> {
+    match target {
+        PtyLaunch::Program(launch) => {
+            if launch.program.is_empty() {
+                return Err(failed("Expected an executable name."));
+            }
+            let mut command = CommandBuilder::new(launch.program);
+            command.args(launch.args);
+            Ok(command)
+        }
+        PtyLaunch::Shell(shell) => {
+            if shell.is_empty() {
+                return Err(failed("Expected a shell executable path."));
+            }
+            #[cfg(windows)]
+            {
+                let name = Path::new(&shell)
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                let mut command = CommandBuilder::new(shell);
+                if matches!(
+                    name.as_str(),
+                    "powershell.exe" | "powershell" | "pwsh.exe" | "pwsh"
+                ) {
+                    command.args([
+                        "-NoLogo",
+                        "-NoExit",
+                        "-Command",
+                        include_str!("powershell_prompt.ps1"),
+                    ]);
+                }
+                Ok(command)
+            }
+            #[cfg(not(windows))]
+            {
+                // 指定シェルは既定シェルと同様にログインシェルとして起動する
+                let mut command = CommandBuilder::new(shell);
+                command.arg("-l");
+                Ok(command)
+            }
+        }
+        PtyLaunch::DefaultShell => {
+            if cfg!(windows) {
+                let mut command = CommandBuilder::new("powershell.exe");
+                command.args([
+                    "-NoLogo",
+                    "-NoExit",
+                    "-Command",
+                    include_str!("powershell_prompt.ps1"),
+                ]);
+                Ok(command)
+            } else {
+                Ok(CommandBuilder::new_default_prog())
+            }
+        }
+    }
+}
+
 impl PtyManager {
     pub fn create(
         &self,
@@ -181,28 +247,10 @@ impl PtyManager {
         cols: u16,
         rows: u16,
         control: Option<std::path::PathBuf>,
-        launch: Option<sdedit_control::Launch>,
+        launch: PtyLaunch,
         send: impl Fn(PtyEvent) -> bool + Send + 'static,
     ) -> Result<(), PtyError> {
-        let mut command = if let Some(launch) = launch {
-            if launch.program.is_empty() {
-                return Err(failed("Expected an executable name."));
-            }
-            let mut command = CommandBuilder::new(launch.program);
-            command.args(launch.args);
-            command
-        } else if cfg!(windows) {
-            let mut command = CommandBuilder::new("powershell.exe");
-            command.args([
-                "-NoLogo",
-                "-NoExit",
-                "-Command",
-                include_str!("powershell_prompt.ps1"),
-            ]);
-            command
-        } else {
-            CommandBuilder::new_default_prog()
-        };
+        let mut command = build_command(launch)?;
         command.cwd(cwd);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
@@ -423,7 +471,7 @@ fn default_powershell_reports_directory_changes() {
             100,
             30,
             None,
-            None,
+            PtyLaunch::DefaultShell,
             move |event| send.send(event).is_ok(),
         )
         .unwrap();
@@ -550,7 +598,7 @@ mod tests {
                 80,
                 24,
                 None,
-                Some(sdedit_control::Launch {
+                PtyLaunch::Program(sdedit_control::Launch {
                     program: "/usr/bin/printf".into(),
                     args: vec!["%s".into(), "日本語 ; $HOME".into()],
                 }),
@@ -569,6 +617,29 @@ mod tests {
             }
         }
         assert_eq!(String::from_utf8(output).unwrap(), "日本語 ; $HOME");
+    }
+
+    #[test]
+    fn configured_shell_uses_login_flag_while_explicit_program_launch_does_not() {
+        let shell = build_command(PtyLaunch::Shell("/bin/zsh".into())).unwrap();
+        let argv: Vec<_> = shell
+            .get_argv()
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(argv, vec!["/bin/zsh", "-l"]);
+
+        let program = build_command(PtyLaunch::Program(sdedit_control::Launch {
+            program: "/bin/zsh".into(),
+            args: vec![],
+        }))
+        .unwrap();
+        let program_argv: Vec<_> = program
+            .get_argv()
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(program_argv, vec!["/bin/zsh"]);
     }
 
     #[test]

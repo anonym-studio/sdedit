@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { ChangeSet, Text } from '@codemirror/state';
+
+// src/ 配下の拡張子なし相対 TypeScript インポートを Node テスト環境で解決する
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if ((specifier.startsWith('./') || specifier.startsWith('../')) && !/\.[a-z]+$/i.test(specifier) && context.parentURL) {
+      const candidate = new URL(`${specifier}.ts`, context.parentURL);
+      if (existsSync(fileURLToPath(candidate))) {
+        return nextResolve(pathToFileURL(fileURLToPath(candidate)).href, context);
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { computeTextChanges } = await import('../src/services/textDiff.ts');
+const { EditorDocument } = await import('../src/services/editorDocument.ts');
+
+function withMockInvoke(handler) {
+  const previous = globalThis.window;
+  globalThis.window = {
+    __TAURI__: {
+      core: {
+        invoke: handler,
+      },
+    },
+  };
+  return () => {
+    globalThis.window = previous;
+  };
+}
+
+test('computeTextChanges preserves cursor in untouched middle line across disjoint edits (N6)', () => {
+  const before = 'first\nkeep middle line\nlast\n';
+  const after = 'FIRST UPDATED\nkeep middle line\nLAST UPDATED\n';
+  const specs = computeTextChanges(before, after);
+  assert.ok(specs.length >= 2, `expected multiple hunks, got ${specs.length}`);
+
+  const doc = Text.of(before.split('\n'));
+  const changes = ChangeSet.of(specs, before.length);
+  assert.equal(changes.apply(doc).toString(), after);
+
+  // 'keep middle line' の途中（'middle' の先頭付近）のカーソル位置が維持されること
+  const cursorBefore = before.indexOf('middle');
+  const cursorAfter = changes.mapPos(cursorBefore);
+  assert.equal(cursorAfter, after.indexOf('middle'));
+});
+
+test('EditorDocument external reload keeps middle cursor position when first and last lines change (N6)', async () => {
+  const before = 'alpha\nunchanged\nomega\n';
+  const after = 'ALPHA!\nunchanged\nOMEGA!\n';
+  let disk = { content: before, revision: 'rev-1' };
+  const restore = withMockInvoke(async command => {
+    if (command === 'fs_read_file') return disk;
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const document = new EditorDocument('/workspace/sample.txt');
+    await document.ready;
+    const emitted = [];
+    document.subscribeView(changes => emitted.push(changes));
+
+    disk = { content: after, revision: 'rev-2' };
+    await document.refresh();
+
+    assert.equal(document.getSnapshot().content, after);
+    assert.equal(emitted.length, 1);
+    const cursorBefore = before.indexOf('unchanged') + 3;
+    assert.equal(emitted[0].mapPos(cursorBefore), after.indexOf('unchanged') + 3);
+  } finally {
+    restore();
+  }
+});
+
+test('EditorDocument clears conflict error after replace and formats save-copy conflict (N5)', async () => {
+  let disk = { content: 'initial\n', revision: 'rev-1' };
+  let copyResult = 'conflict';
+  const restore = withMockInvoke(async (command, args) => {
+    if (command === 'fs_read_file') return disk;
+    if (command === 'pick_document_copy') return '/workspace/existing.txt';
+    if (command === 'confirm_document_replace') return true;
+    if (command === 'fs_write_file') {
+      if (args.path === '/workspace/existing.txt' && copyResult === 'conflict') {
+        throw { code: 'conflict' };
+      }
+      if (args.path === '/workspace/existing.txt') {
+        return { revision: 'copy-rev' };
+      }
+      disk = { content: args.content, revision: 'rev-3' };
+      return { revision: 'rev-3' };
+    }
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const document = new EditorDocument('/workspace/sample.txt');
+    await document.ready;
+    document.edit(ChangeSet.of({ from: 0, to: 7, insert: 'edited' }, 8), 'edited\n', undefined);
+
+    // 外部変更による競合を発生させる
+    disk = { content: 'external\n', revision: 'rev-2' };
+    await document.refresh();
+    assert.equal(document.getSnapshot().diskChanged, true);
+    assert.ok(document.getSnapshot().error);
+
+    // 別名保存で既存ファイルと衝突したときは専用メッセージになる
+    const copyFailed = await document.resolveConflict(true);
+    assert.equal(copyFailed, false);
+    assert.equal(document.getSnapshot().error, 'That destination file already exists. Choose a new file name.');
+
+    // 上書き解決が成功したらエラーと競合フラグが消える
+    const replaced = await document.resolveConflict(false);
+    assert.equal(replaced, true);
+    assert.equal(document.getSnapshot().error, undefined);
+    assert.equal(document.getSnapshot().diskChanged, false);
+    assert.equal(document.getSnapshot().dirty, false);
+  } finally {
+    restore();
+  }
+});
+
+test('EditorDocument marks diskMissing when an untouched file is deleted externally (N5)', async () => {
+  let exists = true;
+  const restore = withMockInvoke(async command => {
+    if (command === 'fs_read_file') {
+      if (!exists) throw { code: 'not_found' };
+      return { content: 'hello\n', revision: 'rev-1' };
+    }
+    if (command === 'confirm_document_replace') return true;
+    if (command === 'fs_write_file') {
+      exists = true;
+      return { revision: 'rev-2' };
+    }
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const document = new EditorDocument('/workspace/sample.txt');
+    await document.ready;
+    exists = false;
+    await document.refresh();
+
+    assert.equal(document.getSnapshot().dirty, false);
+    assert.equal(document.getSnapshot().diskChanged, true);
+    assert.equal(document.getSnapshot().diskMissing, true);
+
+    // 未編集状態でも再作成できること
+    const recreated = await document.resolveConflict(false);
+    assert.equal(recreated, true);
+    assert.equal(document.getSnapshot().diskChanged, false);
+    assert.equal(document.getSnapshot().diskMissing, false);
+    assert.equal(document.getSnapshot().error, undefined);
+  } finally {
+    restore();
+  }
+});

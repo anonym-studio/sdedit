@@ -1,5 +1,6 @@
 import { ChangeSet, Text } from '@codemirror/state';
 import { errorMessage, invoke } from './tauriBridge';
+import { computeTextChanges } from './textDiff';
 
 type FileContent = { content: string; revision: string };
 type Snapshot = {
@@ -11,6 +12,7 @@ type Snapshot = {
   mixedLineEndings: boolean;
   error?: string;
   diskChanged?: boolean;
+  diskMissing?: boolean;
 };
 
 export class EditorDocument {
@@ -26,9 +28,11 @@ export class EditorDocument {
   private pendingSave?: Promise<boolean>;
   private refreshVersion = 0;
 
+  readonly path: string;
   readonly ready: Promise<void>;
 
-  constructor(readonly path: string) {
+  constructor(path: string) {
+    this.path = path;
     this.ready = this.load();
   }
 
@@ -83,21 +87,14 @@ export class EditorDocument {
     const before = this.snapshot.content;
     this.update({
       content: this.savedContent, dirty: false, loaded: true, loading: false,
-      mixedLineEndings, error: undefined, diskChanged: false,
+      mixedLineEndings, error: undefined, diskChanged: false, diskMissing: false,
     });
     if (before !== this.savedContent) {
-      const after = this.savedContent;
-      const commonLimit = Math.min(before.length, after.length);
-      let from = 0;
-      while (from < commonLimit && before[from] === after[from]) from += 1;
-      let suffix = 0;
-      while (suffix < commonLimit - from && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) {
-        suffix += 1;
+      const specs = computeTextChanges(before, this.savedContent);
+      if (specs.length) {
+        const changes = ChangeSet.of(specs, before.length);
+        for (const listener of this.viewListeners) listener(changes, this);
       }
-      const changes = ChangeSet.of({
-        from, to: before.length - suffix, insert: after.slice(from, after.length - suffix),
-      }, before.length);
-      for (const listener of this.viewListeners) listener(changes, this);
     }
   }
 
@@ -126,18 +123,25 @@ export class EditorDocument {
       const { content, revision } = await invoke<FileContent>('fs_read_file', { path: this.path });
       if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
       if (revision === this.revision && !discard) {
-        if (this.snapshot.diskChanged) this.update({ diskChanged: false, error: undefined });
+        if (this.snapshot.diskChanged || this.snapshot.diskMissing) {
+          this.update({ diskChanged: false, diskMissing: false, error: undefined });
+        }
         return;
       }
       if (this.snapshot.dirty && (!discard || previousContent !== this.snapshot.content)) {
-        this.update({ diskChanged: true, error: 'The file changed on disk. Your edits are still in this tab.' });
+        this.update({ diskChanged: true, diskMissing: false, error: 'The file changed on disk. Your edits are still in this tab.' });
       } else {
         this.applyDiskContent(content, revision);
       }
     } catch (error) {
       if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
       const message = errorMessage(error);
-      this.update({ diskChanged: true, error: message === 'not_found' ? 'The file was removed from disk.' : message });
+      const missing = message === 'not_found';
+      this.update({
+        diskChanged: true,
+        diskMissing: missing,
+        error: missing ? 'The file was removed from disk.' : message,
+      });
     }
   }
 
@@ -179,6 +183,11 @@ export class EditorDocument {
         await invoke('fs_write_file', {
           path, content: this.bom + this.snapshot.content.replaceAll('\n', this.newline), expectedRevision: null,
         });
+        this.update({
+          error: this.snapshot.diskMissing
+            ? 'The file was removed from disk.'
+            : 'The file changed on disk. Your edits are still in this tab.',
+        });
         return true;
       }
       const disk = await this.diskVersion();
@@ -186,7 +195,12 @@ export class EditorDocument {
       if (!confirmed) return false;
       return await this.write(this.snapshot.content, disk?.revision ?? null);
     } catch (error) {
-      this.update({ error: errorMessage(error) });
+      const message = errorMessage(error);
+      this.update({
+        error: saveCopy && message === 'conflict'
+          ? 'That destination file already exists. Choose a new file name.'
+          : message,
+      });
       return false;
     }
   }
@@ -199,7 +213,13 @@ export class EditorDocument {
       });
       this.revision = revision;
       this.savedContent = content;
-      this.update({ dirty: this.snapshot.content !== content, mixedLineEndings: false, diskChanged: false });
+      this.update({
+        dirty: this.snapshot.content !== content,
+        mixedLineEndings: false,
+        diskChanged: false,
+        diskMissing: false,
+        error: undefined,
+      });
       return true;
     } catch (error) {
       const message = errorMessage(error);

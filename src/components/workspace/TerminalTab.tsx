@@ -215,9 +215,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (creation) return;
       const initialSize = { cols: terminal.cols, rows: terminal.rows };
       const { shellPath } = getSettings();
-      const launch = params.launch ?? (shellPath ? { program: shellPath, args: [] } : undefined);
+      const launch = params.launch;
+      const shell = launch ? undefined : (shellPath || undefined);
       creation = invoke<string>('pty_create', {
-        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot, launch,
+        cwd, sessionId, ...initialSize, events, fallbackToRoot: params.fallbackToRoot, launch, shell,
       }).then(startedCwd => {
         if (disposed) return;
         ready = true;

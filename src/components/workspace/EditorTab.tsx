@@ -242,12 +242,14 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
           setComparisonError(undefined);
           void file.diskVersion().then(setComparison, error => setComparisonError(errorMessage(error)));
         }}>Compare with Disk</button>
-        {snapshot.dirty && <>
+        {(snapshot.dirty || snapshot.diskMissing) && <>
           <button disabled={snapshot.saving} onClick={() => {
             setCopySaved(false);
             void file.resolveConflict(true).then(setCopySaved);
           }}>Save a Copy…</button>
-          <button disabled={snapshot.saving} onClick={() => void file.resolveConflict(false)}>Replace or Re-create File…</button>
+          <button disabled={snapshot.saving} onClick={() => void file.resolveConflict(false)}>
+            {snapshot.diskMissing ? 'Re-create File…' : 'Replace or Re-create File…'}
+          </button>
         </>}
         <button disabled={snapshot.saving} onClick={() => void file.reload()}>Reload from Disk</button>
       </>}

@@ -1,6 +1,6 @@
 use crate::core::paths::canonicalize;
 use crate::{
-    core::pty_manager::{PtyError, PtyEvent, PtyManager},
+    core::pty_manager::{PtyError, PtyEvent, PtyLaunch, PtyManager},
     Workspace,
 };
 use std::{
@@ -82,7 +82,7 @@ fn stalled_output_resumes_without_terminating_pty_when_acknowledged() {
             80,
             24,
             None,
-            Some(sdedit_control::Launch {
+            PtyLaunch::Program(sdedit_control::Launch {
                 program: "/bin/sh".into(),
                 args: vec!["-c".into(), script],
             }),
@@ -194,6 +194,7 @@ pub async fn pty_create(
     events: Channel<InvokeResponseBody>,
     fallback_to_root: Option<bool>,
     launch: Option<sdedit_control::Launch>,
+    shell: Option<String>,
     workspace: State<'_, Workspace>,
     ptys: State<'_, PtyManager>,
     flows: State<'_, OutputFlows>,
@@ -245,13 +246,18 @@ pub async fn pty_create(
         session_id: session_id.clone(),
         flow,
     };
+    let target = match (launch, shell) {
+        (Some(launch), _) => PtyLaunch::Program(launch),
+        (None, Some(shell)) if !shell.is_empty() => PtyLaunch::Shell(shell),
+        _ => PtyLaunch::DefaultShell,
+    };
     ptys.create(
         session_id,
         &cwd,
         cols,
         rows,
         control,
-        launch,
+        target,
         move |event| {
             let registration = &registration;
             if let PtyEvent::Output { data } = &event {
