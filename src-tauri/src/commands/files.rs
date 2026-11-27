@@ -49,6 +49,48 @@ pub(crate) async fn fs_create_dir(
 }
 
 #[tauri::command]
+pub(crate) async fn fs_rename(
+    workspace: State<'_, Workspace>,
+    from: PathBuf,
+    to: PathBuf,
+) -> Result<(), String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::rename(root.as_deref().ok_or("No workspace is open.")?, &from, &to)
+}
+
+#[tauri::command]
+pub(crate) async fn fs_remove(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<bool, String> {
+    let root = workspace
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("No workspace is open.")?;
+    let target = files::mutation_target(&root, &path)?;
+    if !app
+        .dialog()
+        .message(format!(
+            "Permanently delete this item and any contents?\n\n{}",
+            target.display()
+        ))
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+    {
+        return Ok(false);
+    }
+    let active = workspace.0.lock().map_err(|error| error.to_string())?;
+    if active.as_ref() != Some(&root) {
+        return Err("The workspace has changed.".into());
+    }
+    files::remove(&root, &target)?;
+    Ok(true)
+}
+
+#[tauri::command]
 pub(crate) async fn fs_find_files(
     workspace: State<'_, Workspace>,
     query: String,

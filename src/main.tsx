@@ -121,7 +121,7 @@ function App() {
   const [selected, setSelected] = useState(new Set<string>());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
-  const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind }>();
+  const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const workspace = useRef<WorkspaceHandle>(null);
@@ -345,6 +345,21 @@ function App() {
     setExpanded(next);
   }
 
+  function refreshAfterMutation(path: string) {
+    workspace.current?.refreshFiles(new Set([path]));
+    setSelected(new Set());
+    void readDirectory(parentPath(path), true);
+  }
+
+  async function removeEntry(path: string) {
+    const currentGeneration = generation.current;
+    try {
+      if (await invoke<boolean>('fs_remove', { path }) && currentGeneration === generation.current) refreshAfterMutation(path);
+    } catch (error) {
+      if (currentGeneration === generation.current) setError(errorMessage(error));
+    }
+  }
+
   function showExplorerMenu(event: MouseEvent<HTMLElement>, file?: FileNode) {
     if (!root) return;
     const target = file?.path ?? root;
@@ -360,6 +375,12 @@ function App() {
         label: file.isDirectory ? (expanded.has(target) ? 'Collapse Folder' : 'Expand Folder') : 'Open File',
         run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
       }] : []),
+      ...(file ? [
+        { label: 'Rename…', run: () => setCreateEntry({
+          parent: parentPath(target), kind: file.isDirectory ? 'folder' : 'file', renameFrom: file,
+        }) },
+        { label: 'Delete…', run: () => void removeEntry(target) },
+      ] : []),
       { label: 'New File…', run: () => beginCreate('file', parent) },
       { label: 'New Folder…', run: () => beginCreate('folder', parent) },
       { label: 'Copy Absolute Path', run: () => copy(target) },
@@ -430,7 +451,8 @@ function App() {
             setExpanded(previous => new Set([...previous, createEntry.parent]));
           }
           void readDirectory(createEntry.parent);
-          if (createEntry.kind === 'file') workspace.current?.openFile(entry);
+          if (createEntry.renameFrom) refreshAfterMutation(createEntry.renameFrom.path);
+          else if (createEntry.kind === 'file') workspace.current?.openFile(entry);
           setCreateEntry(undefined);
         }} />}
     </>

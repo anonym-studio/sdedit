@@ -3,17 +3,18 @@ import { errorMessage, invoke } from '../../services/tauriBridge';
 
 export type EntryKind = 'file' | 'folder';
 
-export function CreateEntry({ parent, kind, onCreate, onClose }: {
+export function CreateEntry({ parent, kind, renameFrom, onCreate, onClose }: {
   parent: string;
   kind: EntryKind;
+  renameFrom?: { path: string; name: string };
   onCreate(entry: { name: string; path: string }): void;
   onClose(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(renameFrom?.name ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const title = kind === 'file' ? 'New File' : 'New Folder';
+  const title = renameFrom ? 'Rename' : kind === 'file' ? 'New File' : 'New Folder';
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   async function create() {
@@ -27,7 +28,9 @@ export function CreateEntry({ parent, kind, onCreate, onClose }: {
     setBusy(true);
     setError(undefined);
     try {
-      if (kind === 'file') {
+      if (renameFrom) {
+        if (path !== renameFrom.path) await invoke('fs_rename', { from: renameFrom.path, to: path });
+      } else if (kind === 'file') {
         await invoke('fs_write_file', { path, content: '', expectedRevision: null });
       } else {
         await invoke('fs_create_dir', { path });
@@ -48,7 +51,7 @@ export function CreateEntry({ parent, kind, onCreate, onClose }: {
       {error && <p role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" onClick={onClose} disabled={busy}>Cancel</button>
-        <button className="button-primary" type="submit" disabled={busy}>Create</button>
+        <button className="button-primary" type="submit" disabled={busy}>{renameFrom ? 'Rename' : 'Create'}</button>
       </div>
     </form>
   </dialog>;

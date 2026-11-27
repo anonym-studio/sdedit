@@ -284,6 +284,8 @@ fn main() {
             resolve_terminal_file,
             fs_write_file,
             fs_create_dir,
+            fs_rename,
+            fs_remove,
             fs_find_files,
             commands::search::search_text,
             commands::language::language_project,

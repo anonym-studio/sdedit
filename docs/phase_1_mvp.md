@@ -25,7 +25,7 @@
 
 ### Step 3: ファイルツリー & 軽量コードエディタ（CodeMirror 6）
 * [x] `fs_read_dir`、`fs_read_file`、`fs_write_file`、`fs_create_dir` と、Explorer での展開・折りたたみ、新規ファイル／フォルダー作成。
-* [ ] `fs_rename`、`fs_remove` と、Explorer での名前変更・削除。
+* [x] `fs_rename`、`fs_remove` と、Explorer での名前変更・削除。
 * [x] CodeMirror 6 ベースの `EditorTab` 実装（共通編集操作、行番号、検索・置換、保存 `Cmd/Ctrl+S`、未保存インジケータ）。
 * [x] 仮開きタブ（シングルクリック）と通常タブ（ダブルクリック／編集で仮開きを解除）の挙動実装。
 * [ ] 要件定義の対象言語向けに、ハイライト、インデント、折りたたみ、コメント切り替え、構文診断を同梱する。

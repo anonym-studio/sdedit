@@ -106,6 +106,82 @@ pub(crate) fn create_directory(root: &Path, path: &Path) -> Result<(), String> {
     fs::create_dir(resolve_new(root, path)?).map_err(io_error)
 }
 
+pub(crate) fn mutation_target(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let target = resolve_new(root, path)?;
+    let metadata = fs::symlink_metadata(&target).map_err(io_error)?;
+    if metadata.file_type().is_symlink() {
+        return Err("Symbolic links cannot be renamed or removed from Explorer.".into());
+    }
+    Ok(target)
+}
+
+pub(crate) fn rename(root: &Path, from: &Path, to: &Path) -> Result<(), String> {
+    let from = mutation_target(root, from)?;
+    let to = resolve_new(root, to)?;
+    rename_without_replace(&from, &to).map_err(io_error)
+}
+
+pub(crate) fn remove(root: &Path, path: &Path) -> Result<(), String> {
+    let path = mutation_target(root, path)?;
+    if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+    .map_err(io_error)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn rename_without_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // Both paths are nul-terminated and remain valid throughout the syscall.
+    let result = unsafe {
+        #[cfg(target_os = "macos")]
+        let result = libc::renameatx_np(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_EXCL,
+        );
+        #[cfg(target_os = "linux")]
+        let result = libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        );
+        result
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
+fn rename_without_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let from: Vec<_> = from.as_os_str().encode_wide().chain([0]).collect();
+    let to: Vec<_> = to.as_os_str().encode_wide().chain([0]).collect();
+    if from[..from.len() - 1].contains(&0) || to[..to.len() - 1].contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // Zero flags makes an existing destination an error.
+    if unsafe {
+        windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
+    } != 0
+    {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FileMatch {
@@ -229,6 +305,32 @@ pub(crate) fn write(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_keeps_existing_destinations_and_remove_rejects_workspace_root() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let from = root.join("from");
+        let occupied = root.join("occupied");
+        let renamed = root.join("renamed");
+        fs::create_dir(&from).unwrap();
+        fs::write(from.join("child.txt"), "source").unwrap();
+        fs::create_dir(&occupied).unwrap();
+        assert!(rename(&root, &from, &occupied).is_err());
+        assert!(occupied.is_dir());
+        assert!(from.join("child.txt").is_file());
+        assert!(remove(&root, &root).is_err());
+        assert!(rename(&root, &root, &renamed).is_err());
+        rename(&root, &from, &renamed).unwrap();
+        assert!(!from.exists());
+        assert_eq!(
+            fs::read_to_string(renamed.join("child.txt")).unwrap(),
+            "source"
+        );
+        remove(&root, &renamed).unwrap();
+        assert!(!renamed.exists());
+        assert!(occupied.is_dir());
+    }
 
     #[cfg(unix)]
     #[test]
