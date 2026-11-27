@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GitBranch, RefreshCw } from 'lucide-react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
@@ -27,7 +27,8 @@ function diffLines(patch: string) {
   });
 }
 
-export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSource: (location: SourceLocation) => void }>) {
+export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; openSource: (location: SourceLocation) => void }>) {
+  const [visible, setVisible] = useState(() => api.isVisible);
   const [version, setVersion] = useState(0);
   const [layer, setLayer] = useState<Layer>('worktree');
   const [status, setStatus] = useState<GitStatus>();
@@ -40,6 +41,9 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
   const [mutationError, setMutationError] = useState<string>();
   const [patchError, setPatchError] = useState<string>();
   const [gitTrusted, setGitTrusted] = useState<boolean>();
+  const pendingRefresh = useRef(false);
+  const statusInFlight = useRef(false);
+  const patchTargetKey = useRef<string>('');
   const files = layer === 'compare' ? undefined : status?.files.filter(file => layer === 'worktree' ? file.worktree !== ' ' : file.index !== ' ' && file.index !== '?');
   const file = files?.find(candidate => candidate.path === selected) ?? files?.[0];
   const source = layer === 'compare'
@@ -48,7 +52,20 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
   const canCompare = layer === 'compare' && Boolean(before && after);
 
   useEffect(() => {
+    const subscription = api.onDidVisibilityChange(({ isVisible }) => {
+      setVisible(isVisible);
+      if (isVisible && pendingRefresh.current) {
+        pendingRefresh.current = false;
+        setVersion(current => current + 1);
+      }
+    });
+    return () => subscription.dispose();
+  }, [api]);
+
+  useEffect(() => {
+    if (!visible) return;
     let cancelled = false;
+    statusInFlight.current = true;
     setStatusError(undefined);
     void invoke<boolean>('git_is_enabled').then(enabled => {
       if (!cancelled) setGitTrusted(enabled);
@@ -56,23 +73,47 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
     }).then(
       value => { if (!cancelled) setStatus(value); },
       error => { if (!cancelled) { setStatus(undefined); setStatusError(errorMessage(error)); } },
-    );
+    ).finally(() => {
+      statusInFlight.current = false;
+      if (!cancelled && pendingRefresh.current) {
+        pendingRefresh.current = false;
+        setVersion(current => current + 1);
+      }
+    });
     return () => { cancelled = true; };
-  }, [version]);
+  }, [version, visible]);
 
   const root = params.root;
   useEffect(() => {
     let disposed = false;
     let timer: number | undefined;
-    const gitSubscription = listen<string>('git:changed', ({ payload }) => {
-      if (!disposed && payload === root) setVersion(current => current + 1);
-    });
-    const fsSubscription = listen<{ root: string }>('fs:changed', ({ payload }) => {
-      if (disposed || payload.root !== root || timer !== undefined) return;
-      timer = window.setTimeout(() => {
+    const scheduleRefresh = (immediate: boolean) => {
+      if (disposed) return;
+      if (!visible || statusInFlight.current) {
+        pendingRefresh.current = true;
+        return;
+      }
+      if (immediate) {
+        window.clearTimeout(timer);
         timer = undefined;
         setVersion(current => current + 1);
+        return;
+      }
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (!visible || statusInFlight.current) {
+          pendingRefresh.current = true;
+        } else {
+          setVersion(current => current + 1);
+        }
       }, 150);
+    };
+    const gitSubscription = listen<string>('git:changed', ({ payload }) => {
+      if (payload === root) scheduleRefresh(true);
+    });
+    const fsSubscription = listen<{ root: string }>('fs:changed', ({ payload }) => {
+      if (payload.root === root) scheduleRefresh(false);
     });
     for (const subscription of [gitSubscription, fsSubscription]) void subscription.catch(() => undefined);
     return () => {
@@ -82,7 +123,7 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
         void subscription.then(unlisten => unlisten()).catch(() => undefined);
       }
     };
-  }, [root]);
+  }, [root, visible]);
 
   async function enableGit() {
     setBusy(true);
@@ -124,8 +165,13 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
   const filePath = file?.path;
   const untracked = file?.worktree === '?';
   useEffect(() => {
+    if (!visible) return;
     let cancelled = false;
-    setPatch(undefined);
+    const nextKey = `${layer}\0${filePath ?? ''}\0${untracked ? '1' : '0'}\0${before ?? ''}\0${after ?? ''}\0${gitTrusted ? '1' : '0'}`;
+    if (patchTargetKey.current !== nextKey) {
+      patchTargetKey.current = nextKey;
+      setPatch(undefined);
+    }
     setPatchError(undefined);
     const request = gitTrusted && (layer === 'compare'
       ? before && after && invoke<string>('git_compare_files', { before, after })
@@ -135,9 +181,11 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
         value => { if (!cancelled) setPatch(value); },
         error => { if (!cancelled) setPatchError(errorMessage(error)); },
       );
+    } else if (!filePath && !canCompare) {
+      setPatch(undefined);
     }
     return () => { cancelled = true; };
-  }, [filePath, layer, untracked, before, after, version, gitTrusted]);
+  }, [filePath, layer, untracked, before, after, version, gitTrusted, visible, canCompare]);
 
   if (gitTrusted === false) return <section className="diff-panel" aria-label="Git Changes">
     <p className="notice">Trust this folder to use Git. Git settings can run local programs.</p>

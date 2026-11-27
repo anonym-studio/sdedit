@@ -22,8 +22,8 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 
 | 項目 | 追加した実装 | 残りと不具合 |
 | --- | --- | --- |
-| Git と差分 | フォルダーを信頼するまで Git を無効化。`core.fsmonitor` を無効化。差分タブをファイル変更で更新 | 端末の Git 操作が反映されない（N3）。更新で表示が消える（N7）。信頼の表示（N15） |
-| 言語機能と Problems | 読み込み中の再帰を廃止。診断中も前の結果を表示 | 全変更で解析を無効化（N8）。ワーカーの終了は未実装 |
+| Git と差分 | フォルダーを信頼するまで Git を無効化。`core.fsmonitor` を無効化。差分タブをファイル変更で更新。Git 状態監視（N3）と差分表示維持・非表示時保留（N7）を実装 | 信頼の表示（N15）。デスクトップ実機確認 |
+| 言語機能と Problems | 読み込み中の再帰を廃止。診断中も前の結果を表示。対象ファイル限定の無効化と読み込み中リトライを実装（N8） | ワーカーの終了（L2）は未実装 |
 | ターミナル | 出力の集約、バイナリ転送、流量制御。非表示端末の WebGL 解放。Unix のプロセスグループ終了。起動直後の入力の保持 | 停滞で無応答（N1、最優先）。入力の遅れ（N10）。終了の猶予（N12）。Windows の子プロセス |
 | メタデータ | プロセス一覧の共有 | `lsof` のキャッシュが効かない（N11） |
 | ローカル制御 | 遅れて届く要求を処理し、要求全体に期限を設定 | ペイン ID の返却、一覧、権限の方針が未着手 |
@@ -66,3 +66,4 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - Windows x64 の検証用 ZIP の初回ビルドが通過した。成果物をダウンロードし、同じディレクトリにある `sdedit.exe` が GUI 用、`wsctl.exe` がコンソール用の x86-64 PE32+ 実行ファイルであることを確認した。Windows でのアプリ起動と画面操作の確認は残る。[検証用 ZIP](https://github.com/anonym-studio/sdedit/actions/runs/45909989645/artifacts/15159864405)
 - N1（P0）と N2（P1）を修正した。`OutputFlow::reserve` の 10 秒タイムアウトを撤廃して明示的な受信確認または終了まで待機するようにし、`stalled_output_resumes_without_terminating_pty_when_acknowledged` でウィンドウ到達後の再開を検証した。また、端末フォーカス時のペイン分割（`Alt+Shift+矢印`）・前後移動（`Alt+PageUp/PageDown`）を `matchPaneShortcut` に統合して `terminalIntercept` 対象とし、設定（`terminalPaneShortcuts`）での無効化とコマンドパレット・メニューへの前後移動追加を行い、`tests/keybindingService.test.mjs` を `npm run check` に組み込んだ。デスクトップ実機での操作確認と各 OS の CI 実行は残る。
 - N5・N6・N4（いずれも P1）を修正した。N5 は上書き解決成功時のエラー消去、別名保存の既存ファイル衝突時の専用メッセージ、外部削除された未編集タブの再作成・別名保存対応を追加した。N6 は `src/services/textDiff.ts` で行単位の差分から複数変更を生成するようにし、先頭・末尾の同時外部変更でも中間の未変更行のカーソル位置を保持できるようにした（`tests/editorDocument.test.mjs` を追加し `npm run check` に組み込んだ）。N4 は `PtyLaunch` により任意プログラム起動と設定シェル起動を分離し、Unix の指定シェルをログインシェル（`-l`）として起動するようにした（Windows の PowerShell 指定時も既定と同様の CWD 通知付き）。デスクトップ実機での確認と各 OS の CI 実行は残る。
+- D2 の方針に沿って N3・N7・N8（いずれも P1）を修正した。N3 は `file_watcher.rs` で `.git` の状態ファイル（`HEAD` / `index` / `refs` 等）およびリンク済み Worktree の `gitdir`・`commondir` を分類監視して `git:changed` を配信するようにし、Rust 単体テストを追加した。N7 は `DiffTab.tsx` で非表示中の更新保留、取得中通知の集約、同一対象更新時の差分表示維持を実装した。N8 は `src/services/workspaceChanges.ts` で TypeScript/JavaScript のソースと設定ファイル以外の変更・ビルド生成物による言語プロジェクト無効化を除外し、`languageService.ts` の読み込み中競合も再試行するようにした（`tests/workspaceChanges.test.mjs` を追加）。デスクトップ実機での操作確認と各 OS の CI 実行は残る。

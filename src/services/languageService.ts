@@ -83,13 +83,20 @@ export class WorkspaceLanguageService {
   ): Promise<LanguageActions[Action]['output']> {
     const path = document ? this.relativePath(document.path) : '';
     if (path === undefined) throw new Error('File is outside the current language project.');
-    const project = this.project ??= invoke<LanguageProject>('language_project');
-    const snapshot = await project.catch(error => {
-      if (this.project === project) this.project = undefined;
-      throw error;
-    });
-    if (this.disposed) throw new Error('Language project was closed.');
-    if (this.project !== project) throw new Error('The language project changed during loading.');
+    let snapshot: LanguageProject | undefined;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const project = this.project ??= invoke<LanguageProject>('language_project');
+      const loaded = await project.catch(error => {
+        if (this.project === project) this.project = undefined;
+        throw error;
+      });
+      if (this.disposed) throw new Error('Language project was closed.');
+      if (this.project === project) {
+        snapshot = loaded;
+        break;
+      }
+    }
+    if (!snapshot) throw new Error('The language project changed during loading.');
     const overlays: ProjectFile[] = [];
     for (const other of this.documents()) {
       if (other === document || !other.getSnapshot().loaded) continue;

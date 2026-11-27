@@ -18,6 +18,7 @@ import { parentPath } from '../../services/filePaths';
 import type { RenamePlan } from '../../services/languageProtocol';
 import { readWorkspaceState, workspacePathContains, writeWorkspaceState } from '../../services/workspaceState';
 import { WorkspaceLanguageService } from '../../services/languageService';
+import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
 
 const tabComponents = { workspace: FileTab };
@@ -393,7 +394,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       return true;
     },
     refreshFiles(paths) {
-      languageService?.invalidate();
+      if (root && affectsLanguageProject(root, paths)) languageService?.invalidate();
       for (const file of openDocuments()) {
         const parent = parentPath(file.path);
         if (paths.has(file.path) || paths.has(parent) || [...paths].some(path =>
