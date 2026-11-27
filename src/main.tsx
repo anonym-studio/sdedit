@@ -9,7 +9,7 @@ import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readWorkspaceState } from './services/workspaceState';
-import { canHandleKey } from './services/keybindingService';
+import { canHandleKey, matchesCommandShortcut } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
@@ -155,12 +155,12 @@ function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mac = /Mac/.test(navigator.platform);
-      const command = mac ? event.metaKey : event.ctrlKey;
-      if (!command || event.altKey || event.code !== 'KeyP' || createEntry || choosing || quickOpen || paletteOpen) return;
-      if (!canHandleKey(event, { terminalIntercept: mac || event.shiftKey })) return;
-      if (!event.shiftKey && !root) return;
+      if (createEntry || choosing || quickOpen || paletteOpen) return;
+      const palette = matchesCommandShortcut(event, 'palette', mac);
+      if (!palette && (!root || !matchesCommandShortcut(event, 'quick-open', mac))) return;
+      if (!canHandleKey(event, { terminalIntercept: mac || palette })) return;
       event.preventDefault();
-      if (event.shiftKey) setPaletteOpen(true);
+      if (palette) setPaletteOpen(true);
       else setQuickOpen(true);
     };
     window.addEventListener('keydown', onKey, true);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { getSettings, saveSettings, terminalSettingLimits, type Settings } from '../../services/settings';
+import { platformShortcuts } from '../../services/keybindingService';
 import { errorMessage } from '../../services/tauriBridge';
 
 export function SettingsTab() {
@@ -77,5 +78,14 @@ export function SettingsTab() {
       {error && <p role="alert">{error}</p>}
       {saved && <p role="status">{labels.saved}</p>}
     </form>
+    <section className="settings-form" aria-label={labels.shortcuts}>
+      <h3>{labels.shortcuts}</h3>
+      <dl className="settings-shortcuts">
+        {platformShortcuts(/Mac/.test(navigator.platform)).map(({ id, shortcut }) => <div key={id}>
+          <dt>{labels[id]}</dt>
+          <dd><kbd>{shortcut}</kbd></dd>
+        </div>)}
+      </dl>
+    </section>
   </section>;
 }

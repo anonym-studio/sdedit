@@ -1,4 +1,4 @@
-import { canHandleKey } from '../../services/keybindingService';
+import { canHandleKey, matchesCommandShortcut } from '../../services/keybindingService';
 import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
 import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
@@ -434,11 +434,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       const mac = /Mac/.test(navigator.platform);
       const command = mac ? event.metaKey : event.ctrlKey;
       const direction = splitKeys[event.key];
-      if (root && command && event.shiftKey && !event.altKey && event.code === 'KeyF' && canHandleKey(event, { terminalIntercept: mac })) {
+      if (root && matchesCommandShortcut(event, 'search', mac) && canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         addTab('search');
-      } else if (command && event.shiftKey && !event.altKey && event.code === 'KeyJ' && unread.size && canHandleKey(event, { terminalIntercept: true })) {
+      } else if (matchesCommandShortcut(event, 'next-attention', mac) && unread.size && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         nextAttention();
@@ -453,11 +453,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
         if (event.key === 'PageUp') api.activatePrevious();
         else api.activateNext();
-      } else if (command && !event.altKey && event.shiftKey && event.code === 'KeyZ' && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
+      } else if (matchesCommandShortcut(event, 'zoom-pane', mac) && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         toggleMaximize();
-      } else if (command && !event.altKey && !event.shiftKey && event.code === 'KeyB' && toggleSidebar &&
+      } else if (matchesCommandShortcut(event, 'toggle-explorer', mac) && toggleSidebar &&
         canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();

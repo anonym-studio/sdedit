@@ -293,3 +293,18 @@ html, body { overflow: hidden; }
   width: min(30rem, 100%);
   font-family: monospace;
 }
+
+.settings-shortcuts {
+  margin: 0;
+}
+
+.settings-shortcuts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.25rem;
+}
+
+.settings-shortcuts dd {
+  margin: 0;
+}
