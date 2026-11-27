@@ -63,7 +63,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     const sessionId = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
     api.updateParameters({ sessionId });
     const events = new Channel<PtyEvent>();
-    const decoder = new TerminalOutputDecoder();
+    let decoder: TerminalOutputDecoder | undefined;
+    let captureToken: object | undefined;
     const output = params.output;
     const channel = `Terminal ${api.id}`;
     function log(text: string) { output?.append(sessionId, channel, text); }
@@ -160,10 +161,15 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     };
     events.onmessage = event => {
       if (disposed) return;
+      const capture = output?.terminalCapture();
+      if (capture !== captureToken) {
+        captureToken = capture;
+        decoder = capture ? new TerminalOutputDecoder() : undefined;
+      }
       if (event.type === 'output') {
         const bytes = Uint8Array.from(event.data);
         terminal.write(bytes);
-        if (output) log(decoder.decode(bytes));
+        if (decoder) log(decoder.decode(bytes));
       } else {
         exited = true;
         startupInput.length = 0;
@@ -171,7 +177,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         terminal.writeln('\r\n' + message, () => {
           if (!disposed) notify(event.exitCode ? 'error' : 'completed', message);
         });
-        if (output) log(decoder.decode() + '\n' + message + '\n');
+        if (decoder) log(decoder.decode() + '\n' + message + '\n');
       }
     };
 
