@@ -3,9 +3,24 @@ export type IndentSetting = {
   size: number;
 };
 
+export function isJsoncFile(fileName: string): boolean {
+  const base = (fileName.toLowerCase().split(/[/\\]/).at(-1) ?? '').trim();
+  return base.endsWith('.jsonc') ||
+    base === 'tsconfig.json' ||
+    base === 'jsconfig.json' ||
+    /^tsconfig\.[^/]+\.json$/.test(base) ||
+    /^jsconfig\.[^/]+\.json$/.test(base);
+}
+
 export function languageDisplayName(fileName: string): string {
   const lower = fileName.toLowerCase();
   const base = lower.split(/[/\\]/).at(-1) ?? lower;
+  if (isJsoncFile(base)) return 'JSON with Comments';
+  if (base === 'dockerfile' || base.startsWith('dockerfile.')) return 'Dockerfile';
+  if (base === 'makefile' || base === 'gnumakefile') return 'Makefile';
+  if (base === '.env' || base.startsWith('.env.') || base === '.editorconfig') return 'INI / Env';
+  if (base === '.gitignore' || base === '.dockerignore' || base === '.npmignore') return 'Ignore';
+
   const extension = base.includes('.') ? base.split('.').at(-1) : '';
   switch (extension) {
     case 'ts':
@@ -48,6 +63,42 @@ export function languageDisplayName(fileName: string): string {
     case 'bashrc':
     case 'zshrc':
       return 'Shell';
+    case 'dockerfile':
+      return 'Dockerfile';
+    case 'mk':
+      return 'Makefile';
+    case 'c':
+    case 'h':
+      return 'C';
+    case 'cc':
+    case 'cpp':
+    case 'cxx':
+    case 'hpp':
+    case 'hh':
+      return 'C++';
+    case 'java':
+      return 'Java';
+    case 'sql':
+      return 'SQL';
+    case 'xml':
+    case 'svg':
+    case 'plist':
+      return 'XML';
+    case 'diff':
+    case 'patch':
+      return 'Diff';
+    case 'ini':
+    case 'cfg':
+    case 'conf':
+    case 'properties':
+      return 'INI / Env';
+    case 'ps1':
+    case 'psm1':
+      return 'PowerShell';
+    case 'rb':
+      return 'Ruby';
+    case 'lua':
+      return 'Lua';
     default:
       return 'Plain Text';
   }
@@ -55,8 +106,10 @@ export function languageDisplayName(fileName: string): string {
 
 export function defaultIndentForFile(fileName: string): IndentSetting {
   const lang = languageDisplayName(fileName);
-  if (lang === 'Go') return { kind: 'tabs', size: 4 };
-  if (lang === 'Python' || lang === 'Rust') return { kind: 'spaces', size: 4 };
+  if (lang === 'Go' || lang === 'Makefile') return { kind: 'tabs', size: 4 };
+  if (lang === 'Python' || lang === 'Rust' || lang === 'Java' || lang === 'C' || lang === 'C++') {
+    return { kind: 'spaces', size: 4 };
+  }
   return { kind: 'spaces', size: 2 };
 }
 

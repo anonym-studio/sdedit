@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { matchesCommandShortcut, matchPaneShortcut } from '../src/services/keybindingService.ts';
+import { matchesCommandShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../src/services/keybindingService.ts';
 
 function keyEvent(overrides = {}) {
   return {
@@ -77,4 +77,23 @@ test('pane zoom uses Cmd/Ctrl+Shift+M so Cmd/Ctrl+Shift+Z remains available for 
   assert.equal(matchesCommandShortcut(zoomMac, 'zoom-pane', true), true);
   assert.equal(matchesCommandShortcut(redoLinux, 'zoom-pane', false), false);
   assert.equal(matchesCommandShortcut(zoomLinux, 'zoom-pane', false), true);
+});
+
+test('close-tab, save-all, and Ctrl+Tab switching match expected shortcuts (B7)', () => {
+  assert.equal(
+    matchesCommandShortcut({ code: 'KeyW', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, 'close-tab', true),
+    true,
+  );
+  assert.equal(
+    matchesCommandShortcut({ code: 'KeyS', metaKey: true, ctrlKey: false, altKey: true, shiftKey: false }, 'save-all', true),
+    true,
+  );
+  assert.equal(
+    matchTabSwitchShortcut({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: 'Tab', defaultPrevented: false, isComposing: false }),
+    'next',
+  );
+  assert.equal(
+    matchTabSwitchShortcut({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, key: 'Tab', defaultPrevented: false, isComposing: false }),
+    'previous',
+  );
 });

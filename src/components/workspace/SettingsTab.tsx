@@ -4,6 +4,7 @@ import {
   getSettings,
   saveSettings,
   terminalSettingLimits,
+  type AutoSaveMode,
   type CodeTheme,
   type Settings,
   type TerminalThemeName,
@@ -22,6 +23,9 @@ export function SettingsTab() {
   const [editorFontFamily, setEditorFontFamily] = useState(initial.editorFontFamily);
   const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
   const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
+  const [editorTrimTrailingWhitespace, setEditorTrimTrailingWhitespace] = useState(initial.editorTrimTrailingWhitespace);
+  const [editorInsertFinalNewline, setEditorInsertFinalNewline] = useState(initial.editorInsertFinalNewline);
+  const [editorAutoSave, setEditorAutoSave] = useState<AutoSaveMode>(initial.editorAutoSave);
   const [fontSize, setFontSize] = useState(String(initial.fontSize));
   const [terminalFontFamily, setTerminalFontFamily] = useState(initial.terminalFontFamily);
   const [scrollback, setScrollback] = useState(String(initial.scrollback));
@@ -43,6 +47,9 @@ export function SettingsTab() {
     setEditorFontFamily(current.editorFontFamily);
     setEditorWordWrap(current.editorWordWrap);
     setEditorRenderWhitespace(current.editorRenderWhitespace);
+    setEditorTrimTrailingWhitespace(current.editorTrimTrailingWhitespace);
+    setEditorInsertFinalNewline(current.editorInsertFinalNewline);
+    setEditorAutoSave(current.editorAutoSave);
     setFontSize(String(current.fontSize));
     setTerminalFontFamily(current.terminalFontFamily);
     setScrollback(String(current.scrollback));
@@ -80,6 +87,9 @@ export function SettingsTab() {
                 editorFontFamily,
                 editorWordWrap,
                 editorRenderWhitespace,
+                editorTrimTrailingWhitespace,
+                editorInsertFinalNewline,
+                editorAutoSave,
                 fontSize: Number(fontSize),
                 terminalFontFamily,
                 scrollback: Number(scrollback),
@@ -165,6 +175,13 @@ export function SettingsTab() {
                     onChange={event => setEditorFontFamily(event.target.value)}
                   />
                 </label>
+                <label>
+                  <span>{labels.editorAutoSave}</span>
+                  <select value={editorAutoSave} onChange={event => setEditorAutoSave(event.target.value as AutoSaveMode)}>
+                    <option value="off">{labels.autoSaveOff}</option>
+                    <option value="onFocusChange">{labels.autoSaveOnFocusChange}</option>
+                  </select>
+                </label>
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorWordWrap} onChange={event => setEditorWordWrap(event.target.checked)} />
                   <span>{labels.editorWordWrap}</span>
@@ -172,6 +189,14 @@ export function SettingsTab() {
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorRenderWhitespace} onChange={event => setEditorRenderWhitespace(event.target.checked)} />
                   <span>{labels.editorRenderWhitespace}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorTrimTrailingWhitespace} onChange={event => setEditorTrimTrailingWhitespace(event.target.checked)} />
+                  <span>{labels.editorTrimTrailingWhitespace}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorInsertFinalNewline} onChange={event => setEditorInsertFinalNewline(event.target.checked)} />
+                  <span>{labels.editorInsertFinalNewline}</span>
                 </label>
               </fieldset>
 

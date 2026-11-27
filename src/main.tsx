@@ -151,6 +151,18 @@ function App() {
     return subscribeSettings(applyTheme);
   }, []);
 
+  // Tauri / WebView 標準の右クリックメニュー（Reload 等）を抑止し、入力欄の編集メニューだけ許可する
+  useEffect(() => {
+    const suppressNativeContextMenu = (event: globalThis.MouseEvent) => {
+      if (event.defaultPrevented) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable="true"]')) return;
+      event.preventDefault();
+    };
+    window.addEventListener('contextmenu', suppressNativeContextMenu);
+    return () => window.removeEventListener('contextmenu', suppressNativeContextMenu);
+  }, []);
+
   useEffect(() => {
     if (!window.__TAURI__) return;
     let disposed = false;

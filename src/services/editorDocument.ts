@@ -1,6 +1,21 @@
 import { ChangeSet, Text } from '@codemirror/state';
+import { getSettings } from './settings';
 import { errorMessage, invoke } from './tauriBridge';
 import { computeTextChanges } from './textDiff';
+
+export function formatContentOnSave(
+  content: string,
+  options: { trimTrailingWhitespace: boolean; insertFinalNewline: boolean },
+) {
+  let next = content;
+  if (options.trimTrailingWhitespace) {
+    next = next.replace(/[ \t]+(?=\n|$)/g, '');
+  }
+  if (options.insertFinalNewline && next.length > 0 && !next.endsWith('\n')) {
+    next += '\n';
+  }
+  return next;
+}
 
 type FileContent = { content: string; revision: string };
 type Snapshot = {
@@ -176,6 +191,17 @@ export class EditorDocument {
   save(): Promise<boolean> {
     if (this.pendingSave) return this.pendingSave;
     if (!this.snapshot.dirty) return Promise.resolve(true);
+    const settings = getSettings();
+    const formatted = formatContentOnSave(this.snapshot.content, {
+      trimTrailingWhitespace: settings.editorTrimTrailingWhitespace,
+      insertFinalNewline: settings.editorInsertFinalNewline,
+    });
+    if (formatted !== this.snapshot.content) {
+      const specs = computeTextChanges(this.snapshot.content, formatted);
+      if (specs.length) {
+        this.edit(ChangeSet.of(specs, this.snapshot.content.length), formatted, undefined);
+      }
+    }
     const content = this.snapshot.content;
     this.update({ saving: true, error: undefined });
     this.pendingSave = this.finishSave(this.write(content));

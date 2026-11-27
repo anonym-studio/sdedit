@@ -1,6 +1,6 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
-import { Save } from 'lucide-react';
+import { RefreshCw, Save } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
@@ -11,7 +11,7 @@ import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { editorLanguage } from '../../services/editorLanguage';
-import { detectIndentation, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
+import { detectIndentation, isJsoncFile, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
 import { createEditorAppearance } from '../../services/editorThemes';
 import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
 import { clearActiveEditorStatus, setActiveEditorStatus } from '../../services/statusBarStore';
@@ -219,6 +219,13 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
         editor.focus();
       }
     });
+    const onBlur = () => {
+      const current = file.getSnapshot();
+      if (getSettings().editorAutoSave === 'onFocusChange' && current.dirty && !current.diskChanged && !current.saving) {
+        void file.save();
+      }
+    };
+    editor.contentDOM.addEventListener('blur', onBlur);
     if (api.isActive) {
       publishStatus(editor);
       editor.focus();
@@ -226,11 +233,17 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
 
     let disposed = false;
     void editorLanguage(name).then(support => {
-      if (!disposed && support) editor.dispatch({ effects: language.reconfigure([support, linter(editor => [...syntaxDiagnostics(editor), ...typeDiagnostics.current])]) });
+      if (!disposed && support) {
+        const extensions = isJsoncFile(name)
+          ? [support]
+          : [support, linter(editor => [...syntaxDiagnostics(editor), ...typeDiagnostics.current])];
+        editor.dispatch({ effects: language.reconfigure(extensions) });
+      }
     }).catch(() => undefined);
 
     return () => {
       disposed = true;
+      editor.contentDOM.removeEventListener('blur', onBlur);
       activeChange.dispose();
       unsubscribeDoc();
       unsubscribeSettings();
@@ -321,9 +334,15 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
     {snapshot.mixedLineEndings && <p className="notice">Mixed line endings will be normalized on save.</p>}
     {snapshot.loaded && <>
       <div className="editor-toolbar">
-        <button disabled={!snapshot.dirty || snapshot.saving} onClick={() => void file.save()}>
-          <Save aria-hidden="true" />{snapshot.saving ? 'Saving…' : 'Save'}
-        </button>
+        <div className="editor-toolbar-primary">
+          <button disabled={!snapshot.dirty || snapshot.saving} onClick={() => void file.save()}>
+            <Save aria-hidden="true" />{snapshot.saving ? 'Saving…' : labels.save}
+          </button>
+          <button className="icon-button" disabled={snapshot.saving} title={labels.reloadFromDisk} aria-label={labels.reloadFromDisk}
+            onClick={() => void file.reload()}>
+            <RefreshCw aria-hidden="true" />
+          </button>
+        </div>
         {service && <div className="editor-language-actions">
           <button onClick={() => void performLanguageAction('format')}>Format Document</button>
           <select aria-label="Symbol actions" value="" onChange={event => {
@@ -396,6 +415,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
               editor.focus();
             } },
           { label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
+          { label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
           ...(service ? [
             { label: 'Go to Definition', run: () => void performLanguageAction('definition') },
             { label: 'Find References', run: () => void performLanguageAction('references') },

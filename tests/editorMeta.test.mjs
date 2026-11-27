@@ -3,16 +3,25 @@ import test from 'node:test';
 import {
   defaultIndentForFile,
   detectIndentation,
+  isJsoncFile,
   languageDisplayName,
   nextIndentSetting,
   parseGoToLineInput,
 } from '../src/services/editorMeta.ts';
 
-test('languageDisplayName maps known extensions and falls back to Plain Text', () => {
+test('languageDisplayName maps known extensions, filenames, and JSONC (B5, B6)', () => {
   assert.equal(languageDisplayName('src/main.tsx'), 'TypeScript JSX');
   assert.equal(languageDisplayName('src-tauri/src/main.rs'), 'Rust');
   assert.equal(languageDisplayName('README.md'), 'Markdown');
+  assert.equal(languageDisplayName('tsconfig.json'), 'JSON with Comments');
+  assert.equal(languageDisplayName('Dockerfile'), 'Dockerfile');
+  assert.equal(languageDisplayName('Makefile'), 'Makefile');
+  assert.equal(languageDisplayName('.env.local'), 'INI / Env');
+  assert.equal(languageDisplayName('query.sql'), 'SQL');
+  assert.equal(languageDisplayName('main.cpp'), 'C++');
   assert.equal(languageDisplayName('notes.txt'), 'Plain Text');
+  assert.equal(isJsoncFile('tsconfig.app.json'), true);
+  assert.equal(isJsoncFile('package.json'), false);
 });
 
 test('detectIndentation detects tabs, 2 spaces, 4 spaces, and language defaults', () => {

@@ -73,12 +73,32 @@ const shortcuts = {
   // Cmd/Ctrl+Shift+Z はエディタの Redo と衝突するため Shift+M を使う（N17）
   'zoom-pane': 'Shift+M',
   'toggle-explorer': 'B',
+  'close-tab': 'W',
+  'save-all': 'Alt+S',
 } as const;
 
-export function matchesCommandShortcut(event: KeyboardEvent, id: keyof typeof shortcuts, mac: boolean) {
+export function matchesCommandShortcut(
+  event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'code'>,
+  id: keyof typeof shortcuts,
+  mac: boolean,
+) {
   const shortcut = shortcuts[id];
+  const needsShift = shortcut.includes('Shift+');
+  const needsAlt = shortcut.includes('Alt+');
   return (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
-    !event.altKey && event.shiftKey === shortcut.startsWith('Shift+') && event.code === 'Key' + shortcut.slice(-1);
+    event.altKey === needsAlt &&
+    event.shiftKey === needsShift &&
+    event.code === 'Key' + shortcut.slice(-1);
+}
+
+export function matchTabSwitchShortcut(
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'defaultPrevented' | 'isComposing'>,
+): 'previous' | 'next' | undefined {
+  if (event.defaultPrevented || event.isComposing) return undefined;
+  if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'Tab') {
+    return event.shiftKey ? 'previous' : 'next';
+  }
+  return undefined;
 }
 
 export function platformShortcuts(mac: boolean) {

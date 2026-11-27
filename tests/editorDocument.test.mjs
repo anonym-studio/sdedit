@@ -19,7 +19,7 @@ registerHooks({
 });
 
 const { computeTextChanges } = await import('../src/services/textDiff.ts');
-const { EditorDocument } = await import('../src/services/editorDocument.ts');
+const { EditorDocument, formatContentOnSave } = await import('../src/services/editorDocument.ts');
 
 function withMockInvoke(handler) {
   const previous = globalThis.window;
@@ -186,4 +186,19 @@ test('EditorDocument.rename follows the new path while preserving unsaved edits 
   } finally {
     restore();
   }
+});
+
+test('formatContentOnSave trims trailing whitespace and appends a final newline when enabled (ED-05)', () => {
+  assert.equal(
+    formatContentOnSave('line1   \nline2\t ', { trimTrailingWhitespace: true, insertFinalNewline: true }),
+    'line1\nline2\n',
+  );
+  assert.equal(
+    formatContentOnSave('', { trimTrailingWhitespace: true, insertFinalNewline: true }),
+    '',
+  );
+  assert.equal(
+    formatContentOnSave('keep   ', { trimTrailingWhitespace: false, insertFinalNewline: false }),
+    'keep   ',
+  );
 });

@@ -39,6 +39,9 @@ Explorer や OS のファイルマネージャーからファイル・フォル�
 | コマンドパレット | `Cmd/Ctrl+Shift+P` |
 | クイックオープン | `Cmd/Ctrl+P` |
 | 保存 | `Cmd/Ctrl+S` |
+| すべて保存 | `Cmd/Ctrl+Alt+S` |
+| タブを閉じる（端末外） | `Cmd/Ctrl+W` |
+| 前後のタブへ切り替え | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | ワークスペース全文検索 | `Cmd/Ctrl+Shift+F` |
 | ファイル内検索 | `Cmd/Ctrl+F` |
 | 行の複製 | `Cmd/Ctrl+Shift+D` |

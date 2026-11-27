@@ -1,4 +1,4 @@
-import { canHandleKey, matchesCommandShortcut, matchPaneShortcut } from '../../services/keybindingService';
+import { canHandleKey, matchesCommandShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { getSettings } from '../../services/settings';
 import { invoke, listen } from '../../services/tauriBridge';
@@ -569,6 +569,23 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.preventDefault();
         event.stopPropagation();
         toggleSidebar();
+      } else if (matchesCommandShortcut(event, 'close-tab', mac) && api?.activePanel &&
+        canHandleKey(event, { terminalIntercept: false })) {
+        event.preventDefault();
+        event.stopPropagation();
+        void closePanel(api.activePanel.api, api, api.activePanel.params?.file);
+      } else if (matchesCommandShortcut(event, 'save-all', mac) && root &&
+        canHandleKey(event, { terminalIntercept: mac })) {
+        event.preventDefault();
+        event.stopPropagation();
+        runMenuAction('save-all');
+      } else {
+        const tabSwitch = matchTabSwitchShortcut(event);
+        if (tabSwitch && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
+          event.preventDefault();
+          event.stopPropagation();
+          focusAdjacentPane(tabSwitch === 'previous');
+        }
       }
     }
     window.addEventListener('keydown', keydown, true);
