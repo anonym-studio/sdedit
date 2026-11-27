@@ -170,7 +170,10 @@ async fn fs_read_dir(
         let entry = entry.map_err(|error| error.to_string())?;
         let name = entry.file_name();
         let kind = entry.file_type().map_err(|error| error.to_string())?;
-        if kind.is_symlink() || (!show_hidden && name.to_string_lossy().starts_with('.')) {
+        if name == ".git"
+            || kind.is_symlink()
+            || (!show_hidden && name.to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         let Ok(name) = name.into_string() else {

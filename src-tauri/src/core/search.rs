@@ -74,11 +74,7 @@ pub(crate) fn search(
         .build()
         .map_err(|error| error.to_string())?;
     let mut preview_bytes = 0;
-    for entry in ignore::WalkBuilder::new(root)
-        .require_git(false)
-        .build()
-        .flatten()
-    {
+    for entry in super::files::visible_workspace_files(root).flatten() {
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
@@ -219,6 +215,19 @@ mod tests {
             1
         );
         assert!(search(&root, "[", true, true, None).is_err());
+    }
+
+    #[test]
+    fn search_includes_hidden_sources_but_excludes_git_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        fs::create_dir(root.join(".github")).unwrap();
+        fs::create_dir(root.join(".git")).unwrap();
+        fs::write(root.join(".github/config"), "needle").unwrap();
+        fs::write(root.join(".git/config"), "needle").unwrap();
+        let result = search(&root, "needle", false, true, None).unwrap();
+        assert_eq!(result.matches.len(), 1);
+        assert_eq!(result.matches[0].relative_path, ".github/config");
     }
     #[test]
     fn replacement_preview_expands_captures_with_normalized_utf16_offsets() {

@@ -1,0 +1,39 @@
+name: macOS and Linux desktop checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: rustup update stable
+      - run: npm ci
+      - run: npm run build
+      - run: cargo +stable fmt --manifest-path cli/Cargo.toml --check
+      - run: cargo +stable fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo +stable clippy --locked --manifest-path cli/Cargo.toml --all-targets
+      - run: cargo +stable clippy --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets
+      - run: cargo +stable test --locked --manifest-path cli/Cargo.toml
+      - run: cargo +stable test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol

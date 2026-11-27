@@ -1,3 +1,4 @@
+import { canHandleKey } from '../../services/keybindingService';
 import { listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
 import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
@@ -417,31 +418,31 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       const mac = /Mac/.test(navigator.platform);
       const command = mac ? event.metaKey : event.ctrlKey;
       const direction = splitKeys[event.key];
-      if (root && command && event.shiftKey && !event.altKey && event.code === 'KeyF') {
+      if (root && command && event.shiftKey && !event.altKey && event.code === 'KeyF' && canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         addTab('search');
-      } else if (command && event.shiftKey && !event.altKey && event.code === 'KeyJ' && unread.size) {
+      } else if (command && event.shiftKey && !event.altKey && event.code === 'KeyJ' && unread.size && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         nextAttention();
-      } else if (!command && event.altKey && event.shiftKey && direction && api?.activePanel) {
+      } else if (!command && event.altKey && event.shiftKey && direction && api?.activePanel && canHandleKey(event, { editor: event.key !== 'ArrowUp' && event.key !== 'ArrowDown' })) {
         event.preventDefault();
         event.stopPropagation();
         split(direction);
       } else if (!command && event.altKey && !event.shiftKey && api?.activePanel &&
-        (event.key === 'PageUp' || event.key === 'PageDown')) {
+        (event.key === 'PageUp' || event.key === 'PageDown') && canHandleKey(event)) {
         event.preventDefault();
         event.stopPropagation();
         if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
         if (event.key === 'PageUp') api.activatePrevious();
         else api.activateNext();
-      } else if (command && !event.altKey && event.shiftKey && event.code === 'KeyZ' && api?.activePanel) {
+      } else if (command && !event.altKey && event.shiftKey && event.code === 'KeyZ' && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         toggleMaximize();
       } else if (command && !event.altKey && !event.shiftKey && event.code === 'KeyB' && toggleSidebar &&
-        (mac || !(event.target instanceof Element && event.target.closest('.terminal-host')))) {
+        canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         toggleSidebar();

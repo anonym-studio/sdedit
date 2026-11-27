@@ -113,14 +113,18 @@ pub(crate) struct FileMatch {
     relative_path: String,
 }
 
+pub(crate) fn visible_workspace_files(root: &Path) -> ignore::Walk {
+    ignore::WalkBuilder::new(root)
+        .hidden(false)
+        .require_git(false)
+        .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != ".git")
+        .build()
+}
+
 pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
     let query = query.to_lowercase();
     let mut matches = Vec::new();
-    for entry in ignore::WalkBuilder::new(root)
-        .require_git(false)
-        .build()
-        .flatten()
-    {
+    for entry in visible_workspace_files(root).flatten() {
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
@@ -130,19 +134,39 @@ pub(crate) fn find(root: &Path, query: &str) -> Vec<FileMatch> {
         ) else {
             continue;
         };
-        if relative_path.to_lowercase().contains(&query) {
-            matches.push(FileMatch {
+        let name_lower = name.to_lowercase();
+        let relative_lower = relative_path.to_lowercase();
+        let Some(position) = relative_lower.find(&query) else {
+            continue;
+        };
+        let rank = if query.is_empty() || relative_lower == query || name_lower == query {
+            0
+        } else if name_lower.starts_with(&query) {
+            1
+        } else if name_lower.contains(&query) {
+            2
+        } else {
+            3
+        };
+        matches.push((
+            (rank, position),
+            FileMatch {
                 name: name.to_owned(),
                 path: entry.path().to_path_buf(),
                 relative_path: relative_path.to_owned(),
-            });
-        }
-        if matches.len() == 100 {
-            break;
-        }
+            },
+        ));
     }
-    matches.sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
+    matches.sort_unstable_by(|(first_rank, first), (second_rank, second)| {
+        first_rank
+            .cmp(second_rank)
+            .then_with(|| first.relative_path.cmp(&second.relative_path))
+    });
     matches
+        .into_iter()
+        .take(100)
+        .map(|(_, file)| file)
+        .collect()
 }
 
 pub(crate) fn write(
@@ -309,5 +333,25 @@ mod tests {
         let matches = find(&root, "SRC");
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].path, root.join("src/index.ts"));
+        fs::create_dir(root.join(".git")).unwrap();
+        fs::write(root.join(".git/hidden"), "").unwrap();
+        assert_eq!(find(&root, ".git")[0].relative_path, ".gitignore");
+        assert!(find(&root, "hidden").is_empty());
+    }
+
+    #[test]
+    fn quick_open_ranks_exact_matches_before_limiting_results() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        for index in 0..110 {
+            fs::write(root.join(format!("prefix-target-{index}")), "").unwrap();
+        }
+        fs::write(root.join(".target"), "").unwrap();
+        let matches = find(root, ".target");
+        assert_eq!(matches[0].relative_path, ".target");
+        fs::write(root.join("target"), "").unwrap();
+        let matches = find(root, "target");
+        assert_eq!(matches.len(), 100);
+        assert_eq!(matches[0].relative_path, "target");
     }
 }

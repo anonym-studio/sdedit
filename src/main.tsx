@@ -8,6 +8,7 @@ import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readWorkspaceState } from './services/workspaceState';
+import { canHandleKey } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
@@ -16,10 +17,11 @@ import './style.css';
 type FileNode = { name: string; path: string; isDirectory: boolean };
 type DirectoryState = { nodes: FileNode[] } | { error: string } | 'loading';
 
-function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, onMenu }: {
+function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, onMenu, showHidden }: {
   path: string;
   directories: Record<string, DirectoryState>;
   expanded: Set<string>;
+  showHidden: boolean;
   toggle: (path: string) => void;
   open: (file: FileNode, preview: boolean) => void;
   selected: Set<string>;
@@ -30,11 +32,12 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
   const directory = directories[path];
   if (!directory || directory === 'loading') return <p role="status">Loading…</p>;
   if ('error' in directory) return <p role="alert">{directory.error}</p>;
-  if (!directory.nodes.length) return <p>Empty folder</p>;
+  const nodes = showHidden ? directory.nodes : directory.nodes.filter(file => !file.name.startsWith('.'));
+  if (!nodes.length) return <p>Empty folder</p>;
 
   return (
     <ul>
-      {directory.nodes.map(file => {
+      {nodes.map(file => {
         const status = gitFiles.get(file.path);
         const badge = status && gitBadge(status);
         return (
@@ -71,7 +74,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
               {badge && <span className="git-badge" data-status={badge.mark} title={badge.label} aria-label={badge.label}>{badge.mark}</span>}
             </button>
             {file.isDirectory && expanded.has(file.path) && (
-              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, onMenu }} />
+              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, onMenu, showHidden }} />
             )}
           </li>
         );
@@ -85,6 +88,7 @@ function App() {
   const [context, setContext] = useState<ContextMenuState>();
   const [error, setError] = useState<string>();
   const [choosing, setChoosing] = useState(false);
+  const [showHidden, setShowHidden] = useState(true);
   const [sidebar, setSidebar] = useState(true);
   const [directoryUpdates, setDirectoryUpdates] = useState(new Set<string>());
   const [gitFiles, setGitFiles] = useState<ReadonlyMap<string, GitFile>>(new Map());
@@ -126,8 +130,9 @@ function App() {
   useEffect(() => {
     if (!root) return;
     const onKey = (event: KeyboardEvent) => {
-      const command = /Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
-      if (command && !event.altKey && !event.shiftKey && event.code === 'KeyP' && !event.isComposing) {
+      const mac = /Mac/.test(navigator.platform);
+      const command = mac ? event.metaKey : event.ctrlKey;
+      if (command && !event.altKey && !event.shiftKey && event.code === 'KeyP' && canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         if (!createEntry && !choosing) setQuickOpen(true);
       }
@@ -157,7 +162,7 @@ function App() {
     if (!refresh) setDirectories(previous => ({ ...previous, [path]: 'loading' }));
     let result: DirectoryState;
     try {
-      result = { nodes: await invoke<FileNode[]>('fs_read_dir', { path, showHidden: false }) };
+      result = { nodes: await invoke<FileNode[]>('fs_read_dir', { path, showHidden: true }) };
     } catch (error) {
       result = { error: errorMessage(error) };
     }
@@ -207,20 +212,28 @@ function App() {
   useEffect(() => {
     if (!root) return;
     let disposed = false;
-    let version = 0;
     let timer: number | undefined;
+    let inFlight = false;
+    let needsRefresh = false;
 
     function refresh() {
-      window.clearTimeout(timer);
-      const request = ++version;
+      needsRefresh = true;
+      if (disposed || timer !== undefined || inFlight) return;
       timer = window.setTimeout(async () => {
+        timer = undefined;
+        needsRefresh = false;
+        inFlight = true;
         try {
+          if (!await invoke<boolean>('git_is_enabled') || disposed) return;
           const result = await invoke<GitStatus>('git_status');
-          if (!disposed && version === request) {
+          if (!disposed) {
             setGitFiles(new Map(result.files.map(file => [file.path, file])));
           }
         } catch {
-          if (!disposed && version === request) setGitFiles(new Map());
+          if (!disposed) setGitFiles(new Map());
+        } finally {
+          inFlight = false;
+          if (needsRefresh) refresh();
         }
       }, 150);
     }
@@ -305,6 +318,10 @@ function App() {
     const copy = (path: string) => void copyText(path).catch(error => setError(errorMessage(error)));
     const relative = target === root ? '.' : target.slice(root.replace(/[/\\]$/, '').length + 1);
     setContext(menuAt(event, [
+      { label: showHidden ? 'Hide Hidden Files' : 'Show Hidden Files', run: () => {
+        setShowHidden(!showHidden);
+        setSelected(new Set());
+      } },
       ...(file ? [{
         label: file.isDirectory ? (expanded.has(target) ? 'Collapse Folder' : 'Expand Folder') : 'Open File',
         run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
@@ -352,7 +369,7 @@ function App() {
                 <button className="icon-button" title="New Folder" aria-label="New Folder" onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
               </div>
             </div>
-            <FileTree onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles}
+            <FileTree showHidden={showHidden} onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles}
               toggle={toggleDirectory} open={(file, preview) => workspace.current?.openFile(file, preview)}
               selected={selected} select={(path, additive) => setSelected(previous => {
                 if (!additive) return new Set([path]);

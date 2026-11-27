@@ -71,6 +71,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     let ready = false;
     let exited = false;
     let operations = Promise.resolve();
+    const startupInput: string[] = [];
+    let startupInputLength = 0;
+    let startupFailed = false;
     let terminalCwd = cwd;
     const windowsPaths = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd);
     let reportedCwd: string | undefined;
@@ -163,6 +166,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (output) log(decoder.decode(bytes));
       } else {
         exited = true;
+        startupInput.length = 0;
         const message = '[Process exited' + (event.exitCode === null ? '' : ' with code ' + event.exitCode) + ']';
         terminal.writeln('\r\n' + message, () => {
           if (!disposed) notify(event.exitCode ? 'error' : 'completed', message);
@@ -182,6 +186,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       }).then(startedCwd => {
         if (disposed) return;
         ready = true;
+        for (const data of startupInput) enqueue('pty_write', { data });
+        startupInput.length = 0;
         if (startedCwd && terminalCwd === cwd) {
           terminalCwd = startedCwd;
           updateTitle();
@@ -191,6 +197,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
           enqueue('pty_resize', { cols: terminal.cols, rows: terminal.rows });
         }
       }).catch(error => {
+        startupFailed = true;
+        startupInput.length = 0;
         if (!disposed) {
           const message = errorMessage(error);
           setError(message);
@@ -334,7 +342,14 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
           error => { if (!disposed) setError(errorMessage(error)); },
         );
       }),
-      terminal.onData(data => enqueue('pty_write', { data })),
+      terminal.onData(data => {
+        if (ready) {
+          enqueue('pty_write', { data });
+        } else if (!exited && !disposed && !startupFailed && startupInputLength + data.length <= 65536) {
+          startupInput.push(data);
+          startupInputLength += data.length;
+        }
+      }),
       terminal.onResize(size => { if (ready) enqueue('pty_resize', size); }),
       terminal.onTitleChange(title => {
         shellTitle = title.trim();
