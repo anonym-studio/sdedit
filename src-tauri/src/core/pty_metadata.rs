@@ -127,8 +127,11 @@ fn process_tree() -> std::sync::Arc<ProcessTree> {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn listening_ports(shell: u32, foreground: u32) -> Option<Vec<u16>> {
     use std::{
+        collections::HashMap,
         collections::{HashSet, VecDeque},
         process::Command,
+        sync::{LazyLock, Mutex},
+        time::{Duration, Instant},
     };
 
     let by_parent = process_tree();
@@ -143,11 +146,24 @@ fn listening_ports(shell: u32, foreground: u32) -> Option<Vec<u16>> {
         }
     }
 
-    let pids = ids
+    let mut sorted_ids = ids.into_iter().collect::<Vec<_>>();
+    sorted_ids.sort_unstable();
+    let pids = sorted_ids
         .into_iter()
         .map(|pid| pid.to_string())
         .collect::<Vec<_>>()
         .join(",");
+    // Several metadata refreshes can describe the same process tree. Avoid
+    // starting another lsof process for that tree during the short UI refresh
+    // interval, while still allowing newly opened listeners to appear quickly.
+    static PORT_CACHE: LazyLock<Mutex<HashMap<String, (Instant, Option<Vec<u16>>)>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    if let Ok(mut cache) = PORT_CACHE.lock() {
+        cache.retain(|_, (when, _)| when.elapsed() < Duration::from_secs(2));
+        if let Some((_, ports)) = cache.get(&pids) {
+            return ports.clone();
+        }
+    }
     let output = Command::new(if cfg!(target_os = "macos") {
         "/usr/sbin/lsof"
     } else {
@@ -156,10 +172,24 @@ fn listening_ports(shell: u32, foreground: u32) -> Option<Vec<u16>> {
     .args(["-nP", "-a", "-p", &pids, "-iTCP", "-sTCP:LISTEN", "-Fn"])
     .output()
     .ok()?;
-    if !output.status.success() && !output.stderr.is_empty() {
-        return None;
+    let ports = if !output.status.success() && !output.stderr.is_empty() {
+        None
+    } else {
+        Some(parse_ports(&String::from_utf8_lossy(&output.stdout)))
+    };
+    if let Ok(mut cache) = PORT_CACHE.lock() {
+        if cache.len() >= 64 {
+            if let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, (when, _))| *when)
+                .map(|(key, _)| key.clone())
+            {
+                cache.remove(&oldest);
+            }
+        }
+        cache.insert(pids, (Instant::now(), ports.clone()));
     }
-    Some(parse_ports(&String::from_utf8_lossy(&output.stdout)))
+    ports
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
