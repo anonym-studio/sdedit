@@ -24,6 +24,7 @@ import { WorkspaceLanguageService } from '../../services/languageService';
 import { clearActiveEditorStatus } from '../../services/statusBarStore';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
+import { isImageFile } from '../../services/editorMeta';
 
 const tabComponents = { workspace: FileTab };
 
@@ -227,9 +228,13 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           if (tab.kind === 'editor') {
             const path = tab.filePath;
             if (!path || !workspacePathContains(root, path)) throw new Error('Invalid editor path.');
-            const document = documents.get(path) ?? new EditorDocument(path);
-            documents.set(path, document);
-            state.params = editorParams({ path, name: tab.title }, document);
+            if (isImageFile(path)) {
+              state.params = { path, name: tab.title, root };
+            } else {
+              const document = documents.get(path) ?? new EditorDocument(path);
+              documents.set(path, document);
+              state.params = editorParams({ path, name: tab.title }, document);
+            }
           } else {
             const cwd = tab.initialCwd && workspacePathContains(root, tab.initialCwd) ? tab.initialCwd : root;
             state.params = panelParams(tab.kind, cwd);
@@ -374,11 +379,17 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     }
     const previousPreview = preview ? group?.panels.find(panel =>
       panel.params?.preview && !panel.params.file?.getSnapshot().dirty) : undefined;
-    const document = api.panels.find(panel => panel.params?.path === file.path)?.params?.file
-      ?? prepared ?? new EditorDocument(file.path);
+    const params = isImageFile(file.name)
+      ? { path: file.path, name: file.name, root, preview }
+      : editorParams(
+        file,
+        api.panels.find(panel => panel.params?.path === file.path)?.params?.file ?? prepared ?? new EditorDocument(file.path),
+        preview,
+        location,
+      );
     const newPanel = api.addPanel({
       tabComponent: 'workspace', id: String(++nextId.current), component: 'editor', title: file.name,
-      params: editorParams(file, document, preview, location), renderer: 'always',
+      params, renderer: 'always',
       position: active ? { referencePanel: active.id, direction: placement?.direction ?? 'within' } : undefined,
     });
     previousPreview?.api.close();

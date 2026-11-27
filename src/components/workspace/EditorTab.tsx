@@ -12,7 +12,8 @@ import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { resolveEditorConfig } from '../../services/editorConfig';
 import { editorLanguage } from '../../services/editorLanguage';
-import { detectIndentation, isJsoncFile, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
+import { detectIndentation, isImageFile, isJsoncFile, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
+import { ImagePreview } from './ImagePreview';
 import { createEditorAppearance } from '../../services/editorThemes';
 import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
 import { clearActiveEditorStatus, setActiveEditorStatus } from '../../services/statusBarStore';
@@ -39,6 +40,9 @@ function syntaxDiagnostics(view: EditorView) {
 }
 
 export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
+  if (params.path && isImageFile(params.name ?? params.path)) {
+    return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} />;
+  }
   return params.file
     ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;

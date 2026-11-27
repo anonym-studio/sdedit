@@ -12,6 +12,11 @@ export function isJsoncFile(fileName: string): boolean {
     /^jsconfig\.[^/]+\.json$/.test(base);
 }
 
+export function isImageFile(fileName: string): boolean {
+  const ext = fileName.includes('.') ? fileName.split('.').at(-1)?.toLowerCase() ?? '' : '';
+  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif'].includes(ext);
+}
+
 export function languageDisplayName(fileName: string): string {
   const lower = fileName.toLowerCase();
   const base = lower.split(/[/\\]/).at(-1) ?? lower;

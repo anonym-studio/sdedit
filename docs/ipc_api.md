@@ -102,6 +102,7 @@ export interface PersistedWorkspaceState {
 | `normalize_terminal_drop_paths` | `{ paths }` | `string[]` | Windows のドロップパスを、解決先が同じ場合に通常形式へ変換する |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
 | `fs_read_file` | `{ path }` | `{ content, revision }` | テキストファイル内容の取得 |
+| `fs_read_image` | `{ path }` | `{ mime, dataUrl, bytes }` | ワークスペース内の画像ファイル（PNG/JPEG/GIF/WebP/BMP/ICO/AVIF/SVG、最大 10 MiB）を Base64 Data URL として取得 |
 | `fs_write_file` | `{ path, content, expectedRevision }` | `{ revision }` | 基準リビジョンが一致する場合に保存。未作成のパスを明示的に作成するときは `expectedRevision: null` を指定 |
 | `fs_find_files` | `{ query }` | `{ name, path, relativePath }[]` | 名前または相対パスに一致するファイルを最大100件取得。除外設定を尊重 |
 | `confirm_document_close` | `{ name }` | `save \| discard \| cancel` | 未保存の変更を閉じる前に確認 |

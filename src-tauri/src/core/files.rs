@@ -129,6 +129,78 @@ pub(crate) fn rename(root: &Path, from: &Path, to: &Path) -> Result<(), String> 
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ImageFile {
+    mime: &'static str,
+    data_url: String,
+    bytes: u64,
+}
+
+const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+
+fn image_mime(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        "svg" => Some("image/svg+xml"),
+        _ => None,
+    }
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut output = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        output.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        output.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        output.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        output.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    output
+}
+
+// ワークスペース内の画像ファイルを検証し、最大 10 MiB まで Data URL として返す（NV-07）
+pub(crate) fn read_image(root: &Path, path: &Path) -> Result<ImageFile, String> {
+    let target = resolve(root, path)?;
+    let mime = image_mime(&target).ok_or_else(|| "unsupported_file_type".to_owned())?;
+    let metadata = fs::metadata(&target).map_err(io_error)?;
+    if !metadata.is_file() {
+        return Err("Select a regular file inside the workspace.".into());
+    }
+    if metadata.len() > MAX_IMAGE_BYTES {
+        return Err("file_too_large".into());
+    }
+    let bytes = fs::read(&target).map_err(io_error)?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err("file_too_large".into());
+    }
+    let data_url = format!("data:{mime};base64,{}", encode_base64(&bytes));
+    Ok(ImageFile {
+        mime,
+        data_url,
+        bytes: bytes.len() as u64,
+    })
+}
+
 pub(crate) fn remove(root: &Path, path: &Path) -> Result<(), String> {
     let path = mutation_target(root, path)?;
     let result = if path.is_dir() {
@@ -505,6 +577,25 @@ mod tests {
             "nested"
         );
         assert!(duplicate(&root, &root).is_err());
+    }
+
+    #[test]
+    fn read_image_returns_data_url_and_rejects_unknown_extensions() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let png = root.join("pixel.png");
+        fs::write(&png, b"\x89PNG\r\n\x1a\n").unwrap();
+        let image = read_image(&root, &png).unwrap();
+        assert_eq!(image.mime, "image/png");
+        assert_eq!(image.bytes, 8);
+        assert!(image.data_url.starts_with("data:image/png;base64,"));
+
+        let text = root.join("note.txt");
+        fs::write(&text, "plain").unwrap();
+        assert_eq!(
+            read_image(&root, &text).err().as_deref(),
+            Some("unsupported_file_type")
+        );
     }
 
     #[cfg(unix)]

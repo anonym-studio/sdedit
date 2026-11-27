@@ -144,6 +144,7 @@ const english = {
   noMatches: 'No matches',
   applyReplacements: 'Apply Replacements',
   checkingFiles: 'Checking files…',
+  zoomFit: 'Fit',
 };
 
 const japanese: Record<keyof typeof english, string> = {
@@ -289,6 +290,7 @@ const japanese: Record<keyof typeof english, string> = {
   noMatches: '一致する結果はありません',
   applyReplacements: '置換を適用',
   checkingFiles: 'ファイルを確認中…',
+  zoomFit: '画面に合わせる',
 };
 
 export function useDisplayLanguage() {

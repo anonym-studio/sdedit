@@ -307,6 +307,7 @@ fn main() {
             exit_workspace,
             fs_read_dir,
             fs_read_file,
+            fs_read_image,
             resolve_terminal_file,
             fs_write_file,
             fs_create_dir,

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   defaultIndentForFile,
   detectIndentation,
+  isImageFile,
   isJsoncFile,
   languageDisplayName,
   nextIndentSetting,
@@ -23,6 +24,9 @@ test('languageDisplayName maps known extensions, filenames, and JSONC (B5, B6)',
   assert.equal(languageDisplayName('notes.txt'), 'Plain Text');
   assert.equal(isJsoncFile('tsconfig.app.json'), true);
   assert.equal(isJsoncFile('package.json'), false);
+  assert.equal(isImageFile('logo.PNG'), true);
+  assert.equal(isImageFile('photo.webp'), true);
+  assert.equal(isImageFile('main.ts'), false);
 });
 
 test('detectIndentation detects tabs, 2 spaces, 4 spaces, and language defaults', () => {
