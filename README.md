@@ -133,6 +133,7 @@ Windows 版の既定 PowerShell は、プロンプトの表示時に `OSC 9;9` �
 - [設計判断](docs/design_decisions.md) — 技術選定とその背景
 - [第2回設計レビュー](docs/design_review_2.md) — 改修後の状況、残る問題、設計の再確認
 - [第1回設計レビュー](docs/design_review.md) — 改修前の指摘と軽量化の計測
+- [エディタ機能の改修案](docs/editor_enhancement.md) — 初回起動から提供する機能、優先度、実装順（提案）
 - [テスト計画書](docs/test_plan.md) — テストの構成、項目、完了条件
 
 開発時の命名・検証・プルリクエストの方針は [AGENTS.md](AGENTS.md) を参照してください。
