@@ -1,4 +1,5 @@
 import { canHandleKey, matchesCommandShortcut, matchPaneShortcut } from '../../services/keybindingService';
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { getSettings } from '../../services/settings';
 import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
@@ -137,6 +138,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   sidebarWidth: number;
   toggleSidebar?: () => void;
 }) {
+  const labels = useDisplayLanguage();
   const [api, setApi] = useState<DockviewApi>();
   const [hasPanel, setHasPanel] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -568,33 +570,33 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     <main>
       <div className="workspace-actions" role="group" aria-label="Workspace actions">
         {root && <>
-          <button className="terminal-button" title="New Terminal" aria-label="New Terminal" disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>New Terminal</span></button>
-          <button className="icon-button" title="Search in Files" aria-label="Search in Files" disabled={!api}
+          <button className="terminal-button" title={labels.terminal} aria-label={labels.terminal} disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>{labels.terminal}</span></button>
+          <button className="icon-button" title={labels.search} aria-label={labels.search} disabled={!api}
             onClick={() => addTab('search')}><Search aria-hidden="true" /></button>
-          <button className="icon-button" title="Git Changes" aria-label="Git Changes" disabled={!api}
+          <button className="icon-button" title={labels.diff} aria-label={labels.diff} disabled={!api}
             onClick={() => addTab('diff')}><FileDiff aria-hidden="true" /></button>
-          <button className="icon-button" title="Problems" aria-label="Problems" disabled={!api}
+          <button className="icon-button" title={labels.problems} aria-label={labels.problems} disabled={!api}
             onClick={() => addTab('problems')}><CircleAlert aria-hidden="true" /></button>
-          <button className="icon-button" title="Output" aria-label="Output" disabled={!api}
+          <button className="icon-button" title={labels.output} aria-label={labels.output} disabled={!api}
             onClick={() => addTab('output')}><ListTree aria-hidden="true" /></button>
-          <button className="icon-button attention-button" title="Next Terminal Notification" aria-label="Next Terminal Notification"
+          <button className="icon-button attention-button" title={labels['next-attention']} aria-label={labels['next-attention']}
             data-unread={unread.size > 0} disabled={!unread.size} onClick={nextAttention}>
             <BellRing aria-hidden="true" />
           </button>
           <span className="toolbar-divider" aria-hidden="true" />
           <label className="split-control">
             <PanelsTopLeft aria-hidden="true" />
-            <select aria-label="Split pane" disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
-              <option value="" disabled>Split Pane</option>
-              <option value="left">Left</option>
-              <option value="right">Right</option>
-              <option value="above">Up</option>
-              <option value="below">Down</option>
+            <select aria-label={labels.splitPane} disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
+              <option value="" disabled>{labels.splitPane}</option>
+              <option value="left">{labels.splitLeft}</option>
+              <option value="right">{labels.splitRight}</option>
+              <option value="above">{labels.splitUp}</option>
+              <option value="below">{labels.splitDown}</option>
             </select>
             <ChevronDown aria-hidden="true" />
           </label>
           <button className="icon-button" disabled={!hasPanel} onClick={toggleMaximize}
-            title={maximized ? 'Restore Pane' : 'Maximize Pane'} aria-label={maximized ? 'Restore Pane' : 'Maximize Pane'}>
+            title={maximized ? labels.restorePane : labels.maximizePane} aria-label={maximized ? labels.restorePane : labels.maximizePane}>
             {maximized ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
           </button>
         </>}

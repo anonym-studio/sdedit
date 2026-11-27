@@ -12,6 +12,7 @@ import { readWorkspaceState } from './services/workspaceState';
 import { canHandleKey, matchesCommandShortcut } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
+import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
 import './style.css';
@@ -313,7 +314,9 @@ function App() {
     else if (id === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
     else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
     else if (id === 'toggle-explorer') { if (root) setSidebar(value => !value); }
-    else workspace.current?.runMenuAction(id);
+    else void pluginRegistry.runCommand(id).then(handled => {
+      if (!handled) workspace.current?.runMenuAction(id);
+    }, error => setError(errorMessage(error)));
   }
 
   async function chooseFolder() {
@@ -337,6 +340,7 @@ function App() {
       setExpanded(new Set());
       setSelected(new Set());
       setWorkspaceVersion(version => version + 1);
+      pluginRegistry.emitWorkspaceOpen({ rootPath: path });
       void readDirectory(path);
     } catch (error) {
       setError(errorMessage(error));
@@ -421,36 +425,36 @@ function App() {
           {root && <span data-tauri-drag-region className="app-project" title={root}>{rootName}</span>}
         </div>
         {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}>
-          <Search aria-hidden="true" /><span>Quick Open</span><kbd>{/Mac/.test(navigator.platform) ? '⌘ P' : 'Ctrl P'}</kbd>
+          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{/Mac/.test(navigator.platform) ? '⌘ P' : 'Ctrl P'}</kbd>
         </button>}
         <div className="app-actions" data-tauri-drag-region>
-          {root && <button className="icon-button" title="Explorer" aria-label="Explorer" aria-pressed={sidebar}
+          {root && <button className="icon-button" title={labels.explorer} aria-label={labels.explorer} aria-pressed={sidebar}
             onClick={() => setSidebar(value => !value)}><PanelLeft aria-hidden="true" /></button>}
-          {root && <button className="button-secondary" aria-label="Open Folder…" title="Open Folder…" onClick={chooseFolder} disabled={choosing}>
-            <FolderOpen aria-hidden="true" /><span>Open Folder…</span>
+          {root && <button className="button-secondary" aria-label={labels['open-folder']} title={labels['open-folder']} onClick={chooseFolder} disabled={choosing}>
+            <FolderOpen aria-hidden="true" /><span>{labels['open-folder']}</span>
           </button>}
         </div>
       </header>
       {error && <p className="notice" role="alert">{error}</p>}
       <div className="workspace">
         {root && sidebar && (
-          <aside id="explorer" tabIndex={-1} onContextMenu={showExplorerMenu} aria-label="Explorer" style={{ width: sidebarWidth }}
+          <aside id="explorer" tabIndex={-1} onContextMenu={showExplorerMenu} aria-label={labels.explorer} style={{ width: sidebarWidth }}
             onCopy={event => {
               if (!selected.size || window.getSelection()?.toString()) return;
               event.clipboardData.setData('text/plain', quotePaths([...selected]));
               event.preventDefault();
             }}>
             <div className="explorer-header">
-              <h2>Explorer</h2>
+              <h2>{labels.explorer}</h2>
               <div className="explorer-actions" role="group" aria-label="Explorer actions">
-                <button className="icon-button" title="New File" aria-label="New File" onClick={() => beginCreate('file')}><FilePlus2 aria-hidden="true" /></button>
-                <button className="icon-button" title="New Folder" aria-label="New Folder" onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
+                <button className="icon-button" title={labels.newFile} aria-label={labels.newFile} onClick={() => beginCreate('file')}><FilePlus2 aria-hidden="true" /></button>
+                <button className="icon-button" title={labels.newFolder} aria-label={labels.newFolder} onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
               </div>
             </div>
             {gitTrusted === false && (
               <div className="explorer-git-notice" role="status">
-                <span>Git is disabled until trusted.</span>
-                <button className="button-secondary" onClick={() => void enableGitFromExplorer()}>Trust…</button>
+                <span>{labels.gitDisabledUntilTrusted}</span>
+                <button className="button-secondary" onClick={() => void enableGitFromExplorer()}>{labels.trustAction}</button>
               </div>
             )}
             <FileTree showHidden={showHidden} onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles}
@@ -470,7 +474,10 @@ function App() {
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
-      {paletteOpen && <CommandPalette commands={(root ? [...globalCommands, ...workspaceCommands] : globalCommands).map(id => ({ id, label: labels[id] }))}
+      {paletteOpen && <CommandPalette commands={[
+        ...(root ? [...globalCommands, ...workspaceCommands] : globalCommands).map(id => ({ id, label: labels[id] })),
+        ...pluginRegistry.getCommands().map(command => ({ id: command.id, label: command.title })),
+      ]}
         onClose={() => setPaletteOpen(false)} onRun={runCommand} />}
       {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}
         onOpen={file => workspace.current?.openFile(file)} />}

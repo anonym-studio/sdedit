@@ -42,6 +42,21 @@ const english = {
   source: 'Source',
   preview: 'Preview',
   loadingPreview: 'Loading Markdown preview…',
+  explorer: 'Explorer',
+  quickOpenShort: 'Quick Open',
+  newFile: 'New File',
+  newFolder: 'New Folder',
+  emptyFolder: 'Empty folder',
+  loading: 'Loading…',
+  gitDisabledUntilTrusted: 'Git is disabled until trusted.',
+  trustAction: 'Trust…',
+  splitPane: 'Split Pane',
+  splitLeft: 'Left',
+  splitRight: 'Right',
+  splitUp: 'Up',
+  splitDown: 'Down',
+  maximizePane: 'Maximize Pane',
+  restorePane: 'Restore Pane',
 };
 
 const japanese: Record<keyof typeof english, string> = {
@@ -85,6 +100,21 @@ const japanese: Record<keyof typeof english, string> = {
   source: 'ソース',
   preview: 'プレビュー',
   loadingPreview: 'Markdown プレビューを読み込み中…',
+  explorer: 'エクスプローラー',
+  quickOpenShort: 'クイックオープン',
+  newFile: '新規ファイル',
+  newFolder: '新規フォルダー',
+  emptyFolder: '空のフォルダー',
+  loading: '読み込み中…',
+  gitDisabledUntilTrusted: '信頼するまで Git は無効です。',
+  trustAction: '信頼…',
+  splitPane: 'ペインを分割',
+  splitLeft: '左',
+  splitRight: '右',
+  splitUp: '上',
+  splitDown: '下',
+  maximizePane: 'ペインを最大化',
+  restorePane: 'ペインを復元',
 };
 
 export function useDisplayLanguage() {
