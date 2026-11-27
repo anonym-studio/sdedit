@@ -257,3 +257,22 @@ html, body { overflow: hidden; }
 .work-context-menu { position: fixed; z-index: 10000; display: grid; min-width: 170px; max-width: calc(100vw - 8px); max-height: calc(100dvh - 8px); overflow: auto; padding: 4px; border-radius: 7px; border: 1px solid #454352; background: var(--chrome); box-shadow: 0 12px 30px #0008; }
 .work-context-menu button { justify-content: start; text-align: left; }
 .work-context-menu button:focus-visible { background: var(--raised); }
+
+.editor-conflict-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding: 0.5rem;
+}
+
+.editor-conflict-comparison header {
+  grid-column: 1 / -1;
+}
+
+.editor-conflict-comparison pre {
+  max-height: 12rem;
+  overflow: auto;
+  margin: 0.25rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

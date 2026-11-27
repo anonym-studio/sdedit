@@ -271,6 +271,8 @@ fn main() {
             commands::git::git_compare_files,
             confirm_document_close,
             confirm_document_reload,
+            pick_document_copy,
+            confirm_document_replace,
             confirm_terminal_paste,
             open_http_url,
             commands::notification::notify_terminal_background,

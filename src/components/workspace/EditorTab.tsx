@@ -77,6 +77,9 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
   const service = isTypeScriptOrJavaScript(name) ? languageService : undefined;
   const revision = useSyncExternalStore(service?.subscribe ?? (() => () => {}), service?.getRevision ?? (() => 0));
+  const [comparison, setComparison] = useState<{ content: string } | null>();
+  const [comparisonError, setComparisonError] = useState<string>();
+  const [copySaved, setCopySaved] = useState(false);
   const [analysis, setAnalysis] = useState<LanguageResult>();
   const [analysisError, setAnalysisError] = useState<string>();
   const typeDiagnostics = useRef<Diagnostic[]>([]);
@@ -235,9 +238,28 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
     {snapshot.loading && <p className="notice" role="status">Loading…</p>}
     {snapshot.error && <div className="editor-notice">
       <p className="notice" role="alert">{snapshot.error}</p>
-      {snapshot.diskChanged && snapshot.loaded &&
-        <button disabled={snapshot.saving} onClick={() => void file.reload()}>Reload from Disk</button>}
+      {snapshot.diskChanged && snapshot.loaded && <>
+        <button disabled={snapshot.saving} onClick={() => {
+          setComparisonError(undefined);
+          void file.diskVersion().then(setComparison, error => setComparisonError(errorMessage(error)));
+        }}>Compare with Disk</button>
+        {snapshot.dirty && <>
+          <button disabled={snapshot.saving} onClick={() => {
+            setCopySaved(false);
+            void file.resolveConflict(true).then(setCopySaved);
+          }}>Save a Copy…</button>
+          <button disabled={snapshot.saving} onClick={() => void file.resolveConflict(false)}>Replace or Re-create File…</button>
+        </>}
+        <button disabled={snapshot.saving} onClick={() => void file.reload()}>Reload from Disk</button>
+      </>}
     </div>}
+    {snapshot.diskChanged && copySaved && <p className="notice" role="status">Copy saved. This tab still holds your edits.</p>}
+    {snapshot.diskChanged && comparisonError && <p className="notice" role="alert">{comparisonError}</p>}
+    {snapshot.diskChanged && comparison !== undefined && <section className="editor-conflict-comparison" aria-label="Compare with Disk">
+      <header><button onClick={() => setComparison(undefined)}>Close Comparison</button></header>
+      <div><strong>On Disk</strong>{comparison ? <pre>{comparison.content}</pre> : <p>File missing</p>}</div>
+      <div><strong>Your Edits</strong><pre>{snapshot.content}</pre></div>
+    </section>}
     {languageMessage && <p className="notice" role="status">{languageMessage}</p>}
     {analysisError && <p className="notice" role="status">TypeScript analysis: {analysisError}</p>}
     {analysis?.limited && <p className="notice">TypeScript analysis is using a partial workspace snapshot.</p>}

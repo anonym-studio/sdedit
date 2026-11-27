@@ -151,15 +151,51 @@ export class EditorDocument {
     if (!this.snapshot.dirty) return Promise.resolve(true);
     const content = this.snapshot.content;
     this.update({ saving: true, error: undefined });
-    this.pendingSave = this.write(content);
+    this.pendingSave = this.finishSave(this.write(content));
     return this.pendingSave;
   }
 
-  private async write(content: string) {
+  async diskVersion() {
+    try {
+      return await invoke<FileContent>('fs_read_file', { path: this.path });
+    } catch (error) {
+      if (errorMessage(error) === 'not_found') return null;
+      throw error;
+    }
+  }
+
+  resolveConflict(saveCopy: boolean) {
+    if (this.pendingSave) return this.pendingSave;
+    this.update({ saving: true });
+    this.pendingSave = this.finishSave(this.writeConflict(saveCopy));
+    return this.pendingSave;
+  }
+
+  private async writeConflict(saveCopy: boolean) {
+    try {
+      if (saveCopy) {
+        const path = await invoke<string | null>('pick_document_copy', { path: this.path });
+        if (!path) return false;
+        await invoke('fs_write_file', {
+          path, content: this.bom + this.snapshot.content.replaceAll('\n', this.newline), expectedRevision: null,
+        });
+        return true;
+      }
+      const disk = await this.diskVersion();
+      const confirmed = await invoke<boolean>('confirm_document_replace', { path: this.path, recreate: disk === null });
+      if (!confirmed) return false;
+      return await this.write(this.snapshot.content, disk?.revision ?? null);
+    } catch (error) {
+      this.update({ error: errorMessage(error) });
+      return false;
+    }
+  }
+
+  private async write(content: string, expectedRevision: string | null = this.revision) {
     try {
       const { revision } = await invoke<{ revision: string }>('fs_write_file', {
         path: this.path, content: this.bom + content.replaceAll('\n', this.newline),
-        expectedRevision: this.revision,
+        expectedRevision,
       });
       this.revision = revision;
       this.savedContent = content;
@@ -167,10 +203,16 @@ export class EditorDocument {
       return true;
     } catch (error) {
       const message = errorMessage(error);
-      this.update({ diskChanged: message === 'conflict', error: message === 'conflict'
+      this.update({ diskChanged: this.snapshot.diskChanged || message === 'conflict', error: message === 'conflict'
         ? 'The file changed on disk or was removed. Your edits are still in this tab.'
         : message });
       return false;
+    }
+  }
+
+  private async finishSave(operation: Promise<boolean>) {
+    try {
+      return await operation;
     } finally {
       this.pendingSave = undefined;
       this.update({ saving: false });
