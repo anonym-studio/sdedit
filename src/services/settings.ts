@@ -17,10 +17,12 @@ export type TerminalThemeName = (typeof terminalThemeNames)[number];
 
 export type Settings = {
   uiTheme: UiTheme;
+  showStatusBar: boolean;
   editorTheme: CodeTheme;
   editorFontSize: number;
   editorFontFamily: string;
   editorWordWrap: boolean;
+  editorRenderWhitespace: boolean;
   fontSize: number;
   terminalFontFamily: string;
   scrollback: number;
@@ -32,10 +34,12 @@ export type Settings = {
 
 const defaults: Settings = {
   uiTheme: 'dark',
+  showStatusBar: true,
   editorTheme: 'abyss',
   editorFontSize: 13,
   editorFontFamily: '',
   editorWordWrap: false,
+  editorRenderWhitespace: false,
   fontSize: 14,
   terminalFontFamily: '',
   scrollback: 1000,
@@ -70,6 +74,10 @@ export function checkedSettings(value: unknown): Settings {
   if (typeof uiTheme !== 'string' || !uiThemes.includes(uiTheme as UiTheme)) {
     throw new Error(`Choose one of ${uiThemes.join(', ')} for the UI theme.`);
   }
+  const showStatusBar = 'showStatusBar' in record ? record.showStatusBar : defaults.showStatusBar;
+  if (typeof showStatusBar !== 'boolean') {
+    throw new Error('showStatusBar must be true or false.');
+  }
   const editorTheme = 'editorTheme' in record ? record.editorTheme : defaults.editorTheme;
   if (typeof editorTheme !== 'string' || !codeThemes.includes(editorTheme as CodeTheme)) {
     throw new Error(`Choose one of ${codeThemes.join(', ')} for the editor theme.`);
@@ -85,6 +93,10 @@ export function checkedSettings(value: unknown): Settings {
   const editorWordWrap = 'editorWordWrap' in record ? record.editorWordWrap : defaults.editorWordWrap;
   if (typeof editorWordWrap !== 'boolean') {
     throw new Error('editorWordWrap must be true or false.');
+  }
+  const editorRenderWhitespace = 'editorRenderWhitespace' in record ? record.editorRenderWhitespace : defaults.editorRenderWhitespace;
+  if (typeof editorRenderWhitespace !== 'boolean') {
+    throw new Error('editorRenderWhitespace must be true or false.');
   }
   const terminalFontFamily = 'terminalFontFamily' in record
     ? checkFontFamily(record.terminalFontFamily, 'Terminal font family')
@@ -106,10 +118,12 @@ export function checkedSettings(value: unknown): Settings {
   }
   return {
     uiTheme: uiTheme as UiTheme,
+    showStatusBar,
     editorTheme: editorTheme as CodeTheme,
     editorFontSize,
     editorFontFamily,
     editorWordWrap,
+    editorRenderWhitespace,
     fontSize,
     terminalFontFamily,
     scrollback,
@@ -142,7 +156,13 @@ export function subscribeSettings(listener: () => void) {
 
 export function saveSettings(value: unknown) {
   const next = checkedSettings(value);
-  localStorage.setItem(settingsKey, JSON.stringify(next));
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(settingsKey, JSON.stringify(next));
+  }
   settings = next;
   for (const listener of listeners) listener();
+}
+
+export function updateSettings(patch: Partial<Settings>) {
+  saveSettings({ ...settings, ...patch });
 }

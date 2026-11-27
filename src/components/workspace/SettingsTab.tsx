@@ -16,10 +16,12 @@ export function SettingsTab() {
   const labels = useDisplayLanguage();
   const initial = getSettings();
   const [uiTheme, setUiTheme] = useState<UiTheme>(initial.uiTheme);
+  const [showStatusBar, setShowStatusBar] = useState(initial.showStatusBar);
   const [editorTheme, setEditorTheme] = useState<CodeTheme>(initial.editorTheme);
   const [editorFontSize, setEditorFontSize] = useState(String(initial.editorFontSize));
   const [editorFontFamily, setEditorFontFamily] = useState(initial.editorFontFamily);
   const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
+  const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
   const [fontSize, setFontSize] = useState(String(initial.fontSize));
   const [terminalFontFamily, setTerminalFontFamily] = useState(initial.terminalFontFamily);
   const [scrollback, setScrollback] = useState(String(initial.scrollback));
@@ -35,10 +37,12 @@ export function SettingsTab() {
   function syncFromCurrent() {
     const current = getSettings();
     setUiTheme(current.uiTheme);
+    setShowStatusBar(current.showStatusBar);
     setEditorTheme(current.editorTheme);
     setEditorFontSize(String(current.editorFontSize));
     setEditorFontFamily(current.editorFontFamily);
     setEditorWordWrap(current.editorWordWrap);
+    setEditorRenderWhitespace(current.editorRenderWhitespace);
     setFontSize(String(current.fontSize));
     setTerminalFontFamily(current.terminalFontFamily);
     setScrollback(String(current.scrollback));
@@ -70,10 +74,12 @@ export function SettingsTab() {
             try {
               saveSettings(mode === 'json' ? JSON.parse(json) : {
                 uiTheme,
+                showStatusBar,
                 editorTheme,
                 editorFontSize: Number(editorFontSize),
                 editorFontFamily,
                 editorWordWrap,
+                editorRenderWhitespace,
                 fontSize: Number(fontSize),
                 terminalFontFamily,
                 scrollback: Number(scrollback),
@@ -120,6 +126,10 @@ export function SettingsTab() {
                     </select>
                   </label>
                 </div>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={showStatusBar} onChange={event => setShowStatusBar(event.target.checked)} />
+                  <span>{labels.showStatusBar}</span>
+                </label>
               </fieldset>
 
               <fieldset className="settings-group">
@@ -158,6 +168,10 @@ export function SettingsTab() {
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorWordWrap} onChange={event => setEditorWordWrap(event.target.checked)} />
                   <span>{labels.editorWordWrap}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorRenderWhitespace} onChange={event => setEditorRenderWhitespace(event.target.checked)} />
+                  <span>{labels.editorRenderWhitespace}</span>
                 </label>
               </fieldset>
 

@@ -42,6 +42,8 @@ Explorer や OS のファイルマネージャーからファイル・フォル�
 | ワークスペース全文検索 | `Cmd/Ctrl+Shift+F` |
 | ファイル内検索 | `Cmd/Ctrl+F` |
 | 行の複製 | `Cmd/Ctrl+Shift+D` |
+| 行の折り返しを切り替え | `Alt+Z` |
+| 行へ移動 | `Ctrl+G` |
 | 選択中のタブを上下左右に分割（エディタ外） | `Alt+Shift+矢印` |
 | 前後のペインにフォーカスを移動 | `Alt+PageUp/PageDown` |
 | ペインを最大化・復元 | `Cmd/Ctrl+Shift+M` |

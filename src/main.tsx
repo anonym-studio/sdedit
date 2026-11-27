@@ -5,14 +5,17 @@ import { ContextMenu, copyText, menuAt, type ContextMenuState } from './componen
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
+import { GoToLineDialog } from './components/workspace/GoToLineDialog';
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
+import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readWorkspaceState } from './services/workspaceState';
 import { canHandleKey, matchesCommandShortcut } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
-import { getSettings, subscribeSettings } from './services/settings';
+import { getSettings, subscribeSettings, updateSettings } from './services/settings';
+import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
@@ -91,6 +94,9 @@ const globalCommands = [
   'open-folder',
   'settings',
   'restore-closed-tab',
+  'toggle-status-bar',
+  'toggle-word-wrap',
+  'toggle-whitespace',
 ] as const;
 
 const workspaceCommands = [
@@ -103,6 +109,8 @@ const workspaceCommands = [
   'problems',
   'output',
   'save',
+  'save-all',
+  'go-to-line',
   'close-tab',
   'split-right',
   'split-below',
@@ -121,12 +129,14 @@ function App() {
   const [sidebar, setSidebar] = useState(true);
   const [directoryUpdates, setDirectoryUpdates] = useState(new Set<string>());
   const [gitFiles, setGitFiles] = useState<ReadonlyMap<string, GitFile>>(new Map());
+  const [gitBranch, setGitBranch] = useState<string | null>();
   const [gitTrusted, setGitTrusted] = useState<boolean>();
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>({});
   const [expanded, setExpanded] = useState(new Set<string>());
   const [selected, setSelected] = useState(new Set<string>());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [goToLineOpen, setGoToLineOpen] = useState(false);
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
@@ -169,7 +179,13 @@ function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mac = /Mac/.test(navigator.platform);
-      if (createEntry || choosing || quickOpen || paletteOpen) return;
+      if (createEntry || choosing || quickOpen || paletteOpen || goToLineOpen) return;
+      if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.code === 'KeyG'
+        && getStatusBarSnapshot().editor && canHandleKey(event)) {
+        event.preventDefault();
+        setGoToLineOpen(true);
+        return;
+      }
       const palette = matchesCommandShortcut(event, 'palette', mac);
       if (!palette && (!root || !matchesCommandShortcut(event, 'quick-open', mac))) return;
       if (!canHandleKey(event, { terminalIntercept: mac || palette })) return;
@@ -179,7 +195,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [root, createEntry, choosing, quickOpen, paletteOpen]);
+  }, [root, createEntry, choosing, quickOpen, paletteOpen, goToLineOpen]);
 
   function beginCreate(kind: EntryKind, explicitParent?: string) {
     if (explicitParent) { setCreateEntry({ parent: explicitParent, kind }); return; }
@@ -272,14 +288,19 @@ function App() {
           setGitTrusted(enabled);
           if (!enabled) {
             setGitFiles(new Map());
+            setGitBranch(undefined);
             return;
           }
           const result = await invoke<GitStatus>('git_status');
           if (!disposed) {
             setGitFiles(new Map(result.files.map(file => [file.path, file])));
+            setGitBranch(result.branch);
           }
         } catch {
-          if (!disposed) setGitFiles(new Map());
+          if (!disposed) {
+            setGitFiles(new Map());
+            setGitBranch(undefined);
+          }
         } finally {
           inFlight = false;
           if (needsRefresh) refresh();
@@ -323,6 +344,10 @@ function App() {
     else if (id === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
     else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
     else if (id === 'toggle-explorer') { if (root) setSidebar(value => !value); }
+    else if (id === 'toggle-status-bar') { updateSettings({ showStatusBar: !getSettings().showStatusBar }); }
+    else if (id === 'toggle-word-wrap') { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); }
+    else if (id === 'toggle-whitespace') { updateSettings({ editorRenderWhitespace: !getSettings().editorRenderWhitespace }); }
+    else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
       if (!handled) workspace.current?.runMenuAction(id);
     }, error => setError(errorMessage(error)));
@@ -344,6 +369,7 @@ function App() {
       setSidebarWidth(typeof saved?.sidebarWidth === 'number' && saved.sidebarWidth >= 130 && saved.sidebarWidth <= 360 ? saved.sidebarWidth : 240);
       setDirectories({});
       setGitFiles(new Map());
+      setGitBranch(undefined);
       setGitTrusted(undefined);
       setDirectoryUpdates(new Set());
       setExpanded(new Set());
@@ -488,7 +514,23 @@ function App() {
           chooseFolder={chooseFolder} choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
+      <StatusBar
+        root={root}
+        gitBranch={gitBranch}
+        gitTrusted={gitTrusted}
+        onOpenGit={() => workspace.current?.runMenuAction('diff')}
+        onTrustGit={() => void enableGitFromExplorer()}
+        onOpenGoToLine={() => { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }}
+      />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
+      {goToLineOpen && getStatusBarSnapshot().editor && (
+        <GoToLineDialog
+          maxLines={getStatusBarSnapshot().editor!.lineCount}
+          initialLine={getStatusBarSnapshot().editor!.line}
+          onJump={(line, column) => goToActiveEditorLine(line, column)}
+          onClose={() => setGoToLineOpen(false)}
+        />
+      )}
       {paletteOpen && <CommandPalette commands={[
         ...(root ? [...globalCommands, ...workspaceCommands] : globalCommands).map(id => ({ id, label: labels[id] })),
         ...pluginRegistry.getCommands().map(command => ({ id: command.id, label: command.title })),

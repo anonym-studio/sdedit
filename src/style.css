@@ -466,3 +466,49 @@ html, body { overflow: hidden; }
   margin-inline-end: 0.35em;
   font-size: 0.7em;
 }
+
+.status-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 22px;
+  padding: 0 8px;
+  border-top: 1px solid var(--line);
+  background: var(--chrome);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  user-select: none;
+  overflow-x: auto;
+}
+
+.status-bar-left,
+.status-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.status-item svg {
+  width: 12px;
+  height: 12px;
+}
+
+.status-text {
+  cursor: default;
+}

@@ -40,6 +40,16 @@ export class EditorDocument {
     return this.currentPath;
   }
 
+  get encoding(): 'UTF-8' | 'UTF-8 with BOM' {
+    return this.bom ? 'UTF-8 with BOM' : 'UTF-8';
+  }
+
+  get lineEnding(): 'LF' | 'CRLF' | 'CR' {
+    if (this.newline === '\r\n') return 'CRLF';
+    if (this.newline === '\r') return 'CR';
+    return 'LF';
+  }
+
   // 名前変更時に未保存内容と編集状態を保ったまま新パスへ追従する（N14）
   rename(nextPath: string) {
     if (this.currentPath === nextPath) return;

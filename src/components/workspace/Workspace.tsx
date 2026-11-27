@@ -19,6 +19,7 @@ import { parentPath } from '../../services/filePaths';
 import type { RenamePlan } from '../../services/languageProtocol';
 import { readWorkspaceState, workspacePathContains, writeWorkspaceState } from '../../services/workspaceState';
 import { WorkspaceLanguageService } from '../../services/languageService';
+import { clearActiveEditorStatus } from '../../services/statusBarStore';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
 
@@ -173,7 +174,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   useEffect(() => {
     if (!api) return;
-    const active = api.onDidActivePanelChange(panel => setHasPanel(Boolean(panel)));
+    const active = api.onDidActivePanelChange(panel => {
+      setHasPanel(Boolean(panel));
+      if (!api.activePanel || api.activePanel.view.contentComponent !== 'editor') clearActiveEditorStatus();
+    });
     const zoom = api.onDidMaximizedGroupChange(() => setMaximized(api.hasMaximizedGroup()));
     return () => {
       active.dispose();
@@ -504,6 +508,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     switch (action) {
       case 'restore-closed-tab': restoreClosedTab(); break;
       case 'save': void panel?.params?.file?.save(); break;
+      case 'save-all':
+        for (const document of openDocuments()) {
+          if (document.getSnapshot().dirty) void document.save();
+        }
+        break;
       case 'close-tab': if (panel) void closePanel(panel.api, api, panel.params?.file); break;
       case 'split-right': split('right'); break;
       case 'split-below': split('below'); break;

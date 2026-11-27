@@ -1,6 +1,6 @@
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, highlightWhitespace } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import type { CodeTheme, TerminalThemeName } from './settings';
 
@@ -133,6 +133,7 @@ export function createEditorAppearance(options: {
   fontSize: number;
   fontFamily: string;
   wordWrap: boolean;
+  renderWhitespace?: boolean;
 }): Extension {
   const palette = editorPalettes[options.theme] ?? editorPalettes.abyss;
   const fontFamily = options.fontFamily || 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -179,6 +180,7 @@ export function createEditorAppearance(options: {
     baseTheme,
     syntaxHighlighting(highlight),
     ...(options.wordWrap ? [EditorView.lineWrapping] : []),
+    ...(options.renderWhitespace ? [highlightWhitespace()] : []),
   ];
 }
 

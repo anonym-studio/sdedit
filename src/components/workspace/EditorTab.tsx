@@ -4,15 +4,17 @@ import { Save } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
-import { copyLineDown } from '@codemirror/commands';
+import { copyLineDown, indentWithTab } from '@codemirror/commands';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
-import { errorMessage } from '../../services/tauriBridge';
+import { errorMessage, invoke } from '../../services/tauriBridge';
 import { editorLanguage } from '../../services/editorLanguage';
+import { detectIndentation, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
 import { createEditorAppearance } from '../../services/editorThemes';
-import { getSettings, subscribeSettings } from '../../services/settings';
+import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
+import { clearActiveEditorStatus, setActiveEditorStatus } from '../../services/statusBarStore';
 import { isTypeScriptOrJavaScript, type LanguageResult, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
 import { RenameSymbol } from './RenameSymbol';
 import { projectLanguageFeatures } from '../../services/editorLanguageFeatures';
@@ -114,6 +116,12 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
     if (!snapshot.loaded || !host.current) return;
     const language = new Compartment();
     const appearance = new Compartment();
+    const indentation = new Compartment();
+    let currentIndent: IndentSetting = detectIndentation(file.getSnapshot().content, name);
+    const indentExtension = (indent: IndentSetting) => [
+      indentUnit.of(indent.kind === 'tabs' ? '\t' : ' '.repeat(indent.size)),
+      EditorState.tabSize.of(indent.size),
+    ];
     const readAppearance = () => {
       const settings = getSettings();
       return createEditorAppearance({
@@ -121,16 +129,58 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
         fontSize: settings.editorFontSize,
         fontFamily: settings.editorFontFamily,
         wordWrap: settings.editorWordWrap,
+        renderWhitespace: settings.editorRenderWhitespace,
       });
     };
+
+    const publishStatus = (editor: EditorView) => {
+      if (!api.isActive) return;
+      const state = editor.state;
+      const main = state.selection.main;
+      const line = state.doc.lineAt(main.head);
+      const selectedChars = state.selection.ranges.reduce((sum, range) => sum + Math.abs(range.to - range.from), 0);
+      setActiveEditorStatus(
+        {
+          panelId: api.id,
+          path: file.path,
+          line: line.number,
+          column: main.head - line.from + 1,
+          lineCount: state.doc.lines,
+          selectedChars,
+          cursorCount: state.selection.ranges.length,
+          indent: currentIndent,
+          encoding: file.encoding,
+          lineEnding: file.lineEnding,
+          language: languageDisplayName(name),
+          dirty: file.getSnapshot().dirty,
+        },
+        {
+          goToLine: (targetLine, targetColumn) => {
+            setPreview(false);
+            const clampedLine = editor.state.doc.line(Math.min(Math.max(1, targetLine), editor.state.doc.lines));
+            const pos = Math.min(clampedLine.to, clampedLine.from + Math.max(0, targetColumn - 1));
+            editor.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+            editor.focus();
+          },
+          cycleIndent: () => {
+            currentIndent = nextIndentSetting(currentIndent);
+            editor.dispatch({ effects: indentation.reconfigure(indentExtension(currentIndent)) });
+            publishStatus(editor);
+          },
+        },
+      );
+    };
+
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
         doc: file.getSnapshot().content,
         extensions: [
           keymap.of([
+            indentWithTab,
             { key: 'Mod-s', run: () => { void file.save(); return true; } },
             { key: 'Mod-Shift-d', run: copyLineDown },
+            { key: 'Alt-z', run: () => { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); return true; } },
             ...(service ? [
               { key: 'F2', run: () => { startRename(); return true; } },
               { key: 'F12', run: () => { void performLanguageAction('definition'); return true; } },
@@ -138,7 +188,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
               { key: 'Alt-Shift-f', run: () => { void performLanguageAction('format'); return true; } },
             ] : []),
           ]),
-          basicSetup, appearance.of(readAppearance()), language.of([]),
+          basicSetup, appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), language.of([]),
           service ? projectLanguageFeatures(service, file) : [],
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(sharedChange))) {
@@ -146,6 +196,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
               service?.changed();
               setReferences(undefined);
             }
+            if (update.docChanged || update.selectionSet) publishStatus(update.view);
           }),
         ],
       }),
@@ -155,13 +206,23 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
       if (source === editor) return;
       editor.dispatch({ changes, annotations: [sharedChange.of(true), Transaction.addToHistory.of(source === undefined)] });
     });
+    const unsubscribeDoc = file.subscribe(() => publishStatus(editor));
     const unsubscribeSettings = subscribeSettings(() => {
       editor.dispatch({ effects: appearance.reconfigure(readAppearance()) });
     });
-    const focus = api.onDidFocusChange(event => {
-      if (event.isFocused && !editor.dom.parentElement?.hidden) editor.focus();
+    const activeChange = api.onDidActiveChange(event => {
+      if (event.isActive) publishStatus(editor);
     });
-    if (api.isActive) editor.focus();
+    const focus = api.onDidFocusChange(event => {
+      if (event.isFocused && !editor.dom.parentElement?.hidden) {
+        publishStatus(editor);
+        editor.focus();
+      }
+    });
+    if (api.isActive) {
+      publishStatus(editor);
+      editor.focus();
+    }
 
     let disposed = false;
     void editorLanguage(name).then(support => {
@@ -170,9 +231,12 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
 
     return () => {
       disposed = true;
+      activeChange.dispose();
+      unsubscribeDoc();
       unsubscribeSettings();
       focus.dispose();
       unsubscribe();
+      clearActiveEditorStatus(api.id);
       view.current = null;
       editor.destroy();
     };
@@ -306,16 +370,46 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
         const editor = view.current;
         if (!editor) return;
         const selection = editor.state.selection.main;
+        const settings = getSettings();
+        const revealLabel = /Mac/.test(navigator.platform)
+          ? labels.revealInFinder
+          : /Windows/.test(navigator.userAgent)
+            ? labels.revealInExplorer
+            : labels.revealInFileManager;
         setContext({ ...menuAt(event, [
-          { label: 'Copy Selection', disabled: selection.empty,
+          { label: labels.cut, disabled: selection.empty,
+            run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).then(() => {
+              editor.dispatch({ changes: { from: selection.from, to: selection.to, insert: '' }, userEvent: 'delete.cut' });
+            }).catch(error => setLanguageMessage(errorMessage(error))) },
+          { label: labels.copy, disabled: selection.empty,
             run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).catch(error => setLanguageMessage(errorMessage(error))) },
-          { label: 'Save', disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
+          { label: labels.paste,
+            run: () => void navigator.clipboard.readText().then(text => {
+              if (!text) return;
+              const current = editor.state.selection.main;
+              editor.dispatch({ changes: { from: current.from, to: current.to, insert: text }, userEvent: 'input.paste' });
+              editor.focus();
+            }).catch(error => setLanguageMessage(errorMessage(error))) },
+          { label: labels.selectAll,
+            run: () => {
+              editor.dispatch({ selection: { anchor: 0, head: editor.state.doc.length } });
+              editor.focus();
+            } },
+          { label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
           ...(service ? [
             { label: 'Go to Definition', run: () => void performLanguageAction('definition') },
             { label: 'Find References', run: () => void performLanguageAction('references') },
             { label: 'Rename Symbol…', run: startRename },
             { label: 'Format Document', run: () => void performLanguageAction('format') },
           ] : []),
+          { label: settings.editorWordWrap ? `${labels['toggle-word-wrap']} (${labels.wrapOn})` : `${labels['toggle-word-wrap']} (${labels.wrapOff})`,
+            run: () => updateSettings({ editorWordWrap: !settings.editorWordWrap }) },
+          { label: labels['toggle-whitespace'],
+            run: () => updateSettings({ editorRenderWhitespace: !settings.editorRenderWhitespace }) },
+          { label: labels.copyFilePath,
+            run: () => void copyText(file.path).catch(error => setLanguageMessage(errorMessage(error))) },
+          { label: revealLabel,
+            run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) },
         ]), anchor: editor.contentDOM });
       }} />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}

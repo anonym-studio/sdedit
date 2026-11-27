@@ -30,6 +30,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .text("command-palette", "Command Palette…")
         .separator()
         .text("save", "Save")
+        .text("save-all", "Save All")
         .text("close-tab", "Close Tab");
     #[cfg(not(target_os = "macos"))]
     let file = file.separator().text("exit", "Exit");
@@ -45,6 +46,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()?;
     let view = SubmenuBuilder::new(app, "View")
         .text("toggle-explorer", "Toggle Explorer")
+        .text("toggle-status-bar", "Toggle Status Bar")
+        .separator()
+        .text("toggle-word-wrap", "Toggle Word Wrap")
+        .text("toggle-whitespace", "Toggle Render Whitespace")
+        .text("go-to-line", "Go to Line…")
+        .separator()
         .text("search", "Search in Files")
         .text("diff", "Git Changes")
         .text("problems", "Problems")
@@ -72,8 +79,9 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         "exit" => {
             let _ = app.emit("workspace:close-requested", ());
         }
-        "open-folder" | "quick-open" | "command-palette" | "save" | "close-tab"
-        | "toggle-explorer" | "search" | "diff" | "problems" | "output" | "terminal"
+        "open-folder" | "quick-open" | "command-palette" | "save" | "save-all" | "close-tab"
+        | "toggle-explorer" | "toggle-status-bar" | "toggle-word-wrap" | "toggle-whitespace"
+        | "go-to-line" | "search" | "diff" | "problems" | "output" | "terminal"
         | "next-attention" | "split-right" | "split-below" | "previous-pane" | "next-pane"
         | "zoom-pane" => {
             let _ = app.emit("desktop:menu-action", id);
