@@ -39,10 +39,15 @@ impl Session {
 }
 
 #[cfg(unix)]
-fn terminate_unix_session(sid: libc::pid_t) -> Result<(), PtyError> {
-    use std::{io, process::Command, time::Duration};
+const TERMINATE_GRACE_PERIOD: Duration = Duration::from_millis(1500);
+#[cfg(unix)]
+const TERMINATE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-    fn signal_session(sid: libc::pid_t, signal: libc::c_int) -> io::Result<bool> {
+#[cfg(unix)]
+fn terminate_unix_session(sid: libc::pid_t) -> Result<(), PtyError> {
+    use std::{io, process::Command};
+
+    fn collect_session_groups(sid: libc::pid_t) -> HashMap<libc::pid_t, libc::pid_t> {
         let listing = Command::new("/bin/ps").args(["-axo", "pid="]).output();
         let mut groups = HashMap::new();
         let process_ids = listing
@@ -66,6 +71,12 @@ fn terminate_unix_session(sid: libc::pid_t) -> Result<(), PtyError> {
                 }
             }
         }
+        groups
+    }
+
+    fn signal_session(sid: libc::pid_t, signal: libc::c_int) -> io::Result<bool> {
+        let groups = collect_session_groups(sid);
+        let mut signaled = false;
         for (&group, &member) in &groups {
             if unsafe { libc::getsid(member) != sid || libc::getpgid(member) != group } {
                 continue;
@@ -75,13 +86,22 @@ fn terminate_unix_session(sid: libc::pid_t) -> Result<(), PtyError> {
                 if error.raw_os_error() != Some(libc::ESRCH) {
                     return Err(error);
                 }
+            } else {
+                signaled = true;
             }
         }
-        Ok(!groups.is_empty())
+        Ok(signaled)
     }
 
     if signal_session(sid, libc::SIGHUP).map_err(failed)? {
-        thread::sleep(Duration::from_millis(150));
+        let deadline = Instant::now() + TERMINATE_GRACE_PERIOD;
+        // SIGHUP で正常終了するプロセスは即座に完了し、保存処理等にも猶予を与える（N12）
+        while Instant::now() < deadline {
+            thread::sleep(TERMINATE_POLL_INTERVAL);
+            if !signal_session(sid, 0).unwrap_or(false) {
+                return Ok(());
+            }
+        }
         signal_session(sid, libc::SIGKILL).map_err(failed)?;
     }
     Ok(())
@@ -473,9 +493,14 @@ impl PtyManager {
             .lock()
             .map(|mut sessions| std::mem::take(&mut *sessions));
         if let Ok(sessions) = sessions {
-            for (_, mut session) in sessions {
-                let _ = session.terminate();
-            }
+            // 複数端末の終了猶予が直列に積み上がらないよう並行して終了する（N12）
+            thread::scope(|scope| {
+                for (_, mut session) in sessions {
+                    scope.spawn(move || {
+                        let _ = session.terminate();
+                    });
+                }
+            });
         }
     }
 }
@@ -729,6 +754,47 @@ mod tests {
                 state.trim().is_empty() || state.trim().starts_with('Z'),
                 "{state}"
             );
+        }
+    }
+
+    #[test]
+    fn kill_all_terminates_multiple_sessions_in_parallel() {
+        let manager = PtyManager::default();
+        let mut receivers = Vec::new();
+        for index in 0..2 {
+            let (send, receive) = mpsc::channel();
+            let mut shell = CommandBuilder::new("/bin/sh");
+            shell.args(["-c", "trap '' HUP; printf 'ready\\n'; /bin/sleep 30"]);
+            manager
+                .spawn(format!("parallel-{index}"), 80, 24, shell, move |event| {
+                    send.send(event).is_ok()
+                })
+                .unwrap();
+            let mut output = Vec::new();
+            while !output.contains(&b'\n') {
+                match receive.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    PtyEvent::Output { data } => output.extend(data),
+                    PtyEvent::Exit { .. } => panic!("Terminal exited before becoming ready."),
+                }
+            }
+            receivers.push(receive);
+        }
+
+        let started = Instant::now();
+        manager.kill_all();
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < TERMINATE_GRACE_PERIOD * 2 - Duration::from_millis(200),
+            "kill_all appeared to terminate sessions serially: {elapsed:?}"
+        );
+        for receive in receivers {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if let PtyEvent::Exit { .. } = receive.recv_timeout(remaining).unwrap() {
+                    break;
+                }
+            }
         }
     }
 }

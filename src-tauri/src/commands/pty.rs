@@ -325,7 +325,10 @@ pub async fn pty_kill(
             flow.cancel();
         }
     }
-    ptys.kill(&session_id)
+    let ptys = ptys.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || ptys.kill(&session_id))
+        .await
+        .map_err(|error| PtyError::OperationFailed(error.to_string()))?
 }
 
 #[tauri::command]

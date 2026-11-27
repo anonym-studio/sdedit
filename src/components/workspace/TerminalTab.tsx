@@ -10,7 +10,7 @@ import { Channel, errorMessage, getCurrentWebview, invoke, listen } from '../../
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
-import { hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
+import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
 const terminalThemes = {
   dark: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' },
@@ -253,7 +253,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (/[\r\n]/.test(text)) {
         confirmingPaste = true;
         try {
-          const preview = text.length > 512 ? text.slice(0, 512) + '…' : text;
+          const preview = formatPastePreview(text);
           if (!await invoke<boolean>('confirm_terminal_paste', { preview })) return;
         } catch (error) {
           if (!disposed && !exited) setError(errorMessage(error));
