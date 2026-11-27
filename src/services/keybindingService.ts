@@ -101,6 +101,12 @@ export function matchTabSwitchShortcut(
   return undefined;
 }
 
+// R3-7: 同じグループ内の前後タブインデックスを循環計算する
+export function adjacentTabIndex(count: number, currentIndex: number, previous: boolean): number {
+  if (count <= 1 || currentIndex < 0) return currentIndex;
+  return (currentIndex + (previous ? -1 : 1) + count) % count;
+}
+
 // エディタフォントの拡大・縮小・リセット（VW-05）
 export function matchZoomShortcut(
   event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'code' | 'defaultPrevented' | 'isComposing'>,

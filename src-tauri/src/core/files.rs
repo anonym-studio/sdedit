@@ -255,7 +255,11 @@ pub(crate) fn duplicate(root: &Path, path: &Path) -> Result<PathBuf, String> {
 
     if source.is_dir() {
         let mut remaining = 1000usize;
-        copy_dir_recursive(&source, &destination, &mut remaining)?;
+        if let Err(error) = copy_dir_recursive(&source, &destination, &mut remaining) {
+            // R3-8: 複製が途中で失敗した場合は作成途中のディレクトリを削除する
+            let _ = fs::remove_dir_all(&destination);
+            return Err(error);
+        }
     } else {
         fs::copy(&source, &destination).map_err(io_error)?;
     }
@@ -577,6 +581,15 @@ mod tests {
             "nested"
         );
         assert!(duplicate(&root, &root).is_err());
+
+        // R3-8: 上限を超える大きいディレクトリの複製が失敗しても不完全な複製が残らない
+        let big = root.join("big");
+        fs::create_dir(&big).unwrap();
+        for index in 0..1005 {
+            fs::write(big.join(format!("f{index}.txt")), "x").unwrap();
+        }
+        assert!(duplicate(&root, &big).is_err());
+        assert!(!root.join("big copy").exists());
     }
 
     #[test]

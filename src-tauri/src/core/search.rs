@@ -60,8 +60,14 @@ fn compile_glob_list(raw: Option<&str>) -> Result<Vec<Regex>, String> {
         if trimmed.is_empty() {
             continue;
         }
-        let has_slash = trimmed.contains('/');
-        let normalized = trimmed.trim_start_matches('/');
+        let trailing_slash = trimmed.ends_with('/');
+        let normalized = trimmed.trim_start_matches('/').trim_end_matches('/');
+        if normalized.is_empty() {
+            continue;
+        }
+        let has_slash = normalized.contains('/');
+        let has_glob =
+            normalized.contains('*') || normalized.contains('?') || normalized.contains('{');
         let mut regex = String::from("^");
         if !has_slash {
             regex.push_str("(?:.+/)?");
@@ -102,7 +108,14 @@ fn compile_glob_list(raw: Option<&str>) -> Result<Vec<Regex>, String> {
                 }
             }
         }
-        regex.push('$');
+        // R3-10: フォルダー名の指定（例: src、src/、src/core）は配下のファイルにも一致させる
+        if trailing_slash {
+            regex.push_str("/.*$");
+        } else if !has_glob {
+            regex.push_str("(?:/.*)?$");
+        } else {
+            regex.push('$');
+        }
         patterns.push(
             RegexBuilder::new(&regex)
                 .case_insensitive(cfg!(windows))
@@ -139,7 +152,19 @@ pub(crate) fn search(
         regex::escape(query)
     };
     if whole_word {
-        pattern = format!(r"\b(?:{pattern})\b");
+        // R3-10: 単語文字の側にだけ単語境界を付与し、foo() や $value 等の記号境界でも一致させる
+        let is_word = |ch: char| ch.is_alphanumeric() || ch == '_';
+        let left = if !is_regex && !query.chars().next().is_some_and(is_word) {
+            ""
+        } else {
+            r"\b"
+        };
+        let right = if !is_regex && !query.chars().last().is_some_and(is_word) {
+            ""
+        } else {
+            r"\b"
+        };
+        pattern = format!("{left}(?:{pattern}){right}");
     }
     let regex = RegexBuilder::new(&pattern)
         .case_insensitive(!case_sensitive)
@@ -334,6 +359,40 @@ mod tests {
             .matches
             .iter()
             .all(|m| m.relative_path == "src/main.ts"));
+
+        // R3-10: フォルダー名のみの指定と、記号を含む単語単位検索
+        fs::write(
+            root.join("src/symbols.ts"),
+            "foo() barfoo() $value $values\n",
+        )
+        .unwrap();
+        let folder_only = search(
+            &root,
+            "foo",
+            false,
+            true,
+            true,
+            Some("src"),
+            Some("docs"),
+            None,
+        )
+        .unwrap();
+        assert!(folder_only
+            .matches
+            .iter()
+            .any(|m| m.relative_path == "src/main.ts"));
+        assert!(!folder_only
+            .matches
+            .iter()
+            .any(|m| m.relative_path == "docs/readme.md"));
+
+        let call = search(&root, "foo()", false, true, true, Some("src"), None, None).unwrap();
+        assert_eq!(call.matches.len(), 1);
+        assert_eq!(call.matches[0].column, 1);
+
+        let dollar = search(&root, "$value", false, true, true, Some("src"), None, None).unwrap();
+        assert_eq!(dollar.matches.len(), 1);
+        assert_eq!(dollar.matches[0].column, 16);
     }
 
     #[test]

@@ -10,7 +10,7 @@ import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { errorMessage, invoke } from '../../services/tauriBridge';
-import { resolveEditorConfig } from '../../services/editorConfig';
+import { resolveEditorConfig, subscribeEditorConfigChange } from '../../services/editorConfig';
 import { editorLanguage } from '../../services/editorLanguage';
 import { detectIndentation, isImageFile, isJsoncFile, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
 import { ImagePreview } from './ImagePreview';
@@ -238,7 +238,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     }
 
     let disposed = false;
-    if (root) {
+    const applyWorkspaceEditorConfig = () => {
+      if (!root) return;
       void resolveEditorConfig(file.path, root).then(config => {
         if (disposed) return;
         file.setEditorConfig(config);
@@ -247,10 +248,12 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           const size = config.indentSize ?? config.tabWidth ?? currentIndent.size;
           currentIndent = { kind, size };
           editor.dispatch({ effects: indentation.reconfigure(indentExtension(currentIndent)) });
-          publishStatus(editor);
         }
+        publishStatus(editor);
       }).catch(() => undefined);
-    }
+    };
+    applyWorkspaceEditorConfig();
+    const unsubscribeEditorConfig = root ? subscribeEditorConfigChange(applyWorkspaceEditorConfig) : undefined;
     void editorLanguage(name).then(support => {
       if (!disposed && support) {
         const extensions = isJsoncFile(name)
@@ -262,6 +265,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
 
     return () => {
       disposed = true;
+      unsubscribeEditorConfig?.();
       editor.contentDOM.removeEventListener('blur', onBlur);
       activeChange.dispose();
       unsubscribeDoc();

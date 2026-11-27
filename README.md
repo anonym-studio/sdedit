@@ -66,7 +66,7 @@ CLI ベースの AI エージェントを複数のターミナルで動かしな
 ## リリースと CI 仕様
 
 ### 配布成果物（GitHub Releases）
-リリースのワークフローは、以下の 3 OS 向けバイナリとチェックサムを公開する構成です。**まだ一度も実行していません。** テストを行わずに公開し、アプリのバージョンも更新しないため、修正するまで `release` ラベルと `v*` タグは使わないでください。
+リリースのワークフローは、3 OS すべてで `npm run check` とバージョン同期を通過した上で、以下のバイナリとチェックサムを公開する構成です（初回リリースは未実行）。
 
 | OS | 成果物 | 内容・備考 |
 | --- | --- | --- |
@@ -77,11 +77,9 @@ CLI ベースの AI エージェントを複数のターミナルで動かしな
 
 ### 自動チェック・自動リリース運用
 - **通常 CI（[.github/workflows/unix.yml](.github/workflows/unix.yml)・[.github/workflows/windows.yml](.github/workflows/windows.yml)）**:
-  - `main` への push（文書以外の変更）と手動実行で起動します。プルリクエストでは起動しません。
-  - Windows はビルドとテストを実行します（整形確認と clippy は含みません）。
-  - **現在、macOS / Linux のワークフローは定義の誤りで実行されません。**
+  - `main` 向けプルリクエストおよび `main` への push（文書以外の変更）で Ubuntu と Windows のビルド・整形確認・clippy・自動テストを実行します。macOS チェックは `workflow_dispatch` で手動実行できます。
 - **自動リリース（[.github/workflows/release.yml](.github/workflows/release.yml)）**:
-  - 以下のいずれかで起動し、**3 OS すべてのリリースビルドが成功した後にのみ**タグ作成と GitHub Releases への公開を行います。
+  - 以下のいずれかで起動し、タグに合わせてバージョンを同期し **3 OS すべてで `npm run check` とリリースビルドが成功した後にのみ**タグ作成と GitHub Releases への公開を行います。
     1. `main` 向け PR に **`release`**（パッチ +1）・**`release:minor`**（マイナー +1）・**`release:major`**（メジャー +1）ラベルを付けてマージする
     2. 手動で `v*` タグを push する
     3. GitHub Actions の `Release desktop binaries` から `workflow_dispatch` を実行する

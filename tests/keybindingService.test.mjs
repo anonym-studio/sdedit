@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  adjacentTabIndex,
   matchesCommandShortcut,
   matchNavigationShortcut,
   matchPaneShortcut,
@@ -102,6 +103,11 @@ test('close-tab, save-all, and Ctrl+Tab switching match expected shortcuts (B7)'
     matchTabSwitchShortcut({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, key: 'Tab', defaultPrevented: false, isComposing: false }),
     'previous',
   );
+  // R3-7: 同一ペイン内タブの循環切替
+  assert.equal(adjacentTabIndex(3, 0, false), 1);
+  assert.equal(adjacentTabIndex(3, 2, false), 0);
+  assert.equal(adjacentTabIndex(3, 0, true), 2);
+  assert.equal(adjacentTabIndex(1, 0, false), 0);
 });
 
 test('zoom and navigation history shortcuts match per platform without conflicts (VW-05, NV-03)', () => {

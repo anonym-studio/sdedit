@@ -12,9 +12,11 @@ registerHooks({
 });
 
 const {
+  clearEditorConfigCache,
   matchEditorConfigPattern,
   parseEditorConfig,
   resolveEditorConfig,
+  subscribeEditorConfigChange,
 } = await import('../src/services/editorConfig.ts');
 
 test('parseEditorConfig and matchEditorConfigPattern handle globs and properties (ED-03)', () => {
@@ -41,6 +43,20 @@ tab_width = 4
   assert.equal(matchEditorConfigPattern('*.{rs,py}', 'src/lib.rs'), true);
   assert.equal(matchEditorConfigPattern('*.{rs,py}', 'src/main.ts'), false);
   assert.equal(matchEditorConfigPattern('Makefile', 'sub/Makefile'), true);
+  // R3-11: ワイルドカード付きブレース、数値範囲、設定直下への **/ マッチ
+  assert.equal(matchEditorConfigPattern('{*.js,*.ts}', 'src/app.ts'), true);
+  assert.equal(matchEditorConfigPattern('{*.js,*.ts}', 'src/app.rs'), false);
+  assert.equal(matchEditorConfigPattern('file{1..3}.txt', 'file2.txt'), true);
+  assert.equal(matchEditorConfigPattern('file{1..3}.txt', 'file4.txt'), false);
+  assert.equal(matchEditorConfigPattern('**/*.js', 'a.js'), true);
+  assert.equal(matchEditorConfigPattern('**/*.js', 'src/nested/a.js'), true);
+
+  let notified = 0;
+  const unsubscribe = subscribeEditorConfigChange(() => { notified += 1; });
+  clearEditorConfigCache();
+  unsubscribe();
+  clearEditorConfigCache();
+  assert.equal(notified, 1);
 });
 
 test('resolveEditorConfig merges nested configs and stops at root = true or workspace boundary (ED-03)', async () => {

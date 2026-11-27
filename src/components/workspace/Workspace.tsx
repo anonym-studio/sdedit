@@ -1,4 +1,4 @@
-import { canHandleKey, matchesCommandShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
+import { adjacentTabIndex, canHandleKey, matchesCommandShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { clearEditorConfigCache } from '../../services/editorConfig';
 import { NavigationHistory } from '../../services/navigationHistory';
@@ -548,6 +548,15 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     else api.activateNext();
   }
 
+  // R3-7: 同じペイン（グループ）内のタブを切り替える（最大化状態も維持する）
+  function focusAdjacentTab(previous: boolean) {
+    const active = api?.activePanel;
+    if (!active) return;
+    const panels = active.group.panels;
+    const nextIndex = adjacentTabIndex(panels.length, panels.indexOf(active), previous);
+    panels[nextIndex]?.api.setActive();
+  }
+
   function runMenuAction(action: string) {
     if (!api) return;
     const panel = api.activePanel;
@@ -647,7 +656,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         if (tabSwitch && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
           event.preventDefault();
           event.stopPropagation();
-          focusAdjacentPane(tabSwitch === 'previous');
+          focusAdjacentTab(tabSwitch === 'previous');
         }
       }
     }

@@ -202,3 +202,35 @@ test('formatContentOnSave trims trailing whitespace and appends a final newline 
     'keep   ',
   );
 });
+
+test('EditorDocument keeps .editorconfig endOfLine after external reload (R3-9)', async () => {
+  let disk = { content: 'a\nb\n', revision: 'rev-1' };
+  let written = '';
+  const restore = withMockInvoke(async (command, args) => {
+    if (command === 'fs_read_file') return disk;
+    if (command === 'fs_write_file') {
+      written = args.content;
+      disk = { content: args.content, revision: 'rev-3' };
+      return { revision: 'rev-3' };
+    }
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const document = new EditorDocument('/workspace/sample.txt');
+    await document.ready;
+    document.setEditorConfig({ endOfLine: 'crlf' });
+    assert.equal(document.lineEnding, 'CRLF');
+
+    // 外部変更が LF で届いても .editorconfig の CRLF 指定を維持する
+    disk = { content: 'a\nb\nc\n', revision: 'rev-2' };
+    await document.refresh();
+    assert.equal(document.lineEnding, 'CRLF');
+
+    document.edit(ChangeSet.of({ from: 0, to: 1, insert: 'A' }, 6), 'A\nb\nc\n', undefined);
+    await document.save();
+    assert.equal(written, 'A\r\nb\r\nc\r\n');
+  } finally {
+    restore();
+  }
+});

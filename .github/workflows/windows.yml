@@ -1,6 +1,15 @@
 name: Windows desktop checks
 
 on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.editorconfig'
+      - '.gitignore'
+      - '.aider.conf.yml'
+      - '.gemini/**'
   push:
     branches: [main]
     paths-ignore:
@@ -40,6 +49,10 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run test:frontend
+      - run: cargo +stable fmt --manifest-path cli/Cargo.toml --check
+      - run: cargo +stable fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo +stable clippy --locked --manifest-path cli/Cargo.toml --all-targets
+      - run: cargo +stable clippy --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets
       - name: Test wsctl and Windows named-pipe round trip
         run: cargo +stable test --locked --manifest-path cli/Cargo.toml
       - name: Build and test the desktop backend

@@ -2,9 +2,14 @@ use crate::core::paths::canonicalize;
 use serde::Serialize;
 use std::{
     ffi::OsStr,
+    io::Read,
     path::{Component, Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,14 +27,67 @@ pub(crate) struct GitStatus {
 }
 
 fn git(root: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output, String> {
-    Command::new("git")
+    let mut child = Command::new("git")
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
         .args(["-c", "core.fsmonitor=false"])
         .args(args)
-        .output()
-        .map_err(|error| format!("Could not run Git: {error}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not run Git: {error}"))?;
+
+    let mut child_stdout = child.stdout.take();
+    let mut child_stderr = child.stderr.take();
+    let stdout_thread = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut pipe) = child_stdout {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let stderr_thread = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut pipe) = child_stderr {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + GIT_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_thread.join();
+                    let _ = stderr_thread.join();
+                    return Err("Git command timed out.".into());
+                }
+                thread::sleep(Duration::from_millis(15));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_thread.join();
+                let _ = stderr_thread.join();
+                return Err(format!("Could not wait for Git: {error}"));
+            }
+        }
+    };
+
+    let stdout = stdout_thread.join().unwrap_or_default();
+    let stderr = stderr_thread.join().unwrap_or_default();
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 fn stdout(output: Output) -> Result<Vec<u8>, String> {
@@ -175,17 +233,65 @@ pub(crate) fn commit(root: &Path, message: &str) -> Result<(), String> {
     if message.is_empty() {
         return Err("Enter a commit message.".into());
     }
+    // ワークスペースがリポジトリのサブディレクトリの場合、外側のステージ済み変更を誤ってコミットしない（R3-4）
+    let prefix_bytes = stdout(git(root, ["rev-parse", "--show-prefix"])?)?;
+    let prefix = String::from_utf8_lossy(prefix_bytes.strip_suffix(b"\n").unwrap_or(&prefix_bytes))
+        .into_owned();
+    if !prefix.is_empty() {
+        let staged_bytes = stdout(git(root, ["diff", "--cached", "--name-only", "-z"])?)?;
+        let outside: Vec<String> = staged_bytes
+            .split(|&b| b == 0)
+            .filter(|entry| !entry.is_empty())
+            .map(|entry| String::from_utf8_lossy(entry).into_owned())
+            .filter(|path| !path.starts_with(&prefix))
+            .collect();
+        if !outside.is_empty() {
+            let preview = outside
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = if outside.len() > 5 {
+                format!(" (+{} more)", outside.len() - 5)
+            } else {
+                String::new()
+            };
+            return Err(format!(
+                "Cannot commit because staged changes exist outside this workspace: {preview}{more}"
+            ));
+        }
+    }
     stdout(git(root, ["commit", "-m", message])?).map(|_| ())
 }
 
-pub(crate) fn discard(root: &Path, file: &Path, untracked: bool) -> Result<(), String> {
+pub(crate) fn is_untracked(root: &Path, file: &Path) -> Result<bool, String> {
+    let _ = workspace_file(root, file)?;
+    let entry = status(root)?
+        .files
+        .into_iter()
+        .find(|entry| entry.path == file)
+        .ok_or_else(|| "Select a changed file.".to_owned())?;
+    Ok(entry.index == '?' && entry.worktree == '?')
+}
+
+pub(crate) fn discard(root: &Path, file: &Path, _untracked_hint: bool) -> Result<(), String> {
     let relative = workspace_file(root, file)?;
-    if file.is_dir() || !status(root)?.files.iter().any(|entry| entry.path == file) {
+    if file.is_dir() {
         return Err("Select a changed file.".into());
     }
-    if untracked {
+    // 実行直前の Git 状態を取得し、純粋な未追跡 (??) のときだけ削除する（R3-5）
+    let entry = status(root)?
+        .files
+        .into_iter()
+        .find(|entry| entry.path == file)
+        .ok_or_else(|| "Select a changed file.".to_owned())?;
+    if entry.index == '?' && entry.worktree == '?' {
         std::fs::remove_file(file).map_err(|error| error.to_string())?;
         return Ok(());
+    }
+    if entry.worktree == ' ' {
+        return Err("No unstaged changes to discard.".into());
     }
     let args = [
         OsStr::new("checkout"),
@@ -373,5 +479,39 @@ mod tests {
         fs::write(&temp, "untracked\n").unwrap();
         discard(&root, &temp, true).unwrap();
         assert!(!temp.exists());
+
+        // R3-5: 追跡済みファイルに対して untracked_hint=true が渡されても削除せず checkout で復元する
+        fs::write(&tracked, "modified\n").unwrap();
+        discard(&root, &tracked, true).unwrap();
+        assert!(tracked.exists());
+        assert_eq!(fs::read_to_string(&tracked).unwrap(), "v1\n");
+    }
+
+    #[test]
+    fn git_commit_rejects_staged_changes_outside_nested_workspace() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = canonicalize(directory.path()).unwrap();
+        stdout(git(&repo, ["init", "-q"]).unwrap()).unwrap();
+        stdout(git(&repo, ["config", "user.name", "Test"]).unwrap()).unwrap();
+        stdout(git(&repo, ["config", "user.email", "test@example.invalid"]).unwrap()).unwrap();
+
+        let sub = repo.join("sub");
+        fs::create_dir(&sub).unwrap();
+        let outside = repo.join("outside.txt");
+        let inside = sub.join("inside.txt");
+        fs::write(&outside, "out\n").unwrap();
+        fs::write(&inside, "in\n").unwrap();
+
+        set_staged(&repo, &outside, true).unwrap();
+        set_staged(&sub, &inside, true).unwrap();
+
+        // R3-4: サブディレクトリをワークスペースとしたコミットは外側のステージ変更があると拒否される
+        let err = commit(&sub, "Should fail").unwrap_err();
+        assert!(err.contains("outside.txt"));
+
+        // 外側のステージを解除すればコミット成功
+        set_staged(&repo, &outside, false).unwrap();
+        commit(&sub, "Inside only").unwrap();
+        assert!(status(&sub).unwrap().files.is_empty());
     }
 }

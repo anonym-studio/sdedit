@@ -127,6 +127,10 @@ export class EditorDocument {
   private applyDiskContent(content: string, revision: string) {
     this.bom = content.startsWith('\uFEFF') ? '\uFEFF' : '';
     this.newline = content.match(/\r\n|\n|\r/)?.[0] ?? '\n';
+    // R3-9: 外部変更の再読み込み後も .editorconfig の改行指定を保持する
+    if (this.editorConfig.endOfLine === 'crlf') this.newline = '\r\n';
+    else if (this.editorConfig.endOfLine === 'cr') this.newline = '\r';
+    else if (this.editorConfig.endOfLine === 'lf') this.newline = '\n';
     const mixedLineEndings = Array.from(content.matchAll(/\r\n|\n|\r/g))
       .some(([ending]) => ending !== this.newline);
     this.savedContent = content.slice(this.bom.length).replace(/\r\n?/g, '\n');

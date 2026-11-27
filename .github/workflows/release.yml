@@ -136,6 +136,12 @@ jobs:
             src-tauri
             cli
       - run: npm ci
+      - name: Sync version with release tag
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: node scripts/sync-version.mjs "$TAG"
+      - name: Run full verification suite before packaging
+        run: npm run check
       - name: Build and package macOS app bundle
         if: runner.os == 'macOS'
         env:

@@ -98,22 +98,24 @@ export function parseEditorConfig(source: string): ParsedEditorConfig {
   return { root, sections };
 }
 
-function globToRegExp(pattern: string): RegExp {
-  const hasSlash = pattern.includes('/');
-  const normalized = pattern.startsWith('/') ? pattern.slice(1) : pattern;
-  let regex = '^';
-  if (!hasSlash) regex += '(?:.+/)?';
-
+function globFragmentToRegExp(fragment: string): string {
+  let regex = '';
   let index = 0;
-  while (index < normalized.length) {
-    const char = normalized[index];
-    if (char === '\\' && index + 1 < normalized.length) {
-      regex += '\\' + normalized[index + 1];
+  while (index < fragment.length) {
+    const char = fragment[index];
+    if (char === '\\' && index + 1 < fragment.length) {
+      regex += '\\' + fragment[index + 1];
       index += 2;
     } else if (char === '*') {
-      if (normalized[index + 1] === '*') {
-        regex += '.*';
-        index += 2;
+      if (fragment[index + 1] === '*') {
+        if (fragment[index + 2] === '/') {
+          // R3-11: **/ は 0 階層以上（設定ファイルと同じ階層）にも一致させる
+          regex += '(?:.*/)?';
+          index += 3;
+        } else {
+          regex += '.*';
+          index += 2;
+        }
       } else {
         regex += '[^/]*';
         index += 1;
@@ -122,10 +124,26 @@ function globToRegExp(pattern: string): RegExp {
       regex += '[^/]';
       index += 1;
     } else if (char === '{') {
-      const close = normalized.indexOf('}', index + 1);
+      const close = fragment.indexOf('}', index + 1);
       if (close > index) {
-        const body = normalized.slice(index + 1, close);
-        const parts = body.split(',').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        const body = fragment.slice(index + 1, close);
+        // R3-11: {1..3} の数値範囲と {*.js,*.ts} のワイルドカード付きブレース展開に対応
+        const rangeMatch = /^(-?\d+)\.\.(-?\d+)$/.exec(body);
+        if (rangeMatch) {
+          const start = Number.parseInt(rangeMatch[1], 10);
+          const end = Number.parseInt(rangeMatch[2], 10);
+          if (Math.abs(end - start) <= 100) {
+            const step = start <= end ? 1 : -1;
+            const values: string[] = [];
+            for (let n = start; step > 0 ? n <= end : n >= end; n += step) {
+              values.push(String(n));
+            }
+            regex += `(?:${values.join('|')})`;
+            index = close + 1;
+            continue;
+          }
+        }
+        const parts = body.split(',').map(part => globFragmentToRegExp(part));
         regex += `(?:${parts.join('|')})`;
         index = close + 1;
       } else {
@@ -133,9 +151,9 @@ function globToRegExp(pattern: string): RegExp {
         index += 1;
       }
     } else if (char === '[') {
-      const close = normalized.indexOf(']', index + 1);
+      const close = fragment.indexOf(']', index + 1);
       if (close > index) {
-        let body = normalized.slice(index + 1, close);
+        let body = fragment.slice(index + 1, close);
         if (body.startsWith('!')) body = '^' + body.slice(1);
         regex += `[${body}]`;
         index = close + 1;
@@ -148,7 +166,15 @@ function globToRegExp(pattern: string): RegExp {
       index += 1;
     }
   }
+  return regex;
+}
 
+function globToRegExp(pattern: string): RegExp {
+  const hasSlash = pattern.includes('/');
+  const normalized = pattern.startsWith('/') ? pattern.slice(1) : pattern;
+  let regex = '^';
+  if (!hasSlash) regex += '(?:.+/)?';
+  regex += globFragmentToRegExp(normalized);
   regex += '$';
   return new RegExp(regex);
 }
@@ -173,9 +199,16 @@ export function applyEditorConfig(parsed: ParsedEditorConfig, relativePath: stri
 }
 
 const configCache = new Map<string, ParsedEditorConfig | null>();
+const configListeners = new Set<() => void>();
+
+export function subscribeEditorConfigChange(listener: () => void) {
+  configListeners.add(listener);
+  return () => { configListeners.delete(listener); };
+}
 
 export function clearEditorConfigCache() {
   configCache.clear();
+  for (const listener of configListeners) listener();
 }
 
 function normalizePath(path: string): string {
