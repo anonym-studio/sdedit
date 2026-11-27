@@ -477,25 +477,28 @@ function App() {
         ? labels.revealInExplorer
         : labels.revealInFileManager;
     setContext(menuAt(event, [
-      { label: showHidden ? 'Hide Hidden Files' : 'Show Hidden Files', run: () => {
+      { label: showHidden ? labels.hideHiddenFiles : labels.showHiddenFiles, run: () => {
         setShowHidden(!showHidden);
         setSelected(new Set());
       } },
       ...(file ? [{
-        label: file.isDirectory ? (expanded.has(target) ? 'Collapse Folder' : 'Expand Folder') : 'Open File',
+        label: file.isDirectory ? (expanded.has(target) ? labels.collapseFolder : labels.expandFolder) : labels.openFileItem,
         run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
       }] : []),
       { label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
       ...(file ? [
-        { label: 'Rename…', run: () => setCreateEntry({
+        { label: labels.duplicateItem, run: () => void invoke<string>('fs_copy', { path: target })
+          .then(created => refreshAfterMutation(created))
+          .catch(error => setError(errorMessage(error))) },
+        { label: labels.renameItem, run: () => setCreateEntry({
           parent: parentPath(target), kind: file.isDirectory ? 'folder' : 'file', renameFrom: file,
         }) },
-        { label: 'Delete…', run: () => void removeEntry(target) },
+        { label: labels.deleteItem, run: () => void removeEntry(target) },
       ] : []),
-      { label: 'New File…', run: () => beginCreate('file', parent) },
-      { label: 'New Folder…', run: () => beginCreate('folder', parent) },
-      { label: 'Copy Absolute Path', run: () => copy(target) },
-      { label: 'Copy Relative Path', run: () => copy(relative) },
+      { label: `${labels.newFile}…`, run: () => beginCreate('file', parent) },
+      { label: `${labels.newFolder}…`, run: () => beginCreate('folder', parent) },
+      { label: labels.copyAbsolutePath, run: () => copy(target) },
+      { label: labels.copyRelativePath, run: () => copy(relative) },
     ]));
   }
 

@@ -1,5 +1,5 @@
 use crate::core::paths::canonicalize;
-use regex::RegexBuilder;
+use regex::{Regex, RegexBuilder};
 use serde::Serialize;
 use std::{
     fs::File,
@@ -50,11 +50,77 @@ pub(crate) struct SearchResult {
     replacements: Vec<ReplacementFile>,
 }
 
+fn compile_glob_list(raw: Option<&str>) -> Result<Vec<Regex>, String> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let mut patterns = Vec::new();
+    for entry in raw.split(',') {
+        let trimmed = entry.trim().replace('\\', "/");
+        if trimmed.is_empty() {
+            continue;
+        }
+        let has_slash = trimmed.contains('/');
+        let normalized = trimmed.trim_start_matches('/');
+        let mut regex = String::from("^");
+        if !has_slash {
+            regex.push_str("(?:.+/)?");
+        }
+        let chars: Vec<char> = normalized.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            match chars[i] {
+                '*' => {
+                    if i + 1 < chars.len() && chars[i + 1] == '*' {
+                        regex.push_str(".*");
+                        i += 2;
+                    } else {
+                        regex.push_str("[^/]*");
+                        i += 1;
+                    }
+                }
+                '?' => {
+                    regex.push_str("[^/]");
+                    i += 1;
+                }
+                '{' => {
+                    if let Some(rel_close) = chars[i + 1..].iter().position(|&c| c == '}') {
+                        let body: String = chars[i + 1..i + 1 + rel_close].iter().collect();
+                        let parts: Vec<String> = body.split(',').map(regex::escape).collect();
+                        regex.push_str("(?:");
+                        regex.push_str(&parts.join("|"));
+                        regex.push(')');
+                        i += rel_close + 2;
+                    } else {
+                        regex.push_str("\\{");
+                        i += 1;
+                    }
+                }
+                other => {
+                    regex.push_str(&regex::escape(&other.to_string()));
+                    i += 1;
+                }
+            }
+        }
+        regex.push('$');
+        patterns.push(
+            RegexBuilder::new(&regex)
+                .case_insensitive(cfg!(windows))
+                .build()
+                .map_err(|error| error.to_string())?,
+        );
+    }
+    Ok(patterns)
+}
+
 pub(crate) fn search(
     root: &Path,
     query: &str,
     is_regex: bool,
     case_sensitive: bool,
+    whole_word: bool,
+    include: Option<&str>,
+    exclude: Option<&str>,
     replacement: Option<&str>,
 ) -> Result<SearchResult, String> {
     let mut result = SearchResult {
@@ -65,11 +131,16 @@ pub(crate) fn search(
     if query.is_empty() {
         return Ok(result);
     }
-    let pattern = if is_regex {
+    let include_globs = compile_glob_list(include)?;
+    let exclude_globs = compile_glob_list(exclude)?;
+    let mut pattern = if is_regex {
         query.to_owned()
     } else {
         regex::escape(query)
     };
+    if whole_word {
+        pattern = format!(r"\b(?:{pattern})\b");
+    }
     let regex = RegexBuilder::new(&pattern)
         .case_insensitive(!case_sensitive)
         .build()
@@ -93,6 +164,12 @@ pub(crate) fn search(
         } else {
             relative_path.to_owned()
         };
+        if !include_globs.is_empty() && !include_globs.iter().any(|g| g.is_match(&relative_path)) {
+            continue;
+        }
+        if exclude_globs.iter().any(|g| g.is_match(&relative_path)) {
+            continue;
+        }
         let Some(content) = read_text(&path) else {
             continue;
         };
@@ -201,7 +278,7 @@ mod tests {
         fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
         fs::write(root.join("ignored.txt"), "a.b").unwrap();
         fs::write(root.join("file.txt"), "\u{feff}😀a.B\r\naXb\r\n").unwrap();
-        let result = search(&root, "a.b", false, false, None).unwrap();
+        let result = search(&root, "a.b", false, false, false, None, None, None).unwrap();
         assert_eq!(result.matches.len(), 1);
         let found = &result.matches[0];
         assert_eq!(
@@ -209,13 +286,13 @@ mod tests {
             ("file.txt", 1, 3)
         );
         assert_eq!(
-            search(&root, "a.b", true, true, None)
+            search(&root, "a.b", true, true, false, None, None, None)
                 .unwrap()
                 .matches
                 .len(),
             1
         );
-        assert!(search(&root, "[", true, true, None).is_err());
+        assert!(search(&root, "[", true, true, false, None, None, None).is_err());
     }
 
     #[test]
@@ -226,17 +303,46 @@ mod tests {
         fs::create_dir(root.join(".git")).unwrap();
         fs::write(root.join(".github/config"), "needle").unwrap();
         fs::write(root.join(".git/config"), "needle").unwrap();
-        let result = search(&root, "needle", false, true, None).unwrap();
+        let result = search(&root, "needle", false, true, false, None, None, None).unwrap();
         assert_eq!(result.matches.len(), 1);
         assert_eq!(result.matches[0].relative_path, ".github/config");
     }
+
+    #[test]
+    fn search_honors_whole_word_and_include_exclude_globs() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::create_dir(root.join("docs")).unwrap();
+        fs::write(root.join("src/main.ts"), "foo foobar foo\n").unwrap();
+        fs::write(root.join("src/ignore.min.ts"), "foo\n").unwrap();
+        fs::write(root.join("docs/readme.md"), "foo\n").unwrap();
+
+        let whole = search(
+            &root,
+            "foo",
+            false,
+            true,
+            true,
+            Some("src/**"),
+            Some("*.min.ts"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(whole.matches.len(), 2);
+        assert!(whole
+            .matches
+            .iter()
+            .all(|m| m.relative_path == "src/main.ts"));
+    }
+
     #[test]
     fn replacement_preview_expands_captures_with_normalized_utf16_offsets() {
         let directory = tempfile::tempdir().unwrap();
         let root = canonicalize(directory.path()).unwrap();
         let path = root.join("file.txt");
         fs::write(&path, "\u{feff}😀a12\r\na34").unwrap();
-        let result = search(&root, "a(\\d+)", true, true, Some("b$1")).unwrap();
+        let result = search(&root, "a(\\d+)", true, true, false, None, None, Some("b$1")).unwrap();
         let file = &result.replacements[0];
         assert_eq!(file.expected, "😀a12\na34");
         assert_eq!(

@@ -689,28 +689,28 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             const index = panels.indexOf(panel);
             const pinned = panel.api.getParameters()?.pinned ?? panel.params?.pinned;
             return [
-              { label: 'Split Right', action: () => split('right', panel) },
-              { label: 'Split Below', action: () => split('below', panel) },
+              { label: labels['split-right'], action: () => split('right', panel) },
+              { label: labels['split-below'], action: () => split('below', panel) },
               'maximize', 'separator',
-              { label: pinned ? 'Unpin Tab' : 'Pin Tab', action: () => {
+              { label: pinned ? labels.unpinTab : labels.pinTab, action: () => {
                 panel.api.updateParameters({ pinned: !pinned, preview: false });
                 persistLayout();
               } },
-              { label: 'Close Tab', action: () => void closePanel(panel.api, api, panel.params?.file) },
-              { label: 'Close Other Tabs', action: () => void closeTabs(api, panels.filter(tab => tab !== panel)) },
-              { label: 'Close Tabs to the Left', action: () => void closeTabs(api, panels.slice(0, index)) },
-              { label: 'Close Tabs to the Right', action: () => void closeTabs(api, panels.slice(index + 1)) },
-              { label: 'Restore Closed Tab', action: restoreClosedTab },
+              { label: labels['close-tab'], action: () => void closePanel(panel.api, api, panel.params?.file) },
+              { label: labels.closeOtherTabs, action: () => void closeTabs(api, panels.filter(tab => tab !== panel)) },
+              { label: labels.closeTabsLeft, action: () => void closeTabs(api, panels.slice(0, index)) },
+              { label: labels.closeTabsRight, action: () => void closeTabs(api, panels.slice(index + 1)) },
+              { label: labels['restore-closed-tab'], action: restoreClosedTab },
             ];
           }} />
         {!hasPanel && (
           <section className="empty">
             <div className="empty-icon">{root ? <FileText aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}</div>
-            <h1>{root ? 'Open a file' : 'Open a workspace'}</h1>
-            <p>{root ? 'Choose a file from Explorer or search by name.' : 'Choose a project folder to start editing.'}</p>
-            {root ? <button className="button-primary" onClick={openQuickly}><Search aria-hidden="true" /> Quick Open</button>
+            <h1>{root ? labels.openAFileTitle : labels.openAWorkspaceTitle}</h1>
+            <p>{root ? labels.openAFileDesc : labels.openAWorkspaceDesc}</p>
+            {root ? <button className="button-primary" onClick={openQuickly}><Search aria-hidden="true" /> {labels.quickOpenShort}</button>
               : <button className="button-primary" onClick={chooseFolder} disabled={choosing || !window.__TAURI__}>
-                <FolderOpen aria-hidden="true" /> {choosing ? 'Opening…' : 'Open Folder…'}
+                <FolderOpen aria-hidden="true" /> {choosing ? labels.openingFolder : labels['open-folder']}
               </button>}
             {!root && recentFolders && recentFolders.length > 0 && openRecentFolder && window.__TAURI__ && (
               <div className="recent-folders">

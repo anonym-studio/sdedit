@@ -59,6 +59,15 @@ pub(crate) async fn fs_rename(
 }
 
 #[tauri::command]
+pub(crate) async fn fs_copy(
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<PathBuf, String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::duplicate(root.as_deref().ok_or("No workspace is open.")?, &path)
+}
+
+#[tauri::command]
 pub(crate) async fn fs_reveal_in_os(
     workspace: State<'_, Workspace>,
     path: PathBuf,

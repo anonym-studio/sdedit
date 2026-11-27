@@ -311,6 +311,7 @@ fn main() {
             fs_write_file,
             fs_create_dir,
             fs_rename,
+            fs_copy,
             fs_reveal_in_os,
             fs_remove,
             fs_find_files,

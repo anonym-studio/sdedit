@@ -141,6 +141,86 @@ pub(crate) fn remove(root: &Path, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+// ワークスペース内のファイルまたはディレクトリを同階層へ重複しない名前で複製する（NV-01）
+pub(crate) fn duplicate(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let source = resolve(root, path)?;
+    if source == root {
+        return Err("Cannot duplicate the workspace root.".into());
+    }
+    let parent = source
+        .parent()
+        .ok_or_else(|| "Select a file or folder inside the workspace.".to_owned())?;
+    let name = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| "Invalid file name.".to_owned())?;
+    let (stem, extension) = if source.is_dir() {
+        (name.to_owned(), None)
+    } else if let Some(dot) = name.rfind('.').filter(|&idx| idx > 0) {
+        (name[..dot].to_owned(), Some(&name[dot..]))
+    } else {
+        (name.to_owned(), None)
+    };
+
+    let mut destination = None;
+    for index in 1..=999usize {
+        let suffix = if index == 1 {
+            " copy".to_owned()
+        } else {
+            format!(" copy {index}")
+        };
+        let candidate_name = match extension {
+            Some(ext) => format!("{stem}{suffix}{ext}"),
+            None => format!("{stem}{suffix}"),
+        };
+        let candidate = parent.join(candidate_name);
+        if !candidate.exists() {
+            destination = Some(candidate);
+            break;
+        }
+    }
+    let destination = destination.ok_or_else(|| "Could not choose a copy name.".to_owned())?;
+
+    if source.is_dir() {
+        let mut remaining = 1000usize;
+        copy_dir_recursive(&source, &destination, &mut remaining)?;
+    } else {
+        fs::copy(&source, &destination).map_err(io_error)?;
+    }
+    invalidate_index(root);
+    Ok(destination)
+}
+
+fn copy_dir_recursive(
+    source: &Path,
+    destination: &Path,
+    remaining: &mut usize,
+) -> Result<(), String> {
+    if *remaining == 0 {
+        return Err("Directory is too large to duplicate.".into());
+    }
+    *remaining -= 1;
+    fs::create_dir(destination).map_err(io_error)?;
+    for entry in fs::read_dir(source).map_err(io_error)? {
+        let entry = entry.map_err(io_error)?;
+        let file_type = entry.file_type().map_err(io_error)?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let target = destination.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive(&entry.path(), &target, remaining)?;
+        } else if file_type.is_file() {
+            if *remaining == 0 {
+                return Err("Directory is too large to duplicate.".into());
+            }
+            *remaining -= 1;
+            fs::copy(entry.path(), target).map_err(io_error)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn rename_without_replace(from: &Path, to: &Path) -> io::Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
@@ -399,6 +479,32 @@ mod tests {
         remove(&root, &renamed).unwrap();
         assert!(!renamed.exists());
         assert!(occupied.is_dir());
+    }
+
+    #[test]
+    fn duplicate_copies_files_and_directories_with_unique_names() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let file = root.join("note.md");
+        fs::write(&file, "hello").unwrap();
+
+        let copy1 = duplicate(&root, &file).unwrap();
+        assert_eq!(copy1.file_name().unwrap(), "note copy.md");
+        assert_eq!(fs::read_to_string(&copy1).unwrap(), "hello");
+
+        let copy2 = duplicate(&root, &file).unwrap();
+        assert_eq!(copy2.file_name().unwrap(), "note copy 2.md");
+
+        let dir = root.join("folder");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "nested").unwrap();
+        let dir_copy = duplicate(&root, &dir).unwrap();
+        assert_eq!(dir_copy.file_name().unwrap(), "folder copy");
+        assert_eq!(
+            fs::read_to_string(dir_copy.join("a.txt")).unwrap(),
+            "nested"
+        );
+        assert!(duplicate(&root, &root).is_err());
     }
 
     #[cfg(unix)]
