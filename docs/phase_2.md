@@ -83,3 +83,4 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - 同ブランチで `trafficLightPosition.y` を 21 へ微調整し、さらに E1 の残機能として NV-09（全文検索の単語単位検索・対象/除外 glob フィルター）、NV-01（Explorer のファイル／フォルダー複製 `fs_copy`）、ST-03（Explorer・検索タブ・タブ右クリックメニュー・空スタート画面の日英翻訳適用）を実装した。
 - 同ブランチで NV-07（画像ファイルのタブ内プレビュー表示：`fs_read_image` IPC、CSP への `img-src 'self' data:` 追加、チェッカーボード背景・解像度／サイズ表示・Fit / 100% / 拡大縮小ズーム・再読み込み対応）を実装した。
 - 同ブランチで GT-03（Diff タブからのステージ済み変更コミット `git_commit` と、ネイティブ確認ダイアログ付きの変更破棄 `git_discard`）を実装した。
+- 同ブランチで `.github/workflows/release.yml` を追加した。`release` / `release:minor` / `release:major` ラベル付き PR の `main` マージ（または `v*` タグ push / `workflow_dispatch`）を起点に、3 OS（macOS arm64 / Windows x64 / Linux x64）のリリースビルドを実行し、全 OS 成功後にタグ更新と GitHub Releases への即公開（`SHA256SUMS.txt` 付き）を行う。

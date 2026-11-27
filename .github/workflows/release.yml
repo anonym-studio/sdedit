@@ -1,0 +1,234 @@
+name: Release desktop binaries
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump when tag is omitted'
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      tag:
+        description: 'Explicit tag name (e.g. v0.2.0). Overrides bump.'
+        required: false
+        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.merged == true &&
+       (contains(github.event.pull_request.labels.*.name, 'release') ||
+        contains(github.event.pull_request.labels.*.name, 'release:minor') ||
+        contains(github.event.pull_request.labels.*.name, 'release:major')))
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      commit_sha: ${{ steps.resolve.outputs.commit_sha }}
+      create_tag: ${{ steps.resolve.outputs.create_tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.sha }}
+      - name: Resolve release tag and target commit
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          TARGET_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          create_tag="true"
+          if [ "$EVENT_NAME" = "push" ]; then
+            tag="$REF_NAME"
+            create_tag="false"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          else
+            bump="${INPUT_BUMP:-patch}"
+            if [ "$EVENT_NAME" = "pull_request" ]; then
+              case ",$PR_LABELS," in
+                *,release:major,*) bump="major" ;;
+                *,release:minor,*) bump="minor" ;;
+                *) bump="patch" ;;
+              esac
+            fi
+            latest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1 || true)
+            if [ -z "$latest" ]; then
+              pkg_version=$(node -p "require('./package.json').version")
+              tag="v${pkg_version}"
+            else
+              IFS='.' read -r major minor patch <<< "${latest#v}"
+              patch="${patch%%[-+]*}"
+              case "$bump" in
+                major) major=$((major + 1)); minor=0; patch=0 ;;
+                minor) minor=$((minor + 1)); patch=0 ;;
+                *) patch=$((patch + 1)) ;;
+              esac
+              tag="v${major}.${minor}.${patch}"
+            fi
+          fi
+
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+            echo "Invalid release tag: $tag" >&2
+            exit 1
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+          echo "create_tag=$create_tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: macos-latest
+            artifact: macos-arm64
+          - os: windows-2025
+            artifact: windows-x64
+          - os: ubuntu-24.04
+            artifact: linux-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install Tauri dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: rustup update stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            cli
+      - run: npm ci
+      - name: Build and package macOS app bundle
+        if: runner.os == 'macOS'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          npm run bundle:macos
+          mkdir -p dist-release
+          ditto -c -k --keepParent \
+            src-tauri/target/release/bundle/macos/sdedit.app \
+            "dist-release/sdedit-${TAG}-macos-arm64.zip"
+      - name: Build and package Windows binaries
+        if: runner.os == 'Windows'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          npm run build:desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in @('sdedit.exe', 'wsctl.exe')) {
+            if (-not (Test-Path "src-tauri/target/release/$name" -PathType Leaf)) {
+              throw "Missing release executable: $name"
+            }
+          }
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          Compress-Archive -Force `
+            -Path "src-tauri/target/release/sdedit.exe", "src-tauri/target/release/wsctl.exe" `
+            -DestinationPath "dist-release/sdedit-$env:TAG-windows-x64.zip"
+      - name: Build and package Linux binaries
+        if: runner.os == 'Linux'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          npm run build:desktop
+          mkdir -p dist-release
+          tar -czf "dist-release/sdedit-${TAG}-linux-x64.tar.gz" \
+            -C src-tauri/target/release sdedit wsctl
+      - name: Upload release asset
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.artifact }}
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          fetch-depth: 0
+      - name: Download all release assets
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          path: dist-release
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          cd dist-release
+          sha256sum sdedit-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create tag and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
+          CREATE_TAG: ${{ needs.prepare.outputs.create_tag }}
+        run: |
+          set -euo pipefail
+          if [ "$CREATE_TAG" = "true" ] && ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            git tag "$TAG" "$COMMIT_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
+          notes_file=$(mktemp)
+          cat <<'EOF' > "$notes_file"
+          ### Downloads
+          - **macOS (Apple Silicon)**: `sdedit-*-macos-arm64.zip` (`sdedit.app` with bundled `wsctl`, ad-hoc signed; on first launch use Right-click → Open or `xattr -cr sdedit.app` if Gatekeeper blocks it)
+          - **Windows (x64)**: `sdedit-*-windows-x64.zip` (`sdedit.exe` and `wsctl.exe`)
+          - **Linux (x64)**: `sdedit-*-linux-x64.tar.gz` (`sdedit` and `wsctl`)
+          - **Checksums**: `SHA256SUMS.txt`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-release/* --clobber
+          else
+            gh release create "$TAG" dist-release/* \
+              --title "$TAG" \
+              --generate-notes \
+              --notes-file "$notes_file"
+          fi
