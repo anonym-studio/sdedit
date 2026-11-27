@@ -86,7 +86,17 @@ export class EditorDocument {
       mixedLineEndings, error: undefined, diskChanged: false,
     });
     if (before !== this.savedContent) {
-      const changes = ChangeSet.of({ from: 0, to: before.length, insert: this.savedContent }, before.length);
+      const after = this.savedContent;
+      const commonLimit = Math.min(before.length, after.length);
+      let from = 0;
+      while (from < commonLimit && before[from] === after[from]) from += 1;
+      let suffix = 0;
+      while (suffix < commonLimit - from && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) {
+        suffix += 1;
+      }
+      const changes = ChangeSet.of({
+        from, to: before.length - suffix, insert: after.slice(from, after.length - suffix),
+      }, before.length);
       for (const listener of this.viewListeners) listener(changes, this);
     }
   }

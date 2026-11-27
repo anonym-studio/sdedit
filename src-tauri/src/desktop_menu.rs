@@ -6,6 +6,10 @@ use tauri::{
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let menu = MenuBuilder::new(app);
     #[cfg(target_os = "macos")]
+    let quit = tauri::menu::MenuItemBuilder::with_id("exit", "Quit sdedit")
+        .accelerator("Cmd+Q")
+        .build(app)?;
+    #[cfg(target_os = "macos")]
     let application = SubmenuBuilder::new(app, "sdedit")
         .about(None)
         .separator()
@@ -15,7 +19,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(&quit)
         .build()?;
     #[cfg(target_os = "macos")]
     let menu = menu.item(&application);

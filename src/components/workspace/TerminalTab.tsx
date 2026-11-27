@@ -199,13 +199,26 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       });
     }
 
-    function paste(text: string) {
-      if (!text || !ready || disposed || exited) return;
+    let confirmingPaste = false;
+    async function paste(text: string) {
+      if (!text || !ready || disposed || exited || confirmingPaste) return;
       if (hasTerminalInputControls(text)) {
         setError('Cannot paste text that contains terminal control characters.');
         return;
       }
-      if (/[\r\n]/.test(text) && !window.confirm('Paste this text with line breaks?\n\n' + text)) return;
+      if (/[\r\n]/.test(text)) {
+        confirmingPaste = true;
+        try {
+          const preview = text.length > 512 ? text.slice(0, 512) + '…' : text;
+          if (!await invoke<boolean>('confirm_terminal_paste', { preview })) return;
+        } catch (error) {
+          if (!disposed && !exited) setError(errorMessage(error));
+          return;
+        } finally {
+          confirmingPaste = false;
+        }
+        if (disposed || exited) return;
+      }
       setError(undefined);
       api.setActive();
       terminal.focus();

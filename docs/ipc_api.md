@@ -95,6 +95,7 @@ export interface PersistedWorkspaceState {
 | `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了 |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
+| `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
 | `fs_read_file` | `{ path }` | `{ content, revision }` | テキストファイル内容の取得 |
 | `fs_write_file` | `{ path, content, expectedRevision }` | `{ revision }` | 基準リビジョンが一致する場合に保存。未作成のパスを明示的に作成するときは `expectedRevision: null` を指定 |
@@ -109,7 +110,9 @@ export interface PersistedWorkspaceState {
 | `fs_remove` | `{ path }` | `void` | 確認済みのファイルまたはディレクトリを削除 |
 | `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB。ワークスペース内の `node_modules` にある型定義と設定は別枠で最大8,000件・合計32 MiB。各ファイル1 MiBまで |
 | `search_text` | `{ query, isRegex, caseSensitive, replacement? }` | `{ matches: SearchMatch[], truncated: boolean, replacements: WorkspaceEditFile[] }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定に従って検索。最大500件。置換プレビューの編集データは最大8 MiB |
-| `git_status` | `{ rootPath }` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
+| `git_is_enabled` | `{}` | `boolean` | アクティブなフォルダーで Git が許可されているかを返す |
+| `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認する。許可はフォルダーを開き直すまで有効 |
+| `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
 | `git_pick_comparison_file` | `{}` | `string \| null` | 現在のワークスペースから比較対象を選択する |

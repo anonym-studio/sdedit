@@ -25,6 +25,7 @@ fn git(root: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
+        .args(["-c", "core.fsmonitor=false"])
         .args(args)
         .output()
         .map_err(|error| format!("Could not run Git: {error}"))
@@ -239,6 +240,16 @@ pub(crate) fn compare(root: &Path, before: &Path, after: &Path) -> Result<String
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn git_command_disables_filesystem_monitor_even_if_configured() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        stdout(git(root, ["init", "-q"]).unwrap()).unwrap();
+        stdout(git(root, ["config", "--local", "core.fsmonitor", "true"]).unwrap()).unwrap();
+        let value = stdout(git(root, ["config", "--get", "core.fsmonitor"]).unwrap()).unwrap();
+        assert_eq!(value, b"false\n");
+    }
 
     #[test]
     fn git_status_and_diff_work_from_a_nested_workspace_with_literal_paths() {

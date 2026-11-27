@@ -293,9 +293,7 @@ function App() {
       next.delete(path);
     } else {
       next.add(path);
-      if (!directories[path] || (directories[path] !== 'loading' && 'error' in directories[path])) {
-        void readDirectory(path);
-      }
+      void readDirectory(path, Boolean(directories[path] && directories[path] !== 'loading' && 'nodes' in directories[path]));
     }
     setExpanded(next);
   }

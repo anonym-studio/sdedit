@@ -1,5 +1,6 @@
 use sdedit_control::{read_message, write_message, Request, Response};
 use std::{
+    io::{self, Read},
     os::unix::{
         fs::PermissionsExt,
         net::{UnixListener, UnixStream},
@@ -10,7 +11,7 @@ use std::{
         Arc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub struct ControlServer {
@@ -68,12 +69,15 @@ fn serve(
     mut stream: UnixStream,
     handle: &impl Fn(Request) -> Result<(), String>,
 ) -> std::io::Result<()> {
-    let timeout = Some(Duration::from_secs(1));
-    stream.set_read_timeout(timeout)?;
-    stream.set_write_timeout(timeout)?;
-    let outcome = read_message(&stream)
-        .map_err(|error| error.to_string())
-        .and_then(handle);
+    let timeout = Duration::from_secs(1);
+    stream.set_nonblocking(false)?;
+    stream.set_write_timeout(Some(timeout))?;
+    let outcome = read_message(DeadlineReader {
+        stream: &stream,
+        deadline: Instant::now() + timeout,
+    })
+    .map_err(|error| error.to_string())
+    .and_then(handle);
     write_message(
         &mut stream,
         &Response {
@@ -82,10 +86,51 @@ fn serve(
     )
 }
 
+struct DeadlineReader<'a> {
+    stream: &'a UnixStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(remaining))?;
+        self.stream.read(buffer)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
+
+    #[test]
+    fn accepts_delayed_and_fragmented_requests() {
+        let server = ControlServer::start(|request| match request {
+            Request::Ping => Ok(()),
+            _ => Err("Unexpected request.".into()),
+        })
+        .unwrap();
+        for delay in [100, 300] {
+            let mut client = UnixStream::connect(server.socket_path()).unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            thread::sleep(Duration::from_millis(delay));
+            client.write_all(&[b' '; 9 * 1024]).unwrap();
+            thread::sleep(Duration::from_millis(20));
+            client.write_all(b"{\"action\":\"ping\"}\n").unwrap();
+            let mut reply = String::new();
+            BufReader::new(client).read_line(&mut reply).unwrap();
+            assert!(serde_json::from_str::<Response>(&reply)
+                .unwrap()
+                .error
+                .is_none());
+        }
+    }
 
     #[test]
     fn accepts_one_json_request_and_removes_the_socket_on_drop() {

@@ -36,7 +36,7 @@ pub async fn pty_create(
     };
     #[cfg(any(unix, windows))]
     let control = workspace
-        .2
+        .3
         .lock()
         .map_err(|error| PtyError::OperationFailed(error.to_string()))?
         .as_ref()
@@ -99,6 +99,7 @@ pub async fn pty_metadata(
     } else {
         None
     };
+    let trusted_root = super::git::trusted_root(&workspace).ok();
     let ptys = ptys.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let include_details = include_details.unwrap_or(false);
@@ -109,11 +110,20 @@ pub async fn pty_metadata(
                 .and_then(|cwd| cwd.canonicalize().ok())
                 .filter(|cwd| cwd.starts_with(root) && cwd.is_dir())
             {
-                if include_details {
-                    (metadata.git_branch, metadata.git_worktree) = crate::core::git::worktree(&cwd);
-                }
                 metadata.cwd = Some(cwd.to_string_lossy().into_owned());
             }
+        }
+        if let Some(cwd) = trusted_root
+            .filter(|_| include_details)
+            .zip(metadata.cwd.as_deref())
+            .and_then(|(root, cwd)| {
+                PathBuf::from(cwd)
+                    .canonicalize()
+                    .ok()
+                    .filter(|cwd| cwd.starts_with(root))
+            })
+        {
+            (metadata.git_branch, metadata.git_worktree) = crate::core::git::worktree(&cwd);
         }
         Ok(metadata)
     })

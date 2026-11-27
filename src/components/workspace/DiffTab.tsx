@@ -39,6 +39,7 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
   const [busy, setBusy] = useState(false);
   const [mutationError, setMutationError] = useState<string>();
   const [patchError, setPatchError] = useState<string>();
+  const [gitTrusted, setGitTrusted] = useState<boolean>();
   const files = layer === 'compare' ? undefined : status?.files.filter(file => layer === 'worktree' ? file.worktree !== ' ' : file.index !== ' ' && file.index !== '?');
   const file = files?.find(candidate => candidate.path === selected) ?? files?.[0];
   const source = layer === 'compare'
@@ -49,7 +50,10 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
   useEffect(() => {
     let cancelled = false;
     setStatusError(undefined);
-    void invoke<GitStatus>('git_status').then(
+    void invoke<boolean>('git_is_enabled').then(enabled => {
+      if (!cancelled) setGitTrusted(enabled);
+      if (enabled && !cancelled) return invoke<GitStatus>('git_status');
+    }).then(
       value => { if (!cancelled) setStatus(value); },
       error => { if (!cancelled) { setStatus(undefined); setStatusError(errorMessage(error)); } },
     );
@@ -59,15 +63,38 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
   const root = params.root;
   useEffect(() => {
     let disposed = false;
-    const subscription = listen<string>('git:changed', ({ payload }) => {
+    let timer: number | undefined;
+    const gitSubscription = listen<string>('git:changed', ({ payload }) => {
       if (!disposed && payload === root) setVersion(current => current + 1);
     });
-    void subscription.catch(() => undefined);
+    const fsSubscription = listen<{ root: string }>('fs:changed', ({ payload }) => {
+      if (disposed || payload.root !== root || timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        setVersion(current => current + 1);
+      }, 150);
+    });
+    for (const subscription of [gitSubscription, fsSubscription]) void subscription.catch(() => undefined);
     return () => {
       disposed = true;
-      void subscription.then(unlisten => unlisten()).catch(() => undefined);
+      window.clearTimeout(timer);
+      for (const subscription of [gitSubscription, fsSubscription]) {
+        void subscription.then(unlisten => unlisten()).catch(() => undefined);
+      }
     };
   }, [root]);
+
+  async function enableGit() {
+    setBusy(true);
+    setMutationError(undefined);
+    try {
+      if (await invoke<boolean>('git_enable', { root })) setVersion(current => current + 1);
+    } catch (error) {
+      setMutationError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function changeStage(filePath: string) {
     setBusy(true);
@@ -100,9 +127,9 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
     let cancelled = false;
     setPatch(undefined);
     setPatchError(undefined);
-    const request = layer === 'compare'
+    const request = gitTrusted && (layer === 'compare'
       ? before && after && invoke<string>('git_compare_files', { before, after })
-      : filePath && invoke<string>('git_diff', { filePath, staged: layer === 'index', untracked });
+      : filePath && invoke<string>('git_diff', { filePath, staged: layer === 'index', untracked }));
     if (request) {
       void request.then(
         value => { if (!cancelled) setPatch(value); },
@@ -110,7 +137,15 @@ export function DiffTab({ params }: IDockviewPanelProps<{ root: string; openSour
       );
     }
     return () => { cancelled = true; };
-  }, [filePath, layer, untracked, before, after, version]);
+  }, [filePath, layer, untracked, before, after, version, gitTrusted]);
+
+  if (gitTrusted === false) return <section className="diff-panel" aria-label="Git Changes">
+    <p className="notice">Trust this folder to use Git. Git settings can run local programs.</p>
+    <div className="diff-toolbar">
+      <button className="button-secondary" disabled={busy} onClick={() => void enableGit()}>Trust Folder…</button>
+    </div>
+    {mutationError && <p className="notice" role="alert">{mutationError}</p>}
+  </section>;
 
   return <section className="diff-panel" aria-label="Git Changes">
     <div className="diff-toolbar">

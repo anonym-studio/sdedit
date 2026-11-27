@@ -78,10 +78,6 @@ pub fn read(shell: u32, foreground: u32) -> PtyMetadata {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn add_details(metadata: &mut PtyMetadata, shell: u32, foreground: u32) {
-    if let Some(cwd) = metadata.cwd.as_deref() {
-        (metadata.git_branch, metadata.git_worktree) =
-            super::git::worktree(std::path::Path::new(cwd));
-    }
     metadata.ports = listening_ports(shell, foreground);
 }
 

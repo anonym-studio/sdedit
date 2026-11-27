@@ -5,7 +5,6 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
-use tempfile::NamedTempFile;
 
 const MAX_BYTES: u64 = 1024 * 1024;
 
@@ -161,7 +160,13 @@ pub(crate) fn write(
     };
 
     let parent = target.parent().ok_or("Select a file path.")?;
-    let mut temporary = NamedTempFile::new_in(parent).map_err(io_error)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    if permissions.is_none() {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut temporary = builder.tempfile_in(parent).map_err(io_error)?;
     temporary.write_all(content.as_bytes()).map_err(io_error)?;
     if let Some(permissions) = permissions {
         temporary
@@ -199,6 +204,23 @@ pub(crate) fn write(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn new_files_use_the_same_permissions_as_standard_creation() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        let standard = root.join("standard.txt");
+        let created = root.join("created.txt");
+        fs::File::create(&standard).unwrap();
+        write(&root, &created, "new file", None).unwrap();
+        assert_eq!(
+            fs::metadata(created).unwrap().permissions().mode() & 0o777,
+            fs::metadata(standard).unwrap().permissions().mode() & 0o777,
+        );
+    }
 
     #[test]
     fn save_preserves_exact_text_and_returns_the_new_revision() {
