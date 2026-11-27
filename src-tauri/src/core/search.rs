@@ -88,6 +88,11 @@ pub(crate) fn search(
         let Some(relative_path) = relative.to_str() else {
             continue;
         };
+        let relative_path = if cfg!(windows) {
+            relative_path.replace('\\', "/")
+        } else {
+            relative_path.to_owned()
+        };
         let Some(content) = read_text(&path) else {
             continue;
         };
@@ -140,7 +145,7 @@ pub(crate) fn search(
                 });
                 result.matches.push(SearchMatch {
                     path: path.clone(),
-                    relative_path: relative_path.to_owned(),
+                    relative_path: relative_path.clone(),
                     line: index + 1,
                     column: column + 1,
                     text: line.trim().chars().take(240).collect(),
@@ -160,11 +165,6 @@ pub(crate) fn search(
                 result.truncated = true;
                 return Ok(result);
             }
-            let relative_path = if cfg!(windows) {
-                relative_path.replace('\\', "/")
-            } else {
-                relative_path.to_owned()
-            };
             result.replacements.push(ReplacementFile {
                 relative_path,
                 expected: content,
