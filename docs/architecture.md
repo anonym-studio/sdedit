@@ -96,7 +96,8 @@ workspace-editor/
 ## 3. 主要サブシステム設計
 
 ### 3.1 PTY & エージェント状態検知（`pty_manager.rs`）
-* **PTY管理:** `portable-pty` を用い、セッションごとに独立したスレッド／非同期タスクで標準出力を読み取り、Tauri Event (`pty:output:{sessionId}`) でフロントエンドへストリーミング送信する。
+* **PTY管理:** `portable-pty` を用い、セッションごとに独立したスレッドで標準出力を読み取り、`pty_create` に渡した Tauri Channel (`Channel<PtyEvent>`) で生バイナリ出力と JSON 終了通知をフロントエンドへ送信する。直前送信から集約間隔（8 ms）以上空いている出力は対話エコー遅延を防ぐため即送信し、連続出力時のみ最大 8 ms / 64 KiB 単位で束ねる。
+* **流量制御とプロセス寿命の不変条件（D1）:** 各セッションの未確認出力上限は 256 KiB とし、上限到達時はフロントエンドからの受信確認（`pty_ack_output`）または明示的なセッション終了（タブを閉じる・フォルダー切り替え・アプリ終了）まで送信待機する。流量制御の待機によって実行中のプロセスを強制終了させない。
 * **状態検知メカニズム（ハイブリッド方式）:**
   1. **OSCエスケープシーケンス解析:** 出力ストリーム内の `OSC 9` / `OSC 777` とベルは xterm.js のパーサーで検知する。終了は PTY 終了イベントと、終了コード付きの `OSC 133;D`（Shell Integration）で検知する。
   2. **明示的CLI通知（Phase 2）:** エージェントのフック設定（例：Claude Codeの `Notification` / `Stop` フック）から同梱CLI経由で `needs_attention` や `completed` を直接送信可能にする。
@@ -109,9 +110,9 @@ workspace-editor/
 ターミナル主体でのストレスを防ぐため、入力フォーカス位置に応じた2段階ルーティングを行う。
 * **Terminalフォーカス時:**
   * デフォルトではほぼすべてのキー入力（`Ctrl+C`, `Ctrl+D`, `Ctrl+R`, `Esc`, `Ctrl+W`等）をPTYへ直接送信する。
-  * アプリ側がインターセプトするキーは「明示的に `terminalIntercept` 許可されたグローバル操作（例: `Cmd/Ctrl+Shift+P` コマンドパレット、`Alt+矢印` ペイン移動、`Cmd/Ctrl+Shift+Z` ペイン最大化）」のみに限定し、ユーザーが設定で自由に変更可能にする。
+  * アプリ側がインターセプトするキーは「明示的に `terminalIntercept` 許可されたグローバル操作（例: `Cmd/Ctrl+Shift+P` コマンドパレット、`Alt+PageUp/PageDown` ペイン前後移動、`Alt+Shift+矢印` ペイン分割、`Cmd/Ctrl+Shift+M` ペイン最大化）」のみに限定し、端末内でのペイン分割・移動ショートカットは設定（`terminalPaneShortcuts`）で無効化できる。
 * **Editor / その他タブフォーカス時:**
-  * 標準的なVS Code互換ショートカット（`Cmd/Ctrl+P`, `Cmd/Ctrl+S`, `Cmd/Ctrl+F`, `Cmd/Ctrl+W`等）を有効化する。
+  * 標準的なVS Code互換ショートカット（`Cmd/Ctrl+P`, `Cmd/Ctrl+S`, `Cmd/Ctrl+F`, `Cmd/Ctrl+Shift+Z` Redo、`Alt+Shift+矢印` 行複製・単語選択等）を優先し、これらと衝突しない範囲でグローバル操作を有効化する。
 
 #### ターミナル入力の貼り付けとドロップ
 * OSからのファイルドロップとアプリ内ドロップを共通処理に集約する。ドロップ時に対象セッションIDを確定し、有効なドロップ先を表示する。タブの見出しやペイン境界に対するDockviewの移動処理と区別し、1件のドロップが二重に処理されないようにする。

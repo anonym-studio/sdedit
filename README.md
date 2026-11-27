@@ -42,13 +42,13 @@ Explorer や OS のファイルマネージャーからファイル・フォル�
 | ワークスペース全文検索 | `Cmd/Ctrl+Shift+F` |
 | ファイル内検索 | `Cmd/Ctrl+F` |
 | 行の複製 | `Cmd/Ctrl+Shift+D` |
-| 選択中のタブを上下左右に分割 | `Alt+Shift+矢印` |
+| 選択中のタブを上下左右に分割（エディタ外） | `Alt+Shift+矢印` |
 | 前後のペインにフォーカスを移動 | `Alt+PageUp/PageDown` |
-| ペインを最大化・復元 | `Cmd/Ctrl+Shift+Z` |
+| ペインを最大化・復元 | `Cmd/Ctrl+Shift+M` |
 | 次のターミナル通知へ移動 | `Cmd/Ctrl+Shift+J` |
 | Explorer を表示・非表示 | `Cmd/Ctrl+B` |
 
-端末にフォーカスがある間は、シェルの操作を優先します。Windows／Linux ではクイックオープン、全文検索、Explorer の切り替えが端末に渡ります。分割と前後のペイン移動のキーは、現在すべての OS で端末内では使えません。
+端末にフォーカスがある間は、シェルの操作を優先します。Windows／Linux ではクイックオープン、全文検索、Explorer の切り替えが端末に渡ります。分割と前後のペイン移動のキーは、既定で端末内でも利用でき、設定画面の `terminalPaneShortcuts` で無効化できます。
 
 ## 環境別のビルド
 

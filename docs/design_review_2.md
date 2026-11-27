@@ -105,8 +105,8 @@ R10 の残り: `Workspace.tsx:399` は、種類を問わず全変更で言語プ
 
 | ID | 優先度 | 内容 | 根拠 |
 | --- | --- | --- | --- |
-| N17 | P1 | macOS の `Cmd+Shift+Z`（Linux は `Ctrl+Shift+Z`）がペイン最大化に使われ、エディタの Redo ができない | 再現（判定関数） |
-| N18 | P1 | `Alt+Shift+左右` がペイン分割に使われ、macOS の単語選択ができない | 再現（判定関数） |
+| N17 | P1 | ~~macOS の `Cmd+Shift+Z`（Linux は `Ctrl+Shift+Z`）がペイン最大化に使われ、エディタの Redo ができない~~（対応済み: ペイン最大化を `Cmd/Ctrl+Shift+M` に変更・単体テスト追加） | 再現・単体テスト |
+| N18 | P1 | ~~`Alt+Shift+左右` がペイン分割に使われ、macOS の単語選択ができない~~（対応済み: エディタ内では `Alt+Shift+矢印` を上下左右すべてエディタへ渡す・単体テスト追加） | 再現・単体テスト |
 
 ### N1. 流量制御の停滞で端末が止まる
 
@@ -174,11 +174,11 @@ R10 の残り: `Workspace.tsx:399` は、種類を問わず全変更で言語プ
 
 | 文書 | 食い違い |
 | --- | --- |
-| `architecture.md` 3.1 | 出力は `pty:output` イベントではなく Channel。流量制御の記載がない |
-| `architecture.md` 3.2 | 端末で `Alt+矢印` のペイン移動を扱う記載と、実装が逆 |
+| `architecture.md` 3.1 | ~~出力は `pty:output` イベントではなく Channel。流量制御の記載がない~~（同期済み） |
+| `architecture.md` 3.2 | ~~端末で `Alt+矢印` のペイン移動を扱う記載と、実装が逆~~（同期済み） |
 | `architecture.md` 2章 | `lib.rs`、`state_store.rs`、`store/`、`plugins/` などがない |
-| `ipc_api.md` 2.2 | `pty:meta` イベントがない |
-| `ipc_api.md` 2.3 | 節番号の重複と、実際と異なる `ControlActionPayload` が残る |
+| `ipc_api.md` 2.2 | ~~`pty:meta` イベントがない~~（削除・同期済み） |
+| `ipc_api.md` 2.3 | ~~節番号の重複と、実際と異なる `ControlActionPayload` が残る~~（2.4 に整理・同期済み） |
 
 ## 6. 設計の再確認
 

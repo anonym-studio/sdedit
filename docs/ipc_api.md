@@ -135,17 +135,16 @@ export interface PersistedWorkspaceState {
 
 | イベント名 | ペイロード | 説明 |
 | :--- | :--- | :--- |
-| `pty:meta:{sessionId}` | `Partial<TerminalMetadata>` | CWD・プロセス名・ポート・Attention状態変化 |
 | `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
 | `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | UI はパスを約120 ms 単位で集約する。監視エラーや再走査要求では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する |
-| `git:changed` | `string` | アプリのステージ操作が成功したワークスペースのルートパス |
+| `git:changed` | `string` | アプリのステージ操作、または `.git` 状態ファイル（`HEAD` / `index` / `refs` 等、リンク済み Worktree を含む）の変更を検知したワークスペースのルートパス |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知を要求する |
 | `control:terminal-send` | `{ pane, text }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない |
 | `control:action` | `{ action: "open", root, pane, path, line, column }` または `{ action: "split", root, pane, direction, cwd, launch }` | ローカルソケットが受理したファイル表示または端末の分割要求。行・列は1始まり。ファイル表示に `pane` がある場合は呼び出し元の隣のエディタ領域を使う |
 
 ### 2.3 PTY 出力チャネル
 
-`pty_create` の `events` に `Channel<PtyEvent>` を渡す。呼び出し前に受信ハンドラーを登録する。出力は Tauri の生バイナリ応答として同じチャネルへ送り、チャンクをまたぐUTF-8文字は受信側でデコードする。先頭の読み取り結果は直ちに送り、以降は最大約8 ms または64 KiB 単位にまとめる。
+`pty_create` の `events` に `Channel<PtyEvent>` を渡す。呼び出し前に受信ハンドラーを登録する。出力は Tauri の生バイナリ応答として同じチャネルへ送り、チャンクをまたぐUTF-8文字は受信側でデコードする。直前送信から 8 ms 以上空いた出力は即座に送り、連続出力時のみ最大約8 ms または64 KiB 単位にまとめる。
 
 ```ts
 type PtyEvent =
@@ -153,42 +152,31 @@ type PtyEvent =
   | { type: 'exit'; exitCode: number | null };
 ```
 
-各セッションの未確認出力は最大256 KiB。上限に達すると送信を待ち、受信確認が10秒以内に届かなければ転送を打ち切る。タブを閉じる、フォルダーを切り替える、アプリを終了する場合は待機を解除する。
+各セッションの未確認出力は最大256 KiB。上限に達するとフロントエンドからの `pty_ack_output` または明示的な終了（タブを閉じる・フォルダー切り替え・アプリ終了）まで待機する。待機時間切れでプロセスを終了させない。
 
 `exit` は最終出力の後に送る。セッションIDが無効または終了済みの場合、書き込み、リサイズ、メタデータ取得は `{ code: 'session_ended' }` を返す。終了済みセッションの再終了は成功扱いとする。
 
 IPCの失敗は `{ code, params? }` で返し、UIがコードに対応する翻訳を表示する。ファイル読み込みでは `unsupported_encoding` と `unsupported_file_type` を区別する。開いていたファイルの削除は `missing`、未保存変更のあるファイルのディスク上での更新は `conflict` として扱う。
 
-### 2.3 外部CLI制御アクション（Phase 2、`ControlActionPayload`）
+### 2.4 外部CLI制御アクション（Phase 2、`control:action`）
 
 ```typescript
 export type ControlActionPayload =
   | {
-      type: 'split_terminal';
-      targetPaneId?: string;
-      direction: 'left' | 'right' | 'top' | 'bottom';
-      cwd?: string;
-      command?: string;
-      title?: string;
-    }
-  | {
-      type: 'send_text';
-      targetSessionId: string;
-      text: string;
-      execute?: boolean; // trueの場合末尾に改行を付与
-    }
-  | {
-      type: 'open_file';
-      filePath: string;
+      action: 'open';
+      root: string;
+      pane?: string;
+      path: string;
       line?: number;
       column?: number;
-      targetPaneId?: string;
     }
   | {
-      type: 'notify_agent_state';
-      sessionId: string;
-      state: AgentActivityState;
-      message?: string;
+      action: 'split';
+      root: string;
+      pane?: string;
+      direction: 'left' | 'right' | 'above' | 'below';
+      cwd?: string;
+      launch?: { program: string; args: string[] };
     };
 ```
 

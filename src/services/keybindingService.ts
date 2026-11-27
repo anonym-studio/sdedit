@@ -53,9 +53,10 @@ export function matchPaneShortcut(
   if (event.shiftKey) {
     const direction = splitKeys[event.key];
     if (!direction) return undefined;
+    // エディタ内では Alt+Shift+上下（行複製）および左右（macOS 単語選択）を優先する（N18）
     if (!canHandleKey(event, {
       terminalIntercept: terminalPaneShortcuts,
-      editor: event.key !== 'ArrowUp' && event.key !== 'ArrowDown',
+      editor: false,
     })) return undefined;
     return { action: 'split', direction };
   }
@@ -69,7 +70,8 @@ const shortcuts = {
   palette: 'Shift+P',
   search: 'Shift+F',
   'next-attention': 'Shift+J',
-  'zoom-pane': 'Shift+Z',
+  // Cmd/Ctrl+Shift+Z はエディタの Redo と衝突するため Shift+M を使う（N17）
+  'zoom-pane': 'Shift+M',
   'toggle-explorer': 'B',
 } as const;
 
