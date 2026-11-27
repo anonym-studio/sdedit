@@ -1,4 +1,5 @@
 import { ChangeSet, Text } from '@codemirror/state';
+import type { EditorConfigProps } from './editorConfig';
 import { getSettings } from './settings';
 import { errorMessage, invoke } from './tauriBridge';
 import { computeTextChanges } from './textDiff';
@@ -42,6 +43,7 @@ export class EditorDocument {
   private newline = '\n';
   private pendingSave?: Promise<boolean>;
   private refreshVersion = 0;
+  private editorConfig: EditorConfigProps = {};
 
   private currentPath: string;
   readonly ready: Promise<void>;
@@ -63,6 +65,13 @@ export class EditorDocument {
     if (this.newline === '\r\n') return 'CRLF';
     if (this.newline === '\r') return 'CR';
     return 'LF';
+  }
+
+  setEditorConfig(config: EditorConfigProps) {
+    this.editorConfig = config;
+    if (config.endOfLine === 'crlf') this.newline = '\r\n';
+    else if (config.endOfLine === 'cr') this.newline = '\r';
+    else if (config.endOfLine === 'lf') this.newline = '\n';
   }
 
   // 名前変更時に未保存内容と編集状態を保ったまま新パスへ追従する（N14）
@@ -193,8 +202,8 @@ export class EditorDocument {
     if (!this.snapshot.dirty) return Promise.resolve(true);
     const settings = getSettings();
     const formatted = formatContentOnSave(this.snapshot.content, {
-      trimTrailingWhitespace: settings.editorTrimTrailingWhitespace,
-      insertFinalNewline: settings.editorInsertFinalNewline,
+      trimTrailingWhitespace: this.editorConfig.trimTrailingWhitespace ?? settings.editorTrimTrailingWhitespace,
+      insertFinalNewline: this.editorConfig.insertFinalNewline ?? settings.editorInsertFinalNewline,
     });
     if (formatted !== this.snapshot.content) {
       const specs = computeTextChanges(this.snapshot.content, formatted);

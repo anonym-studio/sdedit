@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { matchesCommandShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../src/services/keybindingService.ts';
+import {
+  matchesCommandShortcut,
+  matchNavigationShortcut,
+  matchPaneShortcut,
+  matchTabSwitchShortcut,
+  matchZoomShortcut,
+} from '../src/services/keybindingService.ts';
 
 function keyEvent(overrides = {}) {
   return {
@@ -95,5 +101,41 @@ test('close-tab, save-all, and Ctrl+Tab switching match expected shortcuts (B7)'
   assert.equal(
     matchTabSwitchShortcut({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, key: 'Tab', defaultPrevented: false, isComposing: false }),
     'previous',
+  );
+});
+
+test('zoom and navigation history shortcuts match per platform without conflicts (VW-05, NV-03)', () => {
+  assert.equal(
+    matchZoomShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, key: '=', code: 'Equal', defaultPrevented: false, isComposing: false }, true),
+    'in',
+  );
+  assert.equal(
+    matchZoomShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, key: '-', code: 'Minus', defaultPrevented: false, isComposing: false }, true),
+    'out',
+  );
+  assert.equal(
+    matchZoomShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, key: '0', code: 'Digit0', defaultPrevented: false, isComposing: false }, false),
+    'reset',
+  );
+  // macOS は Ctrl+- / Ctrl+Shift+-、Windows/Linux は Alt+Left / Alt+Right
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, key: '-', code: 'Minus', defaultPrevented: false, isComposing: false }, true),
+    'back',
+  );
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: true, key: '_', code: 'Minus', defaultPrevented: false, isComposing: false }, true),
+    'forward',
+  );
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, key: 'ArrowLeft', code: 'ArrowLeft', defaultPrevented: false, isComposing: false }, true),
+    undefined,
+  );
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, key: 'ArrowLeft', code: 'ArrowLeft', defaultPrevented: false, isComposing: false }, false),
+    'back',
+  );
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, key: 'ArrowRight', code: 'ArrowRight', defaultPrevented: false, isComposing: false }, false),
+    'forward',
   );
 });

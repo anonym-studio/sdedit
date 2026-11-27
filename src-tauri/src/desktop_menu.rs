@@ -52,6 +52,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .text("toggle-whitespace", "Toggle Render Whitespace")
         .text("go-to-line", "Go to Line…")
         .separator()
+        .text("zoom-in", "Zoom In")
+        .text("zoom-out", "Zoom Out")
+        .text("zoom-reset", "Reset Zoom")
+        .separator()
+        .text("navigate-back", "Navigate Back")
+        .text("navigate-forward", "Navigate Forward")
+        .separator()
         .text("search", "Search in Files")
         .text("diff", "Git Changes")
         .text("problems", "Problems")
@@ -81,7 +88,8 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         }
         "open-folder" | "quick-open" | "command-palette" | "save" | "save-all" | "close-tab"
         | "toggle-explorer" | "toggle-status-bar" | "toggle-word-wrap" | "toggle-whitespace"
-        | "go-to-line" | "search" | "diff" | "problems" | "output" | "terminal"
+        | "go-to-line" | "zoom-in" | "zoom-out" | "zoom-reset" | "navigate-back"
+        | "navigate-forward" | "search" | "diff" | "problems" | "output" | "terminal"
         | "next-attention" | "split-right" | "split-below" | "previous-pane" | "next-pane"
         | "zoom-pane" => {
             let _ = app.emit("desktop:menu-action", id);

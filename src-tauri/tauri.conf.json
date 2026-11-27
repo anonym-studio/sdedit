@@ -11,7 +11,7 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "sdedit", "width": 1152, "height": 760, "minWidth": 480, "minHeight": 400, "titleBarStyle": "Overlay", "hiddenTitle": true, "trafficLightPosition": { "x": 16, "y": 28 } }
+      { "title": "sdedit", "width": 1152, "height": 760, "minWidth": 480, "minHeight": 400, "titleBarStyle": "Overlay", "hiddenTitle": true, "trafficLightPosition": { "x": 14, "y": 24 } }
     ],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"

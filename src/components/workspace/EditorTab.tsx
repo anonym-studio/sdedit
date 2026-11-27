@@ -10,6 +10,7 @@ import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { errorMessage, invoke } from '../../services/tauriBridge';
+import { resolveEditorConfig } from '../../services/editorConfig';
 import { editorLanguage } from '../../services/editorLanguage';
 import { detectIndentation, isJsoncFile, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
 import { createEditorAppearance } from '../../services/editorThemes';
@@ -23,7 +24,7 @@ import type { EditorDocument } from '../../services/editorDocument';
 
 const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number } };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number } };
 const sharedChange = Annotation.define<boolean>();
 
 function syntaxDiagnostics(view: EditorView) {
@@ -39,13 +40,14 @@ function syntaxDiagnostics(view: EditorView) {
 
 export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
-function EditorBody({ file, name, api, location, languageService, openSource, applyRename }: {
+function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename }: {
   file: EditorDocument;
   name: string;
+  root?: string;
   languageService?: WorkspaceLanguageService;
   location?: EditorParams['location'];
   openSource?: EditorParams['openSource'];
@@ -232,6 +234,19 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
     }
 
     let disposed = false;
+    if (root) {
+      void resolveEditorConfig(file.path, root).then(config => {
+        if (disposed) return;
+        file.setEditorConfig(config);
+        if (config.indentStyle || config.indentSize || config.tabWidth) {
+          const kind = config.indentStyle === 'tab' ? 'tabs' : config.indentStyle === 'space' ? 'spaces' : currentIndent.kind;
+          const size = config.indentSize ?? config.tabWidth ?? currentIndent.size;
+          currentIndent = { kind, size };
+          editor.dispatch({ effects: indentation.reconfigure(indentExtension(currentIndent)) });
+          publishStatus(editor);
+        }
+      }).catch(() => undefined);
+    }
     void editorLanguage(name).then(support => {
       if (!disposed && support) {
         const extensions = isJsoncFile(name)
@@ -253,7 +268,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
       view.current = null;
       editor.destroy();
     };
-  }, [api, file, name, snapshot.loaded, service]);
+  }, [api, file, name, root, snapshot.loaded, service]);
 
   useEffect(() => {
     if (!service || !snapshot.loaded) return;

@@ -3,9 +3,10 @@ import { useDisplayLanguage } from '../../services/displayLanguage';
 import { parseQuickOpenQuery } from '../../services/editorMeta';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 
-type Match = { name: string; path: string; relativePath: string };
+type Match = { name: string; path: string; relativePath: string; recent?: boolean };
 
-export function QuickOpen({ onOpen, onClose }: {
+export function QuickOpen({ recentFiles = [], onOpen, onClose }: {
+  recentFiles?: Match[];
   onOpen(file: Match & { line?: number; column?: number }): void;
   onClose(): void;
 }) {
@@ -25,7 +26,16 @@ export function QuickOpen({ onOpen, onClose }: {
       try {
         const matches = await invoke<Match[]>('fs_find_files', { query: parsed.fileQuery });
         if (!cancelled) {
-          setResults(matches);
+          if (!parsed.fileQuery && recentFiles.length) {
+            const seen = new Set(recentFiles.map(item => item.path));
+            const merged = [
+              ...recentFiles.map(item => ({ ...item, recent: true })),
+              ...matches.filter(item => !seen.has(item.path)),
+            ];
+            setResults(merged);
+          } else {
+            setResults(matches);
+          }
           setActive(0);
         }
       } catch (error) {
@@ -69,7 +79,9 @@ export function QuickOpen({ onOpen, onClose }: {
     {loading ? <p role="status">Searching…</p> : !error && (
       results.length ? <ul>{results.map((file, index) => <li key={file.path}>
         <button aria-current={active === index ? 'true' : undefined} onClick={() => choose(file)}>
-          <strong>{file.name}</strong><span>{file.relativePath}</span>
+          <strong>{file.name}</strong>
+          <span>{file.relativePath}</span>
+          {file.recent && <em className="quick-open-badge">{labels.recentFile}</em>}
         </button>
       </li>)}</ul> : <p>No matching files</p>
     )}

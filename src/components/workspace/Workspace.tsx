@@ -1,5 +1,7 @@
-import { canHandleKey, matchesCommandShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
+import { canHandleKey, matchesCommandShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { clearEditorConfigCache } from '../../services/editorConfig';
+import { NavigationHistory } from '../../services/navigationHistory';
 import { getSettings } from '../../services/settings';
 import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
@@ -35,6 +37,7 @@ export type WorkspaceHandle = {
   refreshFiles(paths: Set<string>): void;
   renamePath(oldPath: string, newPath: string): void;
   dirtyFilesUnder(targetPath: string): string[];
+  recentFiles(): Array<{ name: string; path: string; relativePath: string }>;
   persistLayout(): void;
   runMenuAction(action: string): void;
 };
@@ -154,6 +157,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   const attention = useMemo(() => new TerminalAttention(), []);
   const unread = useSyncExternalStore(attention.subscribe, attention.getSnapshot);
   const output = useMemo(() => new WorkspaceOutput(), []);
+  const history = useMemo(() => new NavigationHistory(), [root]);
   useEffect(() => {
     if (root) output.append('system', 'System', `Opened workspace: ${root}\n`);
     return () => output.dispose();
@@ -198,7 +202,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   }
 
   function editorParams(file: File, document: EditorDocument, preview = false, location?: { line: number; column: number }) {
-    return { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch, applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision) };
+    return { path: file.path, name: file.name, root, file: document, preview, location, languageService, openSource: openMatch, applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision) };
   }
 
   function persistLayout() {
@@ -339,8 +343,26 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
   }
 
-  function openFile(file: File, preview = false, location?: { line: number; column: number }, prepared?: EditorDocument, placement?: Placement) {
+  function relativeToRoot(filePath: string) {
+    if (!root) return filePath;
+    const prefix = root.replace(/[/\\]+$/, '');
+    if (filePath.startsWith(prefix + '/') || filePath.startsWith(prefix + '\\')) {
+      return filePath.slice(prefix.length + 1);
+    }
+    return filePath;
+  }
+
+  function openFile(file: File, preview = false, location?: { line: number; column: number }, prepared?: EditorDocument, placement?: Placement, recordHistory = true) {
     if (!api) return;
+    if (recordHistory) {
+      history.push({
+        path: file.path,
+        name: file.name,
+        relativePath: relativeToRoot(file.path),
+        line: location?.line,
+        column: location?.column,
+      });
+    }
     const active = placement?.reference ?? api.activePanel;
     const group = placement?.direction === 'right' ? undefined : placement?.reference.group ?? api.activeGroup;
     const existing = api.panels.find(panel => panel.group === group && panel.params?.path === file.path);
@@ -404,6 +426,9 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       return true;
     },
     refreshFiles(paths) {
+      if ([...paths].some(path => path.endsWith('/.editorconfig') || path.endsWith('\\.editorconfig') || path === root)) {
+        clearEditorConfigCache();
+      }
       if (root && affectsLanguageProject(root, paths)) languageService?.invalidate();
       for (const file of openDocuments()) {
         const parent = parentPath(file.path);
@@ -415,6 +440,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     },
     renamePath(oldPath, newPath) {
       if (!api || oldPath === newPath) return;
+      history.renamePath(oldPath, newPath);
       const renamedDocuments = new Set<EditorDocument>();
       for (const panel of api.panels) {
         const file: EditorDocument | undefined = panel.params?.file;
@@ -445,6 +471,13 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         }
       }
       return names;
+    },
+    recentFiles() {
+      return history.getRecentFiles().map(item => ({
+        name: item.name,
+        path: item.path,
+        relativePath: item.relativePath ?? relativeToRoot(item.path),
+      }));
     },
     openFile,
     persistLayout,
@@ -516,6 +549,16 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         }
         break;
       case 'close-tab': if (panel) void closePanel(panel.api, api, panel.params?.file); break;
+      case 'navigate-back': {
+        const target = history.back();
+        if (target) openFile({ path: target.path, name: target.name }, false, target.line ? { line: target.line, column: target.column ?? 1 } : undefined, undefined, undefined, false);
+        break;
+      }
+      case 'navigate-forward': {
+        const target = history.forward();
+        if (target) openFile({ path: target.path, name: target.name }, false, target.line ? { line: target.line, column: target.column ?? 1 } : undefined, undefined, undefined, false);
+        break;
+      }
       case 'split-right': split('right'); break;
       case 'split-below': split('below'); break;
       case 'previous-pane': focusAdjacentPane(true); break;
@@ -582,6 +625,13 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.stopPropagation();
         runMenuAction('save-all');
       } else {
+        const nav = matchNavigationShortcut(event, mac);
+        if (nav && root && canHandleKey(event, { terminalIntercept: false })) {
+          event.preventDefault();
+          event.stopPropagation();
+          runMenuAction(nav === 'back' ? 'navigate-back' : 'navigate-forward');
+          return;
+        }
         const tabSwitch = matchTabSwitchShortcut(event);
         if (tabSwitch && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
           event.preventDefault();

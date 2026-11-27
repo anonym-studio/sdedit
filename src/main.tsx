@@ -12,10 +12,11 @@ import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceState } from './services/workspaceState';
-import { canHandleKey, matchesCommandShortcut } from './services/keybindingService';
+import { clearEditorConfigCache } from './services/editorConfig';
+import { canHandleKey, matchesCommandShortcut, matchZoomShortcut } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
-import { getSettings, subscribeSettings, updateSettings } from './services/settings';
+import { getSettings, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
@@ -98,6 +99,9 @@ const globalCommands = [
   'toggle-status-bar',
   'toggle-word-wrap',
   'toggle-whitespace',
+  'zoom-in',
+  'zoom-out',
+  'zoom-reset',
 ] as const;
 
 const workspaceCommands = [
@@ -112,6 +116,8 @@ const workspaceCommands = [
   'save',
   'save-all',
   'go-to-line',
+  'navigate-back',
+  'navigate-forward',
   'close-tab',
   'split-right',
   'split-below',
@@ -198,6 +204,12 @@ function App() {
         && getStatusBarSnapshot().editor && canHandleKey(event)) {
         event.preventDefault();
         setGoToLineOpen(true);
+        return;
+      }
+      const zoom = matchZoomShortcut(event, mac);
+      if (zoom && canHandleKey(event, { terminalIntercept: false })) {
+        event.preventDefault();
+        runCommand(zoom === 'in' ? 'zoom-in' : zoom === 'out' ? 'zoom-out' : 'zoom-reset');
         return;
       }
       const palette = matchesCommandShortcut(event, 'palette', mac);
@@ -361,7 +373,15 @@ function App() {
     else if (id === 'toggle-status-bar') { updateSettings({ showStatusBar: !getSettings().showStatusBar }); }
     else if (id === 'toggle-word-wrap') { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); }
     else if (id === 'toggle-whitespace') { updateSettings({ editorRenderWhitespace: !getSettings().editorRenderWhitespace }); }
-    else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
+    else if (id === 'zoom-in') {
+      const [min, max] = terminalSettingLimits.editorFontSize;
+      updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize + 1)) });
+    } else if (id === 'zoom-out') {
+      const [min, max] = terminalSettingLimits.editorFontSize;
+      updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize - 1)) });
+    } else if (id === 'zoom-reset') {
+      updateSettings({ editorFontSize: 13 });
+    } else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
       if (!handled) workspace.current?.runMenuAction(id);
     }, error => setError(errorMessage(error)));
@@ -378,6 +398,7 @@ function App() {
         : await invoke<string | null>('open_workspace');
       if (path === null) return;
       generation.current += 1;
+      clearEditorConfigCache();
       setRoot(path);
       setRecentFolders(recordRecentWorkspace(path));
       setContext(undefined);
@@ -561,7 +582,7 @@ function App() {
         ...pluginRegistry.getCommands().map(command => ({ id: command.id, label: command.title })),
       ]}
         onClose={() => setPaletteOpen(false)} onRun={runCommand} />}
-      {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}
+      {quickOpen && <QuickOpen recentFiles={workspace.current?.recentFiles()} onClose={() => setQuickOpen(false)}
         onOpen={file => workspace.current?.openFile(
           file,
           false,
