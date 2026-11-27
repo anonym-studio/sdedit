@@ -1,3 +1,4 @@
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { tags } from '@lezer/highlight';
 import { Save } from 'lucide-react';
@@ -73,6 +74,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   applyRename?: EditorParams['applyRename'];
   api: IDockviewPanelProps['api'];
 }) {
+  const labels = useDisplayLanguage();
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
   const service = isTypeScriptOrJavaScript(name) ? languageService : undefined;
   const revision = useSyncExternalStore(service?.subscribe ?? (() => () => {}), service?.getRevision ?? (() => 0));
@@ -291,9 +293,9 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
           <option value="" disabled>Go to Symbol</option>
           {analysis?.symbols.map((symbol, index) => <option value={index} key={index}>{symbol.name}</option>)}
         </select>}
-        {markdown && <div role="group" aria-label="Markdown view">
-          <button aria-pressed={!preview} onClick={() => { setPreview(false); requestAnimationFrame(() => view.current?.focus()); }}>Source</button>
-          <button aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>
+        {markdown && <div role="group" aria-label={labels.markdownView}>
+          <button aria-pressed={!preview} onClick={() => { setPreview(false); requestAnimationFrame(() => view.current?.focus()); }}>{labels.source}</button>
+          <button aria-pressed={preview} onClick={() => setPreview(true)}>{labels.preview}</button>
         </div>}
       </div>
       {renameTarget && service && applyRename && <RenameSymbol file={file} target={renameTarget}
@@ -325,7 +327,7 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
         ]), anchor: editor.contentDOM });
       }} />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
-      {preview && <Suspense fallback={<p className="notice" role="status">Loading Markdown preview…</p>}>
+      {preview && <Suspense fallback={<p className="notice" role="status">{labels.loadingPreview}</p>}>
         <MarkdownPreview content={snapshot.content} />
       </Suspense>}
     </>}

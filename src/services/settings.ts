@@ -10,9 +10,10 @@ export type Settings = {
   scrollback: number;
   theme: 'dark' | 'light';
   shellPath: string;
+  language: 'en' | 'ja';
 };
 
-const defaults: Settings = { fontSize: 14, scrollback: 1000, theme: 'dark', shellPath: '' };
+const defaults: Settings = { fontSize: 14, scrollback: 1000, theme: 'dark', shellPath: '', language: 'en' };
 
 function checkedSettings(value: unknown): Settings {
   if (!value || typeof value !== 'object' || !('fontSize' in value) || !('scrollback' in value)) {
@@ -34,7 +35,9 @@ function checkedSettings(value: unknown): Settings {
       Array.from(shellPath).some(char => char.charCodeAt(0) < 32)) {
     throw new Error('Enter an absolute shell path or leave it blank for the system default.');
   }
-  return { fontSize, scrollback, theme, shellPath };
+  const language = 'language' in value ? value.language : defaults.language;
+  if (language !== 'en' && language !== 'ja') throw new Error('Choose en or ja for the display language.');
+  return { fontSize, scrollback, theme, shellPath, language };
 }
 
 function load(): Settings {

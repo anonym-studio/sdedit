@@ -1,3 +1,4 @@
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { useEffect, useRef, useState } from 'react';
 
 export type PaletteCommand = { id: string; label: string };
@@ -7,6 +8,7 @@ export function CommandPalette({ commands, onClose, onRun }: {
   onClose(): void;
   onRun(id: string): void;
 }) {
+  const labels = useDisplayLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -25,9 +27,9 @@ export function CommandPalette({ commands, onClose, onRun }: {
     onRun(id);
   }
 
-  return <dialog className="workspace-dialog quick-open" ref={dialog} aria-label="Command Palette"
+  return <dialog className="workspace-dialog quick-open" ref={dialog} aria-label={labels.palette}
     onCancel={event => { event.preventDefault(); onClose(); }}>
-    <input autoFocus aria-label="Search commands" placeholder="Search commands" value={query}
+    <input autoFocus aria-label={labels.searchCommands} placeholder={labels.searchCommands} value={query}
       onChange={event => { setQuery(event.target.value); setActive(0); }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || !results.length) return;
@@ -44,6 +46,6 @@ export function CommandPalette({ commands, onClose, onRun }: {
       <button aria-current={selected === index ? 'true' : undefined} onClick={() => choose(command.id)}>
         <strong>{command.label}</strong>
       </button>
-    </li>)}</ul> : <p role="status">No matching commands</p>}
+    </li>)}</ul> : <p role="status">{labels.noCommands}</p>}
   </dialog>;
 }

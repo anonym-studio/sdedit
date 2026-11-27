@@ -4,13 +4,14 @@ import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
-import { CommandPalette, type PaletteCommand } from './components/workspace/CommandPalette';
+import { CommandPalette } from './components/workspace/CommandPalette';
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readWorkspaceState } from './services/workspaceState';
 import { canHandleKey } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
+import { useDisplayLanguage } from './services/displayLanguage';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
 import './style.css';
@@ -85,27 +86,28 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
 }
 
 const globalCommands = [
-  { id: 'open-folder', label: 'Open Folder…' },
-  { id: 'settings', label: 'Settings' },
-] satisfies PaletteCommand[];
+  'open-folder',
+  'settings',
+] as const;
 
 const workspaceCommands = [
-  { id: 'quick-open', label: 'Quick Open…' },
-  { id: 'toggle-explorer', label: 'Toggle Explorer' },
-  { id: 'terminal', label: 'New Terminal' },
-  { id: 'next-attention', label: 'Next Terminal Notification' },
-  { id: 'search', label: 'Search in Files' },
-  { id: 'diff', label: 'Git Changes' },
-  { id: 'problems', label: 'Problems' },
-  { id: 'output', label: 'Output' },
-  { id: 'save', label: 'Save' },
-  { id: 'close-tab', label: 'Close Tab' },
-  { id: 'split-right', label: 'Split Right' },
-  { id: 'split-below', label: 'Split Below' },
-  { id: 'zoom-pane', label: 'Maximize or Restore Pane' },
-] satisfies PaletteCommand[];
+  'quick-open',
+  'toggle-explorer',
+  'terminal',
+  'next-attention',
+  'search',
+  'diff',
+  'problems',
+  'output',
+  'save',
+  'close-tab',
+  'split-right',
+  'split-below',
+  'zoom-pane',
+] as const;
 
 function App() {
+  const labels = useDisplayLanguage();
   const [root, setRoot] = useState<string>();
   const [context, setContext] = useState<ContextMenuState>();
   const [error, setError] = useState<string>();
@@ -418,7 +420,7 @@ function App() {
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
-      {paletteOpen && <CommandPalette commands={root ? [...globalCommands, ...workspaceCommands] : globalCommands}
+      {paletteOpen && <CommandPalette commands={(root ? [...globalCommands, ...workspaceCommands] : globalCommands).map(id => ({ id, label: labels[id] }))}
         onClose={() => setPaletteOpen(false)} onRun={runCommand} />}
       {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}
         onOpen={file => workspace.current?.openFile(file)} />}
