@@ -1,10 +1,12 @@
 # Phase 2 実装・検証状況
 
-Windows の名前付きパイプの往復テストとデスクトップ側のビルド・テストを [Windows desktop checks](../.github/workflows/windows.yml) で実行する。画面操作の確認は別途行う。
+> **記録（更新しません）。** 当時の状態を残した文書です。本文の状況や予定は現状と異なります。現在の状態は [現状](../status.md)、計画は [ロードマップ](../roadmap.md) を参照してください。
+
+Windows の名前付きパイプの往復テストとデスクトップ側のビルド・テストを [Windows desktop checks](../../.github/workflows/windows.yml) で実行する。画面操作の確認は別途行う。
 
 [初回 Windows CI](https://github.com/anonym-studio/sdedit/actions/runs/45769743948) でフロントエンドとデスクトップのビルド、名前付きパイプの往復を含む CLI テスト2件、デスクトップのテスト8件が通過した。デスクトップ側の待ち受けが連続する要求を受け付け、破棄後に閉じることを確認するテストも追加した。
 
-範囲と受け入れ条件は [要件定義](requirements.md)、[Phase 1 の検証基準](phase_1_mvp.md)、[アーキテクチャ](architecture.md) を参照する。各項目の実装と検証を記録する。
+範囲と受け入れ条件は [要件定義](../requirements.md)、[Phase 1 の検証基準](phase_1_mvp.md)、[アーキテクチャ](../architecture.md) を参照する。各項目の実装と検証を記録する。
 
 | 項目 | 現状と残り |
 | --- | --- |
@@ -18,7 +20,7 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 
 ## 改修後の状況（2026-11-27）
 
-上の表に加わった変更と残りを示す。対象は `docs/design-review` の `ffcdd95` で、`main` には未反映。詳細は [第2回レビュー](design_review_2.md) と [検証記録](test_results/2026-11-27_macOS.md) を参照する。
+上の表に加わった変更と残りを示す。対象は `docs/design-review` の `ffcdd95` で、`main` には未反映。詳細は [第2回レビュー](design_review_2.md) と [検証記録](../test_results/2026-11-27_macOS.md) を参照する。
 
 | 項目 | 追加した実装 | 残りと不具合 |
 | --- | --- | --- |
@@ -30,7 +32,7 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 | 復元 | タブのピン留め状態を保存 | デスクトップの再起動をまたぐ確認 |
 | 軽量化 | リリース設定、画面の遅延読み込み | 起動時間、メモリ、CPU が未計測 |
 
-検証: PR [#1](https://github.com/anonym-studio/sdedit/pull/1)（`2d3eb36`）で macOS・Ubuntu 24.04・Windows 2025 の 3 OS CI がすべて通過した（[検証記録](test_results/2026-11-28_macOS.md)）。ローカル macOS では `npm run check`（ビルド、フロントエンド単体テスト 18 件、Rust テスト 36 件、fmt、clippy）が通過。デスクトップの実機画面操作と性能実測（L0）が残る。
+検証: PR [#1](https://github.com/anonym-studio/sdedit/pull/1)（`2d3eb36`）で macOS・Ubuntu 24.04・Windows 2025 の 3 OS CI がすべて通過した（[検証記録](../test_results/2026-11-28_macOS.md)）。ローカル macOS では `npm run check`（ビルド、フロントエンド単体テスト 18 件、Rust テスト 36 件、fmt、clippy）が通過。デスクトップの実機画面操作と性能実測（L0）が残る。
 
 ## 進捗の記録
 
@@ -38,7 +40,7 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - `7f6531e` で `wsctl notify`／`wsctl send` を追加した。CLI のリクエストを実ソケットで確認し、ブラウザーの模擬 IPC で、2つの端末のうち指定した端末だけが通知と入力を受け取ることを確認した。
 - `wsctl split` を追加した。Rust テストでは空白・日本語・シェル記号を含む引数を実 PTY に渡し、模擬 IPC では呼び出し元を基準にペインが分割されることを確認した。再開時は Windows の名前付きパイプ、配布時の CLI 同梱、デスクトップでの一連の動作確認が残る。
 - Phase 2 を再開し、端末からの `wsctl open` が呼び出し元の右にエディタ領域を作り、同じグループからの次回要求で再利用するようにした。フロントエンドのビルドと Rust テスト13件が通過し、CLI クレートもコンパイルできた。`wsctl open` の画面操作での検証は残る。
-- README に macOS、Windows、Linux のビルド手順を追加した。macOS のヘッダー統合と、OS メニュー・右クリックメニューの実装と検証結果は [ウィンドウ、OS メニュー、右クリックの方針](window_chrome_and_menus.md) に記録した。以後の作業区切りでは、進捗を `docs/` に記録してコミット・プッシュする。
+- README に macOS、Windows、Linux のビルド手順を追加した。macOS のヘッダー統合と、OS メニュー・右クリックメニューの実装と検証結果は [ウィンドウ、OS メニュー、右クリックの方針](../window_chrome_and_menus.md) に記録した。以後の作業区切りでは、進捗を `docs/` に記録してコミット・プッシュする。
 - `wsctl open` の画面操作を模擬 IPC で確認した。不明な端末 ID では画面が変わらず、有効な ID では呼び出し元の右にエディタグループが作られた。同じ端末から別ファイルを開くとそのグループに追加され、最初のファイルをもう一度開くと既存タブが選択された。実ソケットとデスクトップを通した一連の確認は残る。
 - `npm run build:desktop` で `sdedit` と `wsctl` を同じリリースディレクトリに生成するようにした。ローカル制御が有効な端末には、同梱の `wsctl` がある場合に限りそのディレクトリを `PATH` に追加する。macOS arm64 で両方の生成と、リリース版 `wsctl open` が実 Unix ソケット経由でパス・端末 ID・行・列を送ることを確認した。Rust テスト13件が通過した。ネイティブ端末でのコマンド解決と、インストーラーへの同梱は残る。
 - 同梱 CLI の `PATH` 設定を PTY コマンドの環境に基づくように変更し、CLI がない場合は追加しないこと、既存のパスを保持しつつ重複を除くこと、`PATH` が未設定の場合も動作することを回帰テストで確認した。Rust テスト14件が通過した。macOS リリース版のウィンドウは起動したが、自動操作ではフォルダー選択を完了できず、ネイティブ端末からの実動作確認は引き続き残る。
@@ -73,7 +75,7 @@ Windows の名前付きパイプの往復テストとデスクトップ側のビ
 - N11・N13（P2）を修正した。N11 は `pty_metadata.rs` で `lsof -nP -iTCP -sTCP:LISTEN -Fpn` の結果を全端末で 2 秒間共有キャッシュするように統合し（プロセス一覧キャッシュも 2 秒に揃え、既存の `type_complexity` clippy 警告も解消）、PID ごとのポート抽出テストを更新した。N13 は `files.rs` にクイックオープン用のファイル一覧キャッシュ（10 秒 TTL）と `file_watcher.rs` からの `create` / `remove` / `rescan` 連動無効化を追加し、`quick_open_reuses_cached_index_until_invalidated` で検証した。
 - N14・N15（P2）を改善した。N14 は `files.rs` のリネーム衝突を `conflict` として返し、`EditorDocument.rename` と `WorkspaceHandle.renamePath` でファイル／フォルダーの名前変更に開いているタブを追従させ、`fs_remove` 確認ダイアログに未保存タブの警告を追加した（`tests/editorDocument.test.mjs` にリネーム追従テストを追加）。N15 は Explorer 上部に未信頼時の状態表示と `Trust…` ボタンを追加し、DiffTab を開かずに Git を有効化できるようにした。ごみ箱への移動と信頼状態の永続化方針は残る。
 - Phase 1 Step 5 のプラグイン境界インターフェイス（`src/plugins/types.ts`、`src/plugins/pluginRegistry.ts`）を実装し、権限チェック・イベント配信・コマンドパレット統合と単体テスト（`tests/pluginRegistry.test.mjs`）を追加した。あわせて N16 の一部として、アプリバー・Explorer・ワークスペースのツールバー文言を日英翻訳辞書（`displayLanguage.ts`）へ統合した。
-- フロントエンド単体テスト（`npm run test:frontend`）を 3 OS の CI ワークフローへ追加し、PR [#1](https://github.com/anonym-studio/sdedit/pull/1)（`2d3eb36`）で macOS・Ubuntu 24.04・Windows 2025 の全 CI ジョブが通過した（[検証記録](test_results/2026-11-28_macOS.md)）。残作業はデスクトップ実機での画面操作確認（RT01・RT02 等）と性能実測（L0）。
+- フロントエンド単体テスト（`npm run test:frontend`）を 3 OS の CI ワークフローへ追加し、PR [#1](https://github.com/anonym-studio/sdedit/pull/1)（`2d3eb36`）で macOS・Ubuntu 24.04・Windows 2025 の全 CI ジョブが通過した（[検証記録](../test_results/2026-11-28_macOS.md)）。残作業はデスクトップ実機での画面操作確認（RT01・RT02 等）と性能実測（L0）。
 - UI/UX と設定機能を大幅に改善した。設定タブ（`SettingsTab.tsx`）にスクロール可能なレイアウト（`.settings-panel`）とセクション構成を導入し、アプリバー・ツールバー・ボタン・タブバーの密度を引き締めた。UI テーマ（`dark` / `light` / `midnight`）、エディタテーマ（`abyss` / `light` / `nord` / `monokai` / `solarized-dark`）、ターミナルテーマ（5種）、エディタ・ターミナルそれぞれのフォントサイズ／フォントファミリー、エディタの行折り返し設定を追加し、開いているビューへ即時反映するようにした（`tests/settings.test.mjs` を追加）。また、Explorer 右クリックから選択ファイル／フォルダーを OS のファイルマネージャーで表示する `fs_reveal_in_os` を追加した。
 - 画面最下部のステータスバー（VS Code 参考）とエディタ基本操作の拡充を実装した。`StatusBar.tsx` と `statusBarStore.ts` で Git ブランチ／未信頼ボタン、カーソル位置（クリックで行へ移動）・インデント（自動判定＋クリック切替）・文字コード・改行コード・言語名・折り返しトグルを表示し、`showStatusBar` 設定・View メニュー・コマンドパレットから表示／非表示を切り替えられるようにした。エディタでは `indentWithTab`、インデント自動判定（`editorMeta.ts`）、行の折り返し（`Alt+Z` / View メニュー / 右クリック / ステータスバー）、空白文字表示（`highlightWhitespace`）、行へ移動ダイアログ（`Ctrl+G` / View メニュー / ステータスバー）、すべて保存（`Save All` / File メニュー）、拡充した右クリックメニュー（切り取り・コピー・貼り付け・すべて選択・折り返し・空白表示・パスコピー・OS で表示等）を実装し、`tests/editorMeta.test.mjs` を追加した。
 - GitHub Actions の無料枠消費を抑えるため、`unix.yml` と `windows.yml` を `main` への push（文書のみ変更時は `paths-ignore` で除外）および手動実行（`workflow_dispatch`）のみに整理し、`concurrency` と npm / Rust キャッシュ（`Swatinem/rust-cache@v2`）を導入した。10 倍倍率の `macos-latest` は手動実行時のみとし、自動実行は Ubuntu と Windows に絞った。

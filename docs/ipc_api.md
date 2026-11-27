@@ -1,84 +1,56 @@
-# データモデル・IPC・プラグインAPI仕様書
+# データモデル・IPC・プラグイン境界仕様書
 
-## 1. コアデータモデル（TypeScript インターフェイス）
+型の正はソースです。本書は画面と Rust の間の契約を示します。型を変更した場合は、本書も更新します。
 
-### 1.1 タブ・ペイン・エージェント状態
+## 1. 主なデータモデル
+
+### 1.1 タブと端末
+
+タブの種類は `terminal`、`editor`、`diff`、`problems`、`output`、`search`、`settings` です。タブの状態は Dockview のパネルのパラメーターに持ち、仮開き（`preview`）とピン留め（`pinned`）を区別します。ピン留めすると仮開きは解除されます。
 
 ```typescript
-export type TabKind =
-  | 'terminal'
-  | 'editor'
-  | 'diff'
-  | 'problems'
-  | 'output'
-  | 'search'
-  | 'settings'
-  | 'plugin'; // 将来のプラグイン独自タブ用
+// pty_metadata の戻り値
+type PtyMetadata = {
+  cwd: string | null;
+  process: string | null;
+  gitBranch: string | null;
+  gitWorktree: string | null;
+  ports: number[] | null;
+};
 
-export type AgentActivityState =
-  | 'idle'            // プロンプト待機中
-  | 'running'         // コマンド／エージェント処理実行中
-  | 'needs_attention' // ユーザー承認・入力待ち（要確認ハイライト対象）
-  | 'completed'       // タスク完了通知あり（未読状態）
-  | 'error';          // 異常終了・エラー検知
-
-export interface TerminalMetadata {
-  sessionId: string;
-  shell: string;
-  cwd: string;
-  activeProcess?: string;      // 例: "claude", "codex", "vite"
-  gitBranch?: string;
-  listeningPorts?: number[];    // 例: [3000, 5173]
-  agentState: AgentActivityState;
-  attentionMessage?: string;   // 例: "Permission requested: bash command"
-  unreadAttention: boolean;
-}
-
-export interface EditorMetadata {
-  filePath: string;
-  language: string;
-  isDirty: boolean;
-  isTransient: boolean;        // シングルクリックで開いた仮タブか
-  viewMode: 'source' | 'markdown_preview'; // Markdown以外はsourceのみ
-  diskStatus: 'current' | 'conflict' | 'missing';
-  cursorPosition?: { line: number; column: number };
-}
-
-export interface TabItem {
-  id: string;
-  kind: TabKind;
-  title: string;
-  isPinned: boolean;
-  terminal?: TerminalMetadata;
-  editor?: EditorMetadata;
-  diff?: { basePath: string; targetPath: string; staged?: boolean };
-  pluginViewId?: string;
-}
+// 端末の未読の通知（src/services/terminalAttention.ts）。対象を表示すると消える
+type Attention = { kind: 'notice' | 'completed' | 'error'; message: string };
 ```
 
-`isTransient` はタブの仮開き状態を、`isPinned` はピン留め状態を表す。ピン留め時は仮開きを解除する。表示切り替えは両方の値を維持する。`viewMode` はタブが開いている間の表示状態で、復元時は `source` から始める。
+端末ごとの実行状態（実行中、入力待ちなど）は保持していません。追加は [ロードマップ](roadmap.md) の AG-01 です。
 
-### 1.2 ワークスペース永続化スキーマ（Phase 2）
+### 1.2 エディタの文書
 
-レイアウトはプロジェクトルートをキーとして、アプリの WebView のローカルストレージに保存する。復元時は `initialCwd` で新規シェルを起動し、作業ディレクトリが使えないときはワークスペースのルートを使用する。保存対象はペイン配置、タブの種類と開いているファイルのパス、ターミナルの開始ディレクトリ、Explorer の幅と表示状態。
+`src/services/editorDocument.ts` の `EditorDocument` が、ファイルごとの内容、未保存、保存中、改行の混在、ディスクの変更と欠落を保持します。同じファイルを開くビューは1つの文書を共有します。Markdown の表示（Source／Split／Preview）はビューの状態で、保存しません。
+
+### 1.3 ワークスペースの保存
+
+配置は WebView のローカルストレージに、キー `sdedit.workspace.v1:<ルートパス>` で保存します（`src/services/workspaceState.ts`）。復元時は `initialCwd` で新しいシェルを起動し、使えない場合はワークスペースのルートを使います。
 
 ```typescript
-export interface PersistedWorkspaceState {
+type SavedWorkspace = {
   version: 1;
   rootPath: string;
   sidebarVisible: boolean;
   sidebarWidth: number;
-  dockviewLayout: unknown; // DockviewのシリアライズJSON構造
+  dockviewLayout: unknown; // Dockview の直列化。パネルの params は保存しない
   tabs: Array<{
     id: string;
-    kind: TabKind;
+    kind: string;
     title: string;
     isPinned: boolean;
-    filePath?: string;     // editor用
-    initialCwd?: string;   // terminal復元用
+    filePath?: string;     // editor
+    initialCwd?: string;   // terminal
   }>;
-}
+};
 ```
+
+設定は `sdedit.settings`（型は `src/services/settings.ts` の `Settings`）、最近のフォルダーは `sdedit.recentWorkspaces` に保存します。
 
 ---
 
@@ -162,9 +134,17 @@ type PtyEvent =
 
 `exit` は最終出力の後に送る。セッションIDが無効または終了済みの場合、書き込み、リサイズ、メタデータ取得は `{ code: 'session_ended' }` を返す。終了済みセッションの再終了は成功扱いとする。
 
-IPCの失敗は `{ code, params? }` で返し、UIがコードに対応する翻訳を表示する。ファイル読み込みでは `unsupported_encoding` と `unsupported_file_type` を区別する。開いていたファイルの削除は `missing`、未保存変更のあるファイルのディスク上での更新は `conflict` として扱う。
+失敗の形式はコマンドによって異なります。
 
-### 2.4 外部CLI制御アクション（Phase 2、`control:action`）
+| 対象 | 形式 |
+| --- | --- |
+| PTY の操作 | `{ code, params? }`。`code` は `session_ended`、`invalid_size`、`operation_failed` |
+| ファイルの操作 | 文字列。`conflict`、`not_found`、`file_too_large`、`unsupported_file_type` は判定に使うコード |
+| そのほか（UTF-8 以外、上限超過、ワークスペース外、Git など） | 英語の説明文。画面にそのまま表示する |
+
+画面側は `errorMessage`（`src/services/tauriBridge.ts`）で文字列にします。エラー文の翻訳は未対応です。
+
+### 2.4 外部CLI制御アクション（`control:action`）
 
 ```typescript
 export type ControlActionPayload =
@@ -188,75 +168,13 @@ export type ControlActionPayload =
 
 ---
 
-## 3. 将来拡張用プラグインシステム・インターフェイス設計
+## 3. プラグイン境界
 
-初期段階（Phase 1-2）ではコア機能自体もこのインターフェイスの一部を利用して実装し、Phase 3 の外部モジュール読み込みに備えて境界を定義する。
+外部プラグインの読み込みは未実装です（[ロードマップ](roadmap.md) の M4）。型は `src/plugins/types.ts`、登録と権限の検査は `src/plugins/pluginRegistry.ts` にあります。
 
-```typescript
-export type PluginPermission =
-  | 'workspace:read'
-  | 'workspace:write'
-  | 'terminal:spawn'
-  | 'terminal:write'
-  | 'ui:register_tab'
-  | 'ui:register_command';
-
-export interface PluginManifest {
-  id: string;
-  name: string;
-  version: string;
-  permissions: PluginPermission[];
-}
-
-export interface WorkspacePlugin {
-  manifest: PluginManifest;
-  activate(ctx: PluginContext): void | Promise<void>;
-  deactivate?(): void | Promise<void>;
-}
-
-export interface PluginContext {
-  // 1. イベント購読フック
-  events: {
-    onAgentStateChange: (
-      cb: (e: { sessionId: string; state: AgentActivityState; message?: string }) => void
-    ) => Disposable;
-    onFileSaved: (cb: (e: { filePath: string }) => void) => Disposable;
-    onWorkspaceOpen: (cb: (e: { rootPath: string }) => void) => Disposable;
-  };
-
-  // 2. UI拡張ポイント（Contribution Points）
-  ui: {
-    registerTabRenderer: (
-      viewId: string,
-      renderer: (props: { tabId: string; params?: Record<string, unknown> }) => unknown
-    ) => Disposable;
-    registerCommand: (
-      commandId: string,
-      title: string,
-      handler: () => void | Promise<void>
-    ) => Disposable;
-  };
-
-  // 3. 権限スコープ付きホストAPI
-  api: {
-    openTab: (tab: Omit<TabItem, 'id'>) => Promise<string>;
-    splitTerminal: (opts: { direction: 'right' | 'bottom'; command?: string; title?: string }) => Promise<string>;
-    sendToTerminal: (sessionId: string, text: string) => Promise<void>;
-    appendOutput: (channel: string, line: string) => void;
-    reportProblems: (source: string, items: ProblemItem[]) => void;
-  };
-}
-
-export interface Disposable {
-  dispose(): void;
-}
-
-export interface ProblemItem {
-  filePath: string;
-  line: number;
-  column: number;
-  severity: 'error' | 'warning' | 'info';
-  message: string;
-  code?: string;
-}
-```
+| 要素 | 内容 | 接続の状況 |
+| --- | --- | --- |
+| 権限 | `workspace:read`、`workspace:write`、`terminal:spawn`、`terminal:write`、`ui:register_tab`、`ui:register_command` | 登録側で検査する |
+| イベント | `onAgentStateChange`、`onFileSaved`、`onWorkspaceOpen` | アプリから発行するのは `onWorkspaceOpen` だけ |
+| UI の拡張 | タブの描画、コマンドの登録 | コマンドは実行できる。タブの描画は画面に接続していない |
+| ホストの操作 | タブを開く、端末の分割と送信、Output と Problems への追加 | 画面側の実装を渡していない |

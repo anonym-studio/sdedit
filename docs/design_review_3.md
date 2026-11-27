@@ -4,6 +4,7 @@
 - 対象: `feat/editor-ux-and-enhancements` の `a32ed76`（PR [#2](https://github.com/anonym-studio/sdedit/pull/2)、未マージ）。`main` は `d464a38`
 - 範囲: 第2回レビュー後に加わった変更。主に CI とリリース、Git、ファイル操作、保存、端末の出力、キー操作、文書
 - この作業では文書だけを更新した。実装は変更していない。
+- 追記（2026-11-28）: 本書は `a32ed76` 時点の記録です。5章の文書の食い違いは同日の文書整理で対応しました。4章までの不具合の状態は [現状](status.md) で管理します。5章の `editor_enhancement.md` は [ロードマップ](roadmap.md) に統合して削除しました。
 
 ## 1. 総評
 
