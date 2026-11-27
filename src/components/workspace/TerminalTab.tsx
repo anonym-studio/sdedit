@@ -48,17 +48,33 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     };
     const terminal = new Terminal({
       linkHandler: { activate: (event, url) => { if (event.metaKey || event.ctrlKey) openUrl(url); } },
-      cursorBlink: true, fontSize: 14, theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
+      cursorBlink: api.isVisible, fontSize: 14, theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
-    try {
+    let webglRenderer: WebglAddon | undefined;
+    function updateRenderer(visible: boolean) {
+      terminal.options.cursorBlink = visible;
+      if (!visible) {
+        webglRenderer?.dispose();
+        webglRenderer = undefined;
+        return;
+      }
+      if (webglRenderer) return;
       const renderer = new WebglAddon();
-      renderer.onContextLoss(() => renderer.dispose());
-      terminal.loadAddon(renderer);
-    } catch {
-      // Keep xterm's default renderer when the WebView has no WebGL context.
+      try {
+        terminal.loadAddon(renderer);
+        webglRenderer = renderer;
+        renderer.onContextLoss(() => {
+          if (webglRenderer === renderer) webglRenderer = undefined;
+          renderer.dispose();
+        });
+      } catch {
+        renderer.dispose();
+        // Keep xterm's default renderer when the WebView has no WebGL context.
+      }
     }
+    updateRenderer(api.isVisible);
 
     const sessionId = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
     api.updateParameters({ sessionId });
@@ -389,7 +405,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         }
         return true;
       }),
-      api.onDidVisibilityChange(layout),
+      api.onDidVisibilityChange(({ isVisible }) => {
+        updateRenderer(isVisible);
+        if (isVisible) layout();
+      }),
       api.onDidFocusChange(event => { if (event.isFocused) { acknowledge(); terminal.focus(); } }),
       api.onDidActiveChange(acknowledge),
       api.onDidActiveGroupChange(acknowledge),
