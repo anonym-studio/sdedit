@@ -31,6 +31,7 @@ jobs:
       - run: rustup update stable
       - run: npm ci
       - run: npm run build
+      - run: npm run test:frontend
       - run: cargo +stable fmt --manifest-path cli/Cargo.toml --check
       - run: cargo +stable fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo +stable clippy --locked --manifest-path cli/Cargo.toml --all-targets
