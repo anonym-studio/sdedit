@@ -59,6 +59,7 @@ async fn open_workspace(
     let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
     let mut git_trust = workspace.2.lock().map_err(|error| error.to_string())?;
     *git_trust = None;
+    app.state::<OutputFlows>().cancel_all();
     ptys.kill_all();
     *active_root = Some(root.clone());
     *active_watcher = Some(watcher);
@@ -270,6 +271,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(Workspace::default())
         .manage(PtyManager::default())
+        .manage(OutputFlows::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -309,6 +311,7 @@ fn main() {
             pty_write,
             pty_resize,
             pty_kill,
+            pty_ack_output,
             pty_metadata
         ])
         .build(tauri::generate_context!())
@@ -321,6 +324,7 @@ fn main() {
                 let _ = app.emit("workspace:close-requested", ());
             }
             tauri::RunEvent::Exit => {
+                app.state::<OutputFlows>().cancel_all();
                 app.state::<PtyManager>().kill_all();
                 #[cfg(any(unix, windows))]
                 if let Ok(mut control) = app.state::<Workspace>().3.lock() {

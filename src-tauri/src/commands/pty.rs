@@ -3,11 +3,116 @@ use crate::{
     core::pty_manager::{PtyError, PtyEvent, PtyManager},
     Workspace,
 };
-use std::path::PathBuf;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Condvar, Mutex},
+    time::Duration,
+};
 use tauri::{
     ipc::{Channel, InvokeResponseBody},
     State,
 };
+
+const OUTPUT_WINDOW: usize = 256 * 1024;
+
+#[derive(Clone, Default)]
+pub struct OutputFlows(Arc<Mutex<HashMap<String, Arc<OutputFlow>>>>);
+
+impl OutputFlows {
+    pub(crate) fn cancel_all(&self) {
+        if let Ok(active) = self.0.lock() {
+            for flow in active.values() {
+                flow.cancel();
+            }
+        }
+    }
+}
+
+struct OutputFlow {
+    pending: Mutex<Option<usize>>,
+    changed: Condvar,
+}
+
+#[cfg(test)]
+#[test]
+fn output_window_reopens_on_acknowledgement_and_wakes_on_close() {
+    use std::{sync::mpsc, thread};
+    let flow = OutputFlow {
+        pending: Mutex::new(Some(0)),
+        changed: Condvar::new(),
+    };
+    assert!(flow.reserve(OUTPUT_WINDOW));
+    thread::scope(|scope| {
+        let (sent, result) = mpsc::channel();
+        let flow = &flow;
+        scope.spawn(move || sent.send(flow.reserve(1024)).unwrap());
+        assert!(result.recv_timeout(Duration::from_millis(20)).is_err());
+        flow.acknowledge(1024);
+        assert!(result.recv_timeout(Duration::from_secs(1)).unwrap());
+    });
+    thread::scope(|scope| {
+        let (sent, result) = mpsc::channel();
+        let flow = &flow;
+        scope.spawn(move || sent.send(flow.reserve(1024)).unwrap());
+        assert!(result.recv_timeout(Duration::from_millis(20)).is_err());
+        flow.cancel();
+        assert!(!result.recv_timeout(Duration::from_secs(1)).unwrap());
+    });
+}
+
+impl OutputFlow {
+    fn reserve(&self, bytes: usize) -> bool {
+        let Ok(pending) = self.pending.lock() else {
+            return false;
+        };
+        let Ok((mut pending, _)) =
+            self.changed
+                .wait_timeout_while(pending, Duration::from_secs(10), |pending| {
+                    pending.is_some_and(|total| total + bytes > OUTPUT_WINDOW)
+                })
+        else {
+            return false;
+        };
+        match *pending {
+            Some(total) if total + bytes <= OUTPUT_WINDOW => {
+                *pending = Some(total + bytes);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn acknowledge(&self, bytes: usize) {
+        if let Ok(mut pending) = self.pending.lock() {
+            if let Some(total) = pending.as_mut() {
+                *total = total.saturating_sub(bytes);
+                self.changed.notify_one();
+            }
+        }
+    }
+
+    fn cancel(&self) {
+        if let Ok(mut pending) = self.pending.lock() {
+            *pending = None;
+            self.changed.notify_one();
+        }
+    }
+}
+
+struct OutputRegistration {
+    flows: OutputFlows,
+    session_id: String,
+    flow: Arc<OutputFlow>,
+}
+
+impl Drop for OutputRegistration {
+    fn drop(&mut self) {
+        if let Ok(mut flows) = self.flows.0.lock() {
+            flows.remove(&self.session_id);
+        }
+    }
+}
 
 #[tauri::command]
 pub async fn pty_create(
@@ -20,6 +125,7 @@ pub async fn pty_create(
     launch: Option<sdedit_control::Launch>,
     workspace: State<'_, Workspace>,
     ptys: State<'_, PtyManager>,
+    flows: State<'_, OutputFlows>,
 ) -> Result<PathBuf, PtyError> {
     let root = workspace
         .0
@@ -47,6 +153,27 @@ pub async fn pty_create(
         .map(|server| server.socket_path());
     #[cfg(not(any(unix, windows)))]
     let control = None;
+    let flow = Arc::new(OutputFlow {
+        pending: Mutex::new(Some(0)),
+        changed: Condvar::new(),
+    });
+    {
+        let mut active = flows
+            .0
+            .lock()
+            .map_err(|error| PtyError::OperationFailed(error.to_string()))?;
+        if active.contains_key(&session_id) {
+            return Err(PtyError::OperationFailed(
+                "Duplicate terminal session ID.".into(),
+            ));
+        }
+        active.insert(session_id.clone(), flow.clone());
+    }
+    let registration = OutputRegistration {
+        flows: flows.inner().clone(),
+        session_id: session_id.clone(),
+        flow,
+    };
     ptys.create(
         session_id,
         &cwd,
@@ -54,7 +181,15 @@ pub async fn pty_create(
         rows,
         control,
         launch,
-        move |event| encode_event(event).is_ok_and(|message| events.send(message).is_ok()),
+        move |event| {
+            let registration = &registration;
+            if let PtyEvent::Output { data } = &event {
+                if !registration.flow.reserve(data.len()) {
+                    return false;
+                }
+            }
+            encode_event(event).is_ok_and(|message| events.send(message).is_ok())
+        },
     )?;
     Ok(cwd)
 }
@@ -103,8 +238,26 @@ pub async fn pty_resize(
 }
 
 #[tauri::command]
-pub async fn pty_kill(session_id: String, ptys: State<'_, PtyManager>) -> Result<(), PtyError> {
+pub async fn pty_kill(
+    session_id: String,
+    ptys: State<'_, PtyManager>,
+    flows: State<'_, OutputFlows>,
+) -> Result<(), PtyError> {
+    if let Ok(active) = flows.0.lock() {
+        if let Some(flow) = active.get(&session_id) {
+            flow.cancel();
+        }
+    }
     ptys.kill(&session_id)
+}
+
+#[tauri::command]
+pub fn pty_ack_output(session_id: String, bytes: usize, flows: State<'_, OutputFlows>) {
+    if let Ok(active) = flows.0.lock() {
+        if let Some(flow) = active.get(&session_id) {
+            flow.acknowledge(bytes);
+        }
+    }
 }
 
 #[tauri::command]

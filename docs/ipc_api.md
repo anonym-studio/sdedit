@@ -93,6 +93,7 @@ export interface PersistedWorkspaceState {
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
 | `pty_metadata` | `{ sessionId, includeDetails?, reportedCwd? }` | `{ cwd, process, gitBranch, gitWorktree, ports }` | macOS・Linux のシェル CWD とフォアグラウンドプロセス。詳細指定時は Git ブランチ・Worktree と、端末配下の待ち受け TCP ポートも取得する。Windows では起動したプロセスの実行ファイル名と、詳細指定時にそのプロセス配下の待ち受け TCP ポートを取得する。Windows の `reportedCwd` は OSC 9;9 または OSC 7 の通知に基づき、実在するワークスペース内のディレクトリに解決できた場合に CWD と詳細の Git 情報に使用する。取得できない値は `null` |
 | `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了 |
+| `pty_ack_output` | `{ sessionId, bytes }` | `void` | xterm.js の書き込み完了後に処理済みバイト数を通知する |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
@@ -151,6 +152,8 @@ type PtyEvent =
   | ArrayBuffer
   | { type: 'exit'; exitCode: number | null };
 ```
+
+各セッションの未確認出力は最大256 KiB。上限に達すると送信を待ち、受信確認が10秒以内に届かなければ転送を打ち切る。タブを閉じる、フォルダーを切り替える、アプリを終了する場合は待機を解除する。
 
 `exit` は最終出力の後に送る。セッションIDが無効または終了済みの場合、書き込み、リサイズ、メタデータ取得は `{ code: 'session_ended' }` を返す。終了済みセッションの再終了は成功扱いとする。
 

@@ -191,7 +191,11 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       }
       if (event instanceof ArrayBuffer || Array.isArray(event)) {
         const bytes = event instanceof ArrayBuffer ? new Uint8Array(event) : Uint8Array.from(event);
-        terminal.write(bytes);
+        terminal.write(bytes, () => {
+          if (!disposed) void invoke('pty_ack_output', { sessionId, bytes: bytes.byteLength }).catch(error => {
+            if (!disposed && !exited) setError(errorMessage(error));
+          });
+        });
         if (decoder) log(decoder.decode(bytes));
       } else {
         exited = true;
