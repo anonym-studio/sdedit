@@ -1,5 +1,5 @@
 import { canHandleKey } from '../../services/keybindingService';
-import { listen } from '../../services/tauriBridge';
+import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
 import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
 import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
@@ -40,13 +40,27 @@ function FileTab(props: IDockviewPanelHeaderProps<EditorParams & { attention?: T
 
 function AttentionTab({ store, ...props }: IDockviewPanelHeaderProps & { store: TerminalAttention }) {
   const attention = useSyncExternalStore(store.subscribe, store.getSnapshot).get(props.api.id);
-  return <DockviewDefaultTab {...props} data-attention={attention?.kind} title={attention?.message}
+  return <DockviewDefaultTab {...props} closeActionOverride={() => void closePanel(props.api, props.containerApi)}
+    data-attention={attention?.kind} title={attention?.message}
     aria-label={attention ? `${props.api.title ?? 'Terminal'} · ${attention.message}` : undefined} />;
 }
 
+const closingPanels = new WeakSet<IDockviewPanelHeaderProps['api']>();
+
 async function closePanel(api: IDockviewPanelHeaderProps['api'], container: DockviewApi, file?: EditorDocument) {
-  const views = file ? container.panels.filter(panel => panel.params?.file === file) : [];
-  if (!file || views.length > 1 || await file.confirmClose()) api.close();
+  if (closingPanels.has(api)) return;
+  closingPanels.add(api);
+  try {
+    const views = file ? container.panels.filter(panel => panel.params?.file === file) : [];
+    if (file && views.length <= 1 && !await file.confirmClose()) return;
+    const sessionId = api.getParameters()?.sessionId;
+    if (sessionId && !await invoke<boolean>('confirm_terminal_close', { sessionId })) return;
+    api.close();
+  } catch (error) {
+    console.error('Could not close the tab:', error);
+  } finally {
+    closingPanels.delete(api);
+  }
 }
 
 function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: EditorDocument }) {
@@ -364,12 +378,13 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   function split(direction: Direction, panel = api?.activePanel) {
     if (!api || !panel) return;
+    const cwd = panel.params?.restoreCwd ?? panel.params?.cwd;
     if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
     api.addPanel({
       id: String(++nextId.current), component: panel.view.contentComponent,
       title: panel.view.contentComponent === 'terminal' ? titles.terminal : panel.title,
       params: panel.view.contentComponent === 'terminal'
-        ? panelParams('terminal', panel.params?.cwd)
+        ? panelParams('terminal', root && cwd && workspacePathContains(root, cwd) ? cwd : root)
         : panel.params?.file ? { ...panel.params, preview: false } : panel.params,
       renderer: panel.view.contentComponent === 'settings' ? undefined : 'always',
       position: { referencePanel: panel.id, direction },

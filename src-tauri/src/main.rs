@@ -232,6 +232,20 @@ async fn normalize_terminal_drop_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 #[tauri::command]
+async fn confirm_terminal_close(
+    app: tauri::AppHandle,
+    ptys: State<'_, PtyManager>,
+    session_id: String,
+) -> Result<bool, String> {
+    Ok(!ptys.has_session(&session_id)
+        || app
+            .dialog()
+            .message("Close this running terminal?")
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show())
+}
+
+#[tauri::command]
 async fn confirm_terminal_paste(app: tauri::AppHandle, preview: String) -> bool {
     app.dialog()
         .message(format!("Paste this text with line breaks?\n\n{preview}"))
@@ -285,6 +299,7 @@ fn main() {
             pick_document_copy,
             confirm_document_replace,
             confirm_terminal_paste,
+            confirm_terminal_close,
             normalize_terminal_drop_paths,
             open_http_url,
             commands::notification::notify_terminal_background,
