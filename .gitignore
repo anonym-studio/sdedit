@@ -22,6 +22,15 @@ pnpm-debug.log*
 !.env.*.example
 /.workspace/
 
+# Personal AI agent settings and history (shared instructions stay tracked)
+/CLAUDE.local.md
+/AGENTS.override.md
+.claude/settings.local.json
+/.aider.chat.history.md
+/.aider.input.history
+/.aider.llm.history
+/.aider.tags.cache.v*/
+
 # OS and editor artifacts
 .DS_Store
 Thumbs.db

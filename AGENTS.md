@@ -1,25 +1,92 @@
 # リポジトリガイドライン
 
+AI エージェントと開発者が共通で使う指示です。エージェント固有のファイルには内容を重複して書かず、このファイルを更新してください。読み込みの設定は `docs/agent_setup.md` を参照してください。
+
 ## プロジェクト構成
 
-設計文書は `docs/`、初期実装は `src/` と `src-tauri/` にあります。まず `requirements.md` で開発範囲を、`phase_1_mvp.md` で実装順序と完了条件を確認してください。モジュールの責務分担は `architecture.md`、データモデルと IPC のコマンド・イベント仕様は `ipc_api.md`、主な設計判断の背景は `design_decisions.md` を参照してください。
+sdedit は、CLI ベースの AI エージェントを複数のターミナルで動かしながら、コードを閲覧・編集する Tauri v2 のデスクトップアプリです。
 
-Tauri v2 アプリでは、React と TypeScript の UI を `src/`、Rust バックエンドを `src-tauri/`、Rust 製の制御 CLI を `cli/` に配置する予定です。IPC ハンドラーは `src-tauri/src/commands/`、バックエンドのロジックは `src-tauri/src/core/` に置いてください。フロントエンドの IPC は `src/services/tauriBridge.ts` を経由させます。IPC のペイロードやイベントを変更する場合は、`docs/ipc_api.md` も更新してください。
+| 場所 | 内容 |
+| --- | --- |
+| `src/` | React と TypeScript の UI。`components/workspace/`、`services/`、`workers/` |
+| `src-tauri/` | Rust バックエンド。IPC ハンドラーは `src-tauri/src/commands/`、ロジックは `src-tauri/src/core/` |
+| `cli/` | 制御 CLI `wsctl` と、アプリと共有する通信形式 |
+| `docs/` | 要件、設計、進捗、レビュー、テストの文書 |
+| `scripts/` | 検証とバンドルのスクリプト |
 
-## ビルドと開発
+## 最初に読む文書
 
-`npm ci` で依存関係を準備し、`npm run build` で型検査とフロントエンドのビルドを実行してください。`cargo check --manifest-path src-tauri/Cargo.toml` でコンパイルを確認し、`cargo test --manifest-path src-tauri/Cargo.toml` でバックエンドのテストを実行してください。デスクトップアプリの起動手順は `README.md` を参照してください。
+1. `docs/requirements.md` — 開発範囲
+2. `docs/phase_1_mvp.md` と `docs/phase_2.md` — 実装順序、完了条件、現在の進捗
+3. `docs/design_review_2.md` — 未解決の不具合（N 番号）と推奨する対応順
+4. 変更内容に応じて `docs/architecture.md`（責務分担）、`docs/ipc_api.md`（データモデルと IPC）、`docs/design_decisions.md`（判断の背景）、`docs/test_plan.md`（テスト項目）
+
+`docs/design_review.md` は改修前の記録です。`docs/editor_enhancement.md` は未承認の提案で、指示がなければ実装しないでください。設計文書には実装と一致しない箇所があります（第2回レビュー5章）。食い違う場合はコードを確認し、報告してください。
+
+## ビルドと検証
+
+Node.js 22.12 以降の 22.x と Rust stable を使います。OS ごとの前提条件とアプリの起動手順は `README.md` を参照してください。
+
+```sh
+npm ci            # 依存関係の準備
+npm run check     # 完了前の検証一式（型検査とビルド、整形確認、clippy、テスト）
+```
+
+個別に実行する場合は次を使います。
+
+```sh
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml          # cli/Cargo.toml も同様
+cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+cargo test --locked --manifest-path cli/Cargo.toml
+```
+
+- `custom-protocol` を使う Rust のビルドは `dist/` を参照します。先に `npm run build` を実行してください。
+- 依存関係の取得にはネットワークが必要です。名前解決に失敗する場合は、サンドボックスの制限を確認し、利用者に伝えてください。
+- フロントエンドの自動テストはまだありません。画面の変更は、確認した方法と未確認の範囲を記録してください。
 
 ## コーディングスタイル
 
-設計文書の命名に従ってください。React コンポーネントのファイル名は `TerminalTab.tsx` のように PascalCase、TypeScript のサービスファイル名は `keybindingService.ts` のように camelCase、Rust モジュール名は `pty_manager.rs` のように snake_case にします。Rust の整形には `rustfmt` を使用してください。TypeScript は、ひな形にフォーマッターの設定が追加されたら、その設定に従ってください。
+設計文書の命名に従ってください。React コンポーネントのファイル名は `TerminalTab.tsx` のように PascalCase、TypeScript のサービスファイル名は `keybindingService.ts` のように camelCase、Rust モジュール名は `pty_manager.rs` のように snake_case にします。Rust の整形には `rustfmt` を使用してください。TypeScript は、ひな形にフォーマッターの設定が追加されたら、その設定に従ってください。それまでは周囲のコードと `.editorconfig` に合わせます。
+
+## 実装の決まりと注意点
+
+- フロントエンドの IPC は `src/services/tauriBridge.ts` を経由させます。
+- Tauri コマンドを追加・変更する場合は、`src-tauri/src/main.rs` の `generate_handler!` と `docs/ipc_api.md` を更新します。イベントの変更も同じ文書に反映します。
+- 確認ダイアログに `window.confirm` と `window.alert` を使わないでください。ダイアログプラグインが非同期の関数に置き換えるため、判定が常に通ります。Rust のコマンドを `await` します。
+- パスの正規化は `std::fs::canonicalize` ではなく `core::paths::canonicalize` を使います（Windows の `\\?\` 形式を避けるため）。
+- `git` の実行は `core/git.rs` を経由させます。`core.fsmonitor` を無効にし、利用者がフォルダーを信頼していない間は実行しません。
+- ファイル操作は、Rust 側でワークスペース内であることを検証します。
+- macOS では、非ブロッキングの待ち受けから受け付けた接続も非ブロッキングになります。ソケットを扱う場合は明示的に戻します。
+- 画面の文言を `displayLanguage.ts` の辞書に置く場合は、英語と日本語の両方を追加します。
+- キー操作を追加する場合は `keybindingService.ts` を使い、端末とエディタの標準操作と衝突しないことを確認します。
 
 ## テスト
 
 変更に関係する `docs/phase_1_mvp.md` の完了条件を確認してください。レイアウトやターミナルを変更した場合は、ペインの分割、ドラッグ＆ドロップ、最大化と復元、およびターミナルを 4 つ同時に起動した状態でのリサイズを確認します。ファイル同期を変更した場合は、外部編集時に未保存の変更がないバッファーが再読み込みされること、未保存の変更が保持されること、エディター自身の保存で再読み込みが発生しないことを確認してください。
 
+不具合を直す場合は、先に失敗するテストを追加します。ブラウザーの模擬 IPC で確認した結果を、デスクトップ版の確認として扱わないでください。実施していない確認は「未実施」と記録します。
+
+## 安全に作業するためのルール
+
+- 作業の開始時に `git status` と現在のブランチを確認します。利用者や他のエージェントの未コミットの変更を、上書き、破棄、まとめてコミットしないでください。
+- 同じ作業ツリーで複数のエージェントが同時に編集しないでください。並行する場合は Git Worktree を分けます。
+- ファイル操作や Git の試験は一時ディレクトリで行い、利用者の実プロジェクトを使わないでください。
+- `.env` などの秘密情報を読み出したり、コミットしたりしないでください。
+- 利用者の指示がなければ、`main` への直接プッシュ、強制プッシュ、履歴の書き換えをしないでください。
+- エージェントの権限やサンドボックスを緩める設定、利用者のホームにある設定の変更は、利用者の指示なしに行わないでください。
+
 ## コミットとプルリクエスト
 
 実装や検証が一区切りついたら、対応した内容、検証結果、修正した判断や失敗、残作業を `docs/` の関連文書に記録してください。進捗の記録を含めて変更をコミットし、作業ブランチのリモートへプッシュしてください。作業を一時停止する際も、再開に必要な情報を同じように記録してください。
 
-コミットの件名は短く、変更内容が伝わるように書いてください。プルリクエストには変更内容と理由、実施した確認を記載し、関連する Issue があればリンクを付けてください。レイアウトや操作に影響する変更には、スクリーンショットまたは短い画面録画を添えてください。
+コミットの件名は短く、変更内容が伝わるように書いてください。既存の履歴に合わせて、英語の命令形を使います。プルリクエストには変更内容と理由、実施した確認を記載し、関連する Issue があればリンクを付けてください。レイアウトや操作に影響する変更には、スクリーンショットまたは短い画面録画を添えてください。
+
+記録する場所は次のとおりです。
+
+| 内容 | 文書 |
+| --- | --- |
+| 実装の進捗 | `docs/phase_1_mvp.md`、`docs/phase_2.md` |
+| 検証の結果 | `docs/test_results/YYYY-MM-DD_<OS>.md` |
+| 不具合の対応状況 | `docs/design_review_2.md` |
+| 利用者向けの機能と操作 | `README.md` |

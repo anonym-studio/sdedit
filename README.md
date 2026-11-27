@@ -136,4 +136,4 @@ Windows 版の既定 PowerShell は、プロンプトの表示時に `OSC 9;9` �
 - [エディタ機能の改修案](docs/editor_enhancement.md) — 初回起動から提供する機能、優先度、実装順（提案）
 - [テスト計画書](docs/test_plan.md) — テストの構成、項目、完了条件
 
-開発時の命名・検証・プルリクエストの方針は [AGENTS.md](AGENTS.md) を参照してください。
+開発時の命名・検証・プルリクエストの方針は [AGENTS.md](AGENTS.md) を参照してください。AI エージェントの設定は [開発環境の説明](docs/agent_setup.md) にまとめています。変更を終える前に、依存関係を準備して `npm run check` を実行してください。
