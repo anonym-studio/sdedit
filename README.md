@@ -121,5 +121,6 @@ Windows 版の既定 PowerShell は、プロンプトの表示時に `OSC 9;9` �
 - [実装と検証の振り返り](docs/implementation_retrospective.md) — 経過、修正した誤り、検証の範囲
 - [設計判断](docs/design_decisions.md) — 技術選定とその背景
 - [設計レビュー](docs/design_review.md) — 要改修点、改善点、推奨する対応順
+- [テスト計画書](docs/test_plan.md) — テストの構成、項目、完了条件
 
 開発時の命名・検証・プルリクエストの方針は [AGENTS.md](AGENTS.md) を参照してください。
