@@ -17,11 +17,73 @@ pub struct PtyManager {
 }
 
 struct Session {
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    #[cfg(any(unix, windows))]
     shell_pid: Option<u32>,
     master: Box<dyn MasterPty + Send>,
     input: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+}
+
+impl Session {
+    fn terminate(&mut self) -> Result<(), PtyError> {
+        #[cfg(unix)]
+        if let Some(shell) = self
+            .shell_pid
+            .and_then(|pid| libc::pid_t::try_from(pid).ok())
+        {
+            return terminate_unix_session(shell).or_else(|_| self.killer.kill().map_err(failed));
+        }
+        self.killer.kill().map_err(failed)
+    }
+}
+
+#[cfg(unix)]
+fn terminate_unix_session(sid: libc::pid_t) -> Result<(), PtyError> {
+    use std::{io, process::Command, time::Duration};
+
+    fn signal_session(sid: libc::pid_t, signal: libc::c_int) -> io::Result<bool> {
+        let listing = Command::new("/bin/ps").args(["-axo", "pid="]).output();
+        let mut groups = HashMap::new();
+        let process_ids = listing
+            .as_ref()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout))
+            .unwrap_or_default();
+        for pid in std::iter::once(sid).chain(
+            process_ids
+                .split_whitespace()
+                .filter_map(|pid| pid.parse::<libc::pid_t>().ok()),
+        ) {
+            // Check session membership before signaling so a separate terminal is never targeted.
+            unsafe {
+                if pid > 0 && libc::getsid(pid) == sid {
+                    let group = libc::getpgid(pid);
+                    if group > 0 && libc::getsid(pid) == sid {
+                        groups.insert(group, pid);
+                    }
+                }
+            }
+        }
+        for (&group, &member) in &groups {
+            if unsafe { libc::getsid(member) != sid || libc::getpgid(member) != group } {
+                continue;
+            }
+            if unsafe { libc::kill(-group, signal) } == -1 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::ESRCH) {
+                    return Err(error);
+                }
+            }
+        }
+        Ok(!groups.is_empty())
+    }
+
+    if signal_session(sid, libc::SIGHUP).map_err(failed)? {
+        thread::sleep(Duration::from_millis(150));
+        signal_session(sid, libc::SIGKILL).map_err(failed)?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]
@@ -130,7 +192,7 @@ impl PtyManager {
         sessions.insert(
             id.clone(),
             Session {
-                #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+                #[cfg(any(unix, windows))]
                 shell_pid: child.process_id(),
                 master: pair.master,
                 input,
@@ -183,7 +245,7 @@ impl PtyManager {
             });
         if let Err(error) = result {
             if let Some(mut session) = sessions.remove(&id) {
-                let _ = session.killer.kill();
+                let _ = session.terminate();
             }
             return Err(failed(error));
         }
@@ -237,7 +299,7 @@ impl PtyManager {
     pub fn kill(&self, id: &str) -> Result<(), PtyError> {
         let session = self.sessions.lock().map_err(failed)?.remove(id);
         if let Some(mut session) = session {
-            session.killer.kill().map_err(failed)?;
+            session.terminate()?;
         }
         Ok(())
     }
@@ -262,7 +324,7 @@ impl PtyManager {
             .map(|mut sessions| std::mem::take(&mut *sessions));
         if let Ok(sessions) = sessions {
             for (_, mut session) in sessions {
-                let _ = session.killer.kill();
+                let _ = session.terminate();
             }
         }
     }
@@ -452,5 +514,48 @@ mod tests {
             }
         }
         assert_eq!(String::from_utf8(output).unwrap(), "日本語 ; $HOME");
+    }
+
+    #[test]
+    fn closing_a_terminal_stops_descendants_that_ignore_hangup() {
+        let manager = PtyManager::default();
+        let (send, receive) = mpsc::channel();
+        let mut shell = CommandBuilder::new("/bin/sh");
+        shell.args(["-c", "trap '' HUP; /bin/sleep 30 & printf '%s\\n' $!; wait"]);
+        manager
+            .spawn("hangup".into(), 80, 24, shell, move |event| {
+                send.send(event).is_ok()
+            })
+            .unwrap();
+        let mut output = Vec::new();
+        while !output.contains(&b'\n') {
+            match receive.recv_timeout(Duration::from_secs(5)).unwrap() {
+                PtyEvent::Output { data } => output.extend(data),
+                PtyEvent::Exit { .. } => panic!("Terminal exited before producing a child PID."),
+            }
+        }
+        let pid = String::from_utf8(output)
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+            .unwrap();
+        manager.kill("hangup").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if let PtyEvent::Exit { .. } = receive.recv_timeout(remaining).unwrap() {
+                break;
+            }
+        }
+        if let Ok(process) = std::process::Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+        {
+            let state = String::from_utf8_lossy(&process.stdout);
+            assert!(
+                state.trim().is_empty() || state.trim().starts_with('Z'),
+                "{state}"
+            );
+        }
     }
 }
