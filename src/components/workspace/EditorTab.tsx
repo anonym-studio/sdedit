@@ -1,7 +1,7 @@
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { tags } from '@lezer/highlight';
 import { Save } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
 import { copyLineDown } from '@codemirror/commands';
@@ -9,16 +9,15 @@ import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
-import Markdown from 'react-markdown';
-import rehypeSlug from 'rehype-slug';
-import remarkGfm from 'remark-gfm';
-import { errorMessage, invoke } from '../../services/tauriBridge';
+import { errorMessage } from '../../services/tauriBridge';
 import { editorLanguage } from '../../services/editorLanguage';
 import { isTypeScriptOrJavaScript, type LanguageResult, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
 import { RenameSymbol } from './RenameSymbol';
 import { projectLanguageFeatures } from '../../services/editorLanguageFeatures';
 import type { WorkspaceLanguageService } from '../../services/languageService';
 import type { EditorDocument } from '../../services/editorDocument';
+
+const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
 export type EditorParams = { file?: EditorDocument; path?: string; name?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number } };
 const sharedChange = Annotation.define<boolean>();
@@ -87,8 +86,6 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const [preview, setPreview] = useState(false);
-  const [linkError, setLinkError] = useState<string>();
-  const previewHost = useRef<HTMLDivElement>(null);
   const markdown = /\.(md|markdown)$/i.test(name);
 
   const [languageMessage, setLanguageMessage] = useState<string>();
@@ -328,32 +325,9 @@ function EditorBody({ file, name, api, location, languageService, openSource, ap
         ]), anchor: editor.contentDOM });
       }} />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
-      {preview && <div className="markdown-preview" tabIndex={0} ref={previewHost}>
-        {linkError && <p role="alert">{linkError}</p>}
-        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSlug, { prefix: 'md-' }]]}
-          components={{
-            img: ({ alt }) => <span>{alt}</span>,
-            a: ({ children, href }) => {
-              if (!href || !/^(#|https?:\/\/)/i.test(href)) return <span>{children}</span>;
-              return <a href={href} onClick={event => {
-                event.preventDefault();
-                if (href.startsWith('#')) {
-                  try {
-                    const id = 'md-' + decodeURIComponent(href.slice(1));
-                    previewHost.current?.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView();
-                  } catch {
-                    // Ignore invalid fragment encoding.
-                  }
-                } else {
-                  setLinkError(undefined);
-                  void invoke('open_http_url', { url: href }).catch(error => setLinkError(errorMessage(error)));
-                }
-              }}>{children}</a>;
-            },
-          }}>
-          {snapshot.content}
-        </Markdown>
-      </div>}
+      {preview && <Suspense fallback={<p className="notice" role="status">Loading Markdown preview…</p>}>
+        <MarkdownPreview content={snapshot.content} />
+      </Suspense>}
     </>}
   </div>;
 }

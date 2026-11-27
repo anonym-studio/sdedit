@@ -2,19 +2,16 @@ import { canHandleKey } from '../../services/keybindingService';
 import { listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
 import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
-import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import {
   DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
-  type IDockviewPanelHeaderProps, type IDockviewPanelProps,
+  type IDockviewPanelHeaderProps,
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
-import { OutputTab } from './OutputTab';
 import { TerminalAttention } from '../../services/terminalAttention';
 import { WorkspaceOutput } from '../../services/workspaceOutput';
-import { ProblemsTab } from './ProblemsTab';
-import { DiffTab } from './DiffTab';
-import { SearchTab, type SearchMatch } from './SearchTab';
-import { TerminalTab, type TerminalLaunch } from './TerminalTab';
+import type { SearchMatch } from './SearchTab';
+import type { TerminalLaunch } from './TerminalTab';
 import type { EditorParams } from './EditorTab';
 import { parentPath } from '../../services/filePaths';
 import type { RenamePlan } from '../../services/languageProtocol';
@@ -64,19 +61,22 @@ function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: Ed
     api={api} containerApi={containerApi} closeActionOverride={() => void closePanel(api, containerApi, file)} />;
 }
 
-const EditorTab = lazy(() => import('./EditorTab').then(module => ({ default: module.EditorTab })));
+function deferredPanel<Props extends object>(load: () => Promise<ComponentType<Props>>, label: string) {
+  const Panel = lazy(async () => ({ default: await load() }));
+  return (props: Props) => (
+    <Suspense fallback={<p className="notice" role="status">Loading {label}…</p>}>
+      <Panel {...props} />
+    </Suspense>
+  );
+}
 
 const components = {
-  editor: (props: IDockviewPanelProps<EditorParams>) => (
-    <Suspense fallback={<p className="notice" role="status">Loading editor…</p>}>
-      <EditorTab {...props} />
-    </Suspense>
-  ),
-  terminal: TerminalTab,
-  search: SearchTab,
-  diff: DiffTab,
-  problems: ProblemsTab,
-  output: OutputTab,
+  editor: deferredPanel(async () => (await import('./EditorTab')).EditorTab, 'editor'),
+  terminal: deferredPanel(async () => (await import('./TerminalTab')).TerminalTab, 'terminal'),
+  search: deferredPanel(async () => (await import('./SearchTab')).SearchTab, 'search'),
+  diff: deferredPanel(async () => (await import('./DiffTab')).DiffTab, 'Git Changes'),
+  problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab, 'Problems'),
+  output: deferredPanel(async () => (await import('./OutputTab')).OutputTab, 'Output'),
   settings: () => <p className="notice">Workspace settings are coming in a later step.</p>,
 };
 
