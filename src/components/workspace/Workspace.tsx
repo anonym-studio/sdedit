@@ -91,7 +91,7 @@ const components = {
   diff: deferredPanel(async () => (await import('./DiffTab')).DiffTab, 'Git Changes'),
   problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab, 'Problems'),
   output: deferredPanel(async () => (await import('./OutputTab')).OutputTab, 'Output'),
-  settings: () => <p className="notice">Workspace settings are coming in a later step.</p>,
+  settings: deferredPanel(async () => (await import('./SettingsTab')).SettingsTab, 'settings'),
 };
 
 const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
@@ -220,7 +220,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   function addTab(kind: keyof typeof titles) {
     if (kind === 'problems' && !languageService) return;
-    if (kind !== 'terminal' && kind !== 'settings') {
+    if (kind !== 'terminal') {
       const existing = api?.panels.find(panel => panel.view.contentComponent === kind);
       if (existing) {
         existing.api.setActive();

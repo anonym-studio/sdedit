@@ -1,3 +1,4 @@
+import { getSettings, subscribeSettings } from '../../services/settings';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
@@ -48,7 +49,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     };
     const terminal = new Terminal({
       linkHandler: { activate: (event, url) => { if (event.metaKey || event.ctrlKey) openUrl(url); } },
-      cursorBlink: api.isVisible, fontSize: 14, theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
+      cursorBlink: api.isVisible, ...getSettings(), theme: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' } });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
@@ -413,6 +414,12 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       api.onDidActiveChange(acknowledge),
       api.onDidActiveGroupChange(acknowledge),
     ];
+    const unsubscribeSettings = subscribeSettings(() => {
+      const settings = getSettings();
+      terminal.options.fontSize = settings.fontSize;
+      terminal.options.scrollback = settings.scrollback;
+      layout();
+    });
     window.addEventListener('focus', acknowledge);
     element.addEventListener('paste', onPaste, true);
     element.addEventListener('dragover', onDragOver);
@@ -422,6 +429,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     return () => {
       disposed = true;
+      unsubscribeSettings();
       params.attention?.set(api.id);
       window.removeEventListener('focus', acknowledge);
       resize.disconnect();
