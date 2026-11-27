@@ -27,6 +27,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let file = SubmenuBuilder::new(app, "File")
         .text("open-folder", "Open Folder…")
         .text("quick-open", "Quick Open…")
+        .text("command-palette", "Command Palette…")
         .separator()
         .text("save", "Save")
         .text("close-tab", "Close Tab");
@@ -69,9 +70,9 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         "exit" => {
             let _ = app.emit("workspace:close-requested", ());
         }
-        "open-folder" | "quick-open" | "save" | "close-tab" | "toggle-explorer" | "search"
-        | "diff" | "problems" | "output" | "terminal" | "next-attention" | "split-right"
-        | "split-below" | "zoom-pane" => {
+        "open-folder" | "quick-open" | "command-palette" | "save" | "close-tab"
+        | "toggle-explorer" | "search" | "diff" | "problems" | "output" | "terminal"
+        | "next-attention" | "split-right" | "split-below" | "zoom-pane" => {
             let _ = app.emit("desktop:menu-action", id);
         }
         _ => {}

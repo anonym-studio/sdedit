@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
+import { CommandPalette, type PaletteCommand } from './components/workspace/CommandPalette';
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
@@ -83,6 +84,27 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
   );
 }
 
+const globalCommands = [
+  { id: 'open-folder', label: 'Open Folder…' },
+  { id: 'settings', label: 'Settings' },
+] satisfies PaletteCommand[];
+
+const workspaceCommands = [
+  { id: 'quick-open', label: 'Quick Open…' },
+  { id: 'toggle-explorer', label: 'Toggle Explorer' },
+  { id: 'terminal', label: 'New Terminal' },
+  { id: 'next-attention', label: 'Next Terminal Notification' },
+  { id: 'search', label: 'Search in Files' },
+  { id: 'diff', label: 'Git Changes' },
+  { id: 'problems', label: 'Problems' },
+  { id: 'output', label: 'Output' },
+  { id: 'save', label: 'Save' },
+  { id: 'close-tab', label: 'Close Tab' },
+  { id: 'split-right', label: 'Split Right' },
+  { id: 'split-below', label: 'Split Below' },
+  { id: 'zoom-pane', label: 'Maximize or Restore Pane' },
+] satisfies PaletteCommand[];
+
 function App() {
   const [root, setRoot] = useState<string>();
   const [context, setContext] = useState<ContextMenuState>();
@@ -95,6 +117,7 @@ function App() {
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>({});
   const [expanded, setExpanded] = useState(new Set<string>());
   const [selected, setSelected] = useState(new Set<string>());
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
@@ -128,18 +151,19 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!root) return;
     const onKey = (event: KeyboardEvent) => {
       const mac = /Mac/.test(navigator.platform);
       const command = mac ? event.metaKey : event.ctrlKey;
-      if (command && !event.altKey && !event.shiftKey && event.code === 'KeyP' && canHandleKey(event, { terminalIntercept: mac })) {
-        event.preventDefault();
-        if (!createEntry && !choosing) setQuickOpen(true);
-      }
+      if (!command || event.altKey || event.code !== 'KeyP' || createEntry || choosing || quickOpen || paletteOpen) return;
+      if (!canHandleKey(event, { terminalIntercept: mac || event.shiftKey })) return;
+      if (!event.shiftKey && !root) return;
+      event.preventDefault();
+      if (event.shiftKey) setPaletteOpen(true);
+      else setQuickOpen(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [root, createEntry, choosing]);
+  }, [root, createEntry, choosing, quickOpen, paletteOpen]);
 
   function beginCreate(kind: EntryKind, explicitParent?: string) {
     if (explicitParent) { setCreateEntry({ parent: explicitParent, kind }); return; }
@@ -262,18 +286,23 @@ function App() {
     if (!window.__TAURI__) return;
     let disposed = false;
     const subscription = listen<string>('desktop:menu-action', ({ payload }) => {
-      if (disposed) return;
-      if (payload === 'open-folder') { if (!choosing) void chooseFolder(); }
-      else if (payload === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
-      else if (payload === 'toggle-explorer') { if (root) setSidebar(value => !value); }
-      else workspace.current?.runMenuAction(payload);
+      if (disposed || paletteOpen) return;
+      runCommand(payload);
     });
     void subscription.catch(() => undefined);
     return () => {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
     };
-  }, [root, choosing, createEntry]);
+  }, [root, choosing, createEntry, quickOpen, paletteOpen]);
+
+  function runCommand(id: string) {
+    if (id === 'open-folder') { if (!choosing) void chooseFolder(); }
+    else if (id === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
+    else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
+    else if (id === 'toggle-explorer') { if (root) setSidebar(value => !value); }
+    else workspace.current?.runMenuAction(id);
+  }
 
   async function chooseFolder() {
     setChoosing(true);
@@ -389,6 +418,8 @@ function App() {
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
+      {paletteOpen && <CommandPalette commands={root ? [...globalCommands, ...workspaceCommands] : globalCommands}
+        onClose={() => setPaletteOpen(false)} onRun={runCommand} />}
       {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}
         onOpen={file => workspace.current?.openFile(file)} />}
       {createEntry && <CreateEntry {...createEntry} onClose={() => setCreateEntry(undefined)}

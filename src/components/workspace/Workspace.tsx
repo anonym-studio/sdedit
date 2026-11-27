@@ -408,6 +408,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       case 'split-below': split('below'); break;
       case 'zoom-pane': toggleMaximize(); break;
       case 'next-attention': nextAttention(); break;
+      case 'settings': addTab('settings'); break;
       case 'terminal': case 'search': case 'diff': case 'problems': case 'output':
         if (root) addTab(action);
         break;
