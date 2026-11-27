@@ -19,7 +19,7 @@ const terminalThemes = {
 
 export type TerminalLaunch = { program: string; args: string[] };
 
-type PtyEvent = { type: 'output'; data: number[] } | { type: 'exit'; exitCode: number | null };
+type PtyEvent = ArrayBuffer | number[] | { type: 'exit'; exitCode: number | null };
 
 type PtyMetadata = {
   cwd: string | null;
@@ -189,8 +189,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         captureToken = capture;
         decoder = capture ? new TerminalOutputDecoder() : undefined;
       }
-      if (event.type === 'output') {
-        const bytes = Uint8Array.from(event.data);
+      if (event instanceof ArrayBuffer || Array.isArray(event)) {
+        const bytes = event instanceof ArrayBuffer ? new Uint8Array(event) : Uint8Array.from(event);
         terminal.write(bytes);
         if (decoder) log(decoder.decode(bytes));
       } else {

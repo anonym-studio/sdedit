@@ -4,7 +4,10 @@ use crate::{
     Workspace,
 };
 use std::path::PathBuf;
-use tauri::{ipc::Channel, State};
+use tauri::{
+    ipc::{Channel, InvokeResponseBody},
+    State,
+};
 
 #[tauri::command]
 pub async fn pty_create(
@@ -12,7 +15,7 @@ pub async fn pty_create(
     session_id: String,
     cols: u16,
     rows: u16,
-    events: Channel<PtyEvent>,
+    events: Channel<InvokeResponseBody>,
     fallback_to_root: Option<bool>,
     launch: Option<sdedit_control::Launch>,
     workspace: State<'_, Workspace>,
@@ -51,9 +54,30 @@ pub async fn pty_create(
         rows,
         control,
         launch,
-        move |event| events.send(event).is_ok(),
+        move |event| encode_event(event).is_ok_and(|message| events.send(message).is_ok()),
     )?;
     Ok(cwd)
+}
+
+fn encode_event(event: PtyEvent) -> serde_json::Result<InvokeResponseBody> {
+    match event {
+        PtyEvent::Output { data } => Ok(InvokeResponseBody::Raw(data)),
+        exit @ PtyEvent::Exit { .. } => serde_json::to_string(&exit).map(InvokeResponseBody::Json),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_channel_sends_raw_bytes_and_json_exit() {
+    let data = vec![0, 128, 255];
+    assert!(
+        matches!(encode_event(PtyEvent::Output { data: data.clone() }).unwrap(),
+        InvokeResponseBody::Raw(bytes) if bytes == data)
+    );
+    assert!(
+        matches!(encode_event(PtyEvent::Exit { exit_code: Some(7) }).unwrap(),
+        InvokeResponseBody::Json(body) if body == r#"{"type":"exit","exitCode":7}"#)
+    );
 }
 
 #[tauri::command]
