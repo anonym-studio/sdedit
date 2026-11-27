@@ -5,8 +5,9 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 
 type Sessions = Arc<Mutex<HashMap<String, Session>>>;
@@ -107,6 +108,57 @@ fn failed(error: impl ToString) -> PtyError {
 pub enum PtyEvent {
     Output { data: Vec<u8> },
     Exit { exit_code: Option<u32> },
+}
+
+const PTY_READ_BYTES: usize = 8192;
+const PTY_BATCH_BYTES: usize = 64 * 1024;
+const PTY_BATCH_INTERVAL: Duration = Duration::from_millis(8);
+
+fn send_output(queue: mpsc::Receiver<Vec<u8>>, send: impl Fn(PtyEvent) -> bool) -> bool {
+    let Ok(first) = queue.recv() else { return true };
+    if !send(PtyEvent::Output { data: first }) {
+        return false;
+    }
+    while let Ok(mut batch) = queue.recv() {
+        let deadline = Instant::now() + PTY_BATCH_INTERVAL;
+        while batch.len() <= PTY_BATCH_BYTES - PTY_READ_BYTES {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let Ok(chunk) = queue.recv_timeout(remaining) else {
+                break;
+            };
+            batch.extend(chunk);
+        }
+        if !send(PtyEvent::Output { data: batch }) {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+#[test]
+fn pty_output_batches_preserve_bytes_and_send_the_first_chunk_separately() {
+    let (sender, queue) = mpsc::channel();
+    let chunks: Vec<_> = (0..20).map(|byte| vec![byte; PTY_READ_BYTES]).collect();
+    for chunk in &chunks {
+        sender.send(chunk.clone()).unwrap();
+    }
+    drop(sender);
+    let received = std::cell::RefCell::new(Vec::new());
+    assert!(send_output(queue, |event| {
+        if let PtyEvent::Output { data } = event {
+            received.borrow_mut().push(data);
+        }
+        true
+    }));
+    let received = received.into_inner();
+    assert_eq!(&received[0], &chunks[0]);
+    assert_eq!(received.len(), 4);
+    assert!(received.iter().all(|batch| batch.len() <= PTY_BATCH_BYTES));
+    assert_eq!(received.concat(), chunks.concat());
 }
 
 fn size(cols: u16, rows: u16) -> Result<PtySize, PtyError> {
@@ -220,25 +272,28 @@ impl PtyManager {
                         }
                         exit_code
                     });
-                    let mut buffer = [0; 8192];
-                    loop {
-                        match reader.read(&mut buffer) {
-                            Ok(0) => break,
-                            Ok(count) => {
-                                if !send(PtyEvent::Output {
-                                    data: buffer[..count].to_vec(),
-                                }) {
-                                    let _ = reader_killer.kill();
-                                    break;
+                    let (enqueue, queue) = mpsc::sync_channel(16);
+                    let reader = scope.spawn(move || {
+                        let mut buffer = [0; PTY_READ_BYTES];
+                        loop {
+                            match reader.read(&mut buffer) {
+                                Ok(0) => break,
+                                Ok(count) => {
+                                    if enqueue.send(buffer[..count].to_vec()).is_err() {
+                                        break;
+                                    }
                                 }
+                                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                                    continue
+                                }
+                                Err(_) => break,
                             }
-                            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
-                                continue
-                            }
-                            Err(_) => break,
                         }
+                    });
+                    if !send_output(queue, &send) {
+                        let _ = reader_killer.kill();
                     }
-                    drop(reader);
+                    let _ = reader.join();
                     waiter.join().ok().flatten()
                 });
                 send(PtyEvent::Exit { exit_code });

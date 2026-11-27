@@ -144,7 +144,7 @@ export interface PersistedWorkspaceState {
 
 ### 2.3 PTY 出力チャネル
 
-`pty_create` の `events` に `Channel<PtyEvent>` を渡す。呼び出し前に受信ハンドラーを登録する。出力はバイト列として送り、チャンクをまたぐUTF-8文字は受信側でデコードする。
+`pty_create` の `events` に `Channel<PtyEvent>` を渡す。呼び出し前に受信ハンドラーを登録する。出力はバイト列として送り、チャンクをまたぐUTF-8文字は受信側でデコードする。先頭の読み取り結果は直ちに送り、以降は最大約8 ms または64 KiB 単位にまとめる。
 
 ```ts
 type PtyEvent =
