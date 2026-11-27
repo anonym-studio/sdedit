@@ -3,8 +3,18 @@ name: Windows desktop checks
 on:
   push:
     branches: [main]
-  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.editorconfig'
+      - '.gitignore'
+      - '.aider.conf.yml'
+      - '.gemini/**'
   workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -20,7 +30,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
       - run: rustup update stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            cli
       - run: npm ci
       - run: npm run build
       - run: npm run test:frontend
