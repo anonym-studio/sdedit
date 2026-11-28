@@ -1,9 +1,9 @@
 import { StreamLanguage } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
-import { isJsoncFile } from './editorMeta';
+import { detectShebangExtension, isJsoncFile } from './editorMeta';
 
-// LG-01: ファイル名・拡張子ごとの言語定義登録表（必要時のみ遅延読み込み）
-export async function editorLanguage(name: string): Promise<Extension | undefined> {
+// LG-01: ファイル名・拡張子・shebang ごとの言語定義登録表（必要時のみ遅延読み込み）
+export async function editorLanguage(name: string, content?: string): Promise<Extension | undefined> {
   const base = (name.toLowerCase().split(/[/\\]/).at(-1) ?? '').trim();
   if (isJsoncFile(base)) {
     // コメント・末尾カンマを含む JSONC は JavaScript トークナイザでハイライトする（B5）
@@ -20,7 +20,7 @@ export async function editorLanguage(name: string): Promise<Extension | undefine
     return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/properties')).properties);
   }
 
-  const extension = base.includes('.') ? base.split('.').at(-1) : '';
+  const extension = (base.includes('.') ? base.split('.').at(-1) : '') || detectShebangExtension(content) || '';
   switch (extension) {
     case 'js':
     case 'mjs':

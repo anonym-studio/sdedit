@@ -25,6 +25,7 @@ export function SettingsTab() {
   const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
   const [editorTrimTrailingWhitespace, setEditorTrimTrailingWhitespace] = useState(initial.editorTrimTrailingWhitespace);
   const [editorInsertFinalNewline, setEditorInsertFinalNewline] = useState(initial.editorInsertFinalNewline);
+  const [editorFormatOnSave, setEditorFormatOnSave] = useState(initial.editorFormatOnSave);
   const [editorAutoSave, setEditorAutoSave] = useState<AutoSaveMode>(initial.editorAutoSave);
   const [fontSize, setFontSize] = useState(String(initial.fontSize));
   const [terminalFontFamily, setTerminalFontFamily] = useState(initial.terminalFontFamily);
@@ -45,8 +46,8 @@ export function SettingsTab() {
   const showEditor = matches(
     labels.editorSection, labels.editorTheme, labels.editorFontSize, labels.editorFontFamily,
     labels.editorAutoSave, labels.editorWordWrap, labels.editorRenderWhitespace,
-    labels.editorTrimTrailingWhitespace, labels.editorInsertFinalNewline,
-    'editor', 'font', 'wrap', 'whitespace', 'save', 'newline', 'theme',
+    labels.editorTrimTrailingWhitespace, labels.editorInsertFinalNewline, labels.editorFormatOnSave,
+    'editor', 'font', 'wrap', 'whitespace', 'save', 'newline', 'format', 'theme',
   );
   const showTerminal = matches(
     labels.terminalSection, labels.theme, labels.fontSize, labels.scrollback,
@@ -65,6 +66,7 @@ export function SettingsTab() {
     setEditorRenderWhitespace(current.editorRenderWhitespace);
     setEditorTrimTrailingWhitespace(current.editorTrimTrailingWhitespace);
     setEditorInsertFinalNewline(current.editorInsertFinalNewline);
+    setEditorFormatOnSave(current.editorFormatOnSave);
     setEditorAutoSave(current.editorAutoSave);
     setFontSize(String(current.fontSize));
     setTerminalFontFamily(current.terminalFontFamily);
@@ -105,6 +107,7 @@ export function SettingsTab() {
                 editorRenderWhitespace,
                 editorTrimTrailingWhitespace,
                 editorInsertFinalNewline,
+                editorFormatOnSave,
                 editorAutoSave,
                 fontSize: Number(fontSize),
                 terminalFontFamily,
@@ -208,6 +211,7 @@ export function SettingsTab() {
                   <select value={editorAutoSave} onChange={event => setEditorAutoSave(event.target.value as AutoSaveMode)}>
                     <option value="off">{labels.autoSaveOff}</option>
                     <option value="onFocusChange">{labels.autoSaveOnFocusChange}</option>
+                    <option value="afterDelay">{labels.autoSaveAfterDelay}</option>
                   </select>
                 </label>
                 <label className="settings-checkbox">
@@ -225,6 +229,10 @@ export function SettingsTab() {
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorInsertFinalNewline} onChange={event => setEditorInsertFinalNewline(event.target.checked)} />
                   <span>{labels.editorInsertFinalNewline}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorFormatOnSave} onChange={event => setEditorFormatOnSave(event.target.checked)} />
+                  <span>{labels.editorFormatOnSave}</span>
                 </label>
               </fieldset>}
 

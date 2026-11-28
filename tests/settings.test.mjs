@@ -63,4 +63,13 @@ test('resolveUiTheme follows OS preference when set to system (VW-04)', () => {
   assert.equal(resolveUiTheme('system', true), 'dark');
   assert.equal(resolveUiTheme('system', false), 'light');
   assert.equal(resolveUiTheme('midnight', false), 'midnight');
+
+  const autoSave = checkedSettings({
+    fontSize: 14,
+    scrollback: 1000,
+    editorAutoSave: 'afterDelay',
+    editorFormatOnSave: true,
+  });
+  assert.equal(autoSave.editorAutoSave, 'afterDelay');
+  assert.equal(autoSave.editorFormatOnSave, true);
 });

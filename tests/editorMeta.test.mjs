@@ -27,6 +27,10 @@ test('languageDisplayName maps known extensions, filenames, and JSONC (B5, B6)',
   assert.equal(isImageFile('logo.PNG'), true);
   assert.equal(isImageFile('photo.webp'), true);
   assert.equal(isImageFile('main.ts'), false);
+  // LG-01: shebang 判定
+  assert.equal(languageDisplayName('deploy', '#!/usr/bin/env python3\nprint(1)\n'), 'Python');
+  assert.equal(languageDisplayName('run', '#!/bin/bash\necho hi\n'), 'Shell');
+  assert.equal(languageDisplayName('cli', '#!/usr/bin/env node\nconsole.log(1)\n'), 'JavaScript');
 });
 
 test('detectIndentation detects tabs, 2 spaces, 4 spaces, and language defaults', () => {

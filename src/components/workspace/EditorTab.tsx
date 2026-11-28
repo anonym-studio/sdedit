@@ -11,6 +11,7 @@ import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { resolveEditorConfig, subscribeEditorConfigChange } from '../../services/editorConfig';
+import { rainbowBrackets } from '../../services/bracketHighlight';
 import { editorLanguage } from '../../services/editorLanguage';
 import { detectIndentation, isImageFile, isJsoncFile, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
 import { ImagePreview } from './ImagePreview';
@@ -89,6 +90,14 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     if (service) openSource?.({ ...source, path: service.absolutePath(source.relativePath) });
   }
 
+  async function saveDocument() {
+    if (file.getSnapshot().readOnly) return;
+    if (getSettings().editorFormatOnSave && service && view.current && file.getSnapshot().dirty) {
+      await performLanguageAction('format');
+    }
+    await file.save();
+  }
+
   async function performLanguageAction(action: 'definition' | 'references' | 'format') {
     const editor = view.current;
     if (!service || !editor) return;
@@ -157,7 +166,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           indent: currentIndent,
           encoding: file.encoding,
           lineEnding: file.lineEnding,
-          language: languageDisplayName(name),
+          language: languageDisplayName(name, file.getSnapshot().content),
           dirty: file.getSnapshot().dirty,
         },
         {
@@ -184,7 +193,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
         extensions: [
           keymap.of([
             indentWithTab,
-            { key: 'Mod-s', run: () => { void file.save(); return true; } },
+            { key: 'Mod-s', run: () => { void saveDocument(); return true; } },
             { key: 'Mod-Shift-d', run: copyLineDown },
             { key: 'Alt-z', run: () => { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); return true; } },
             ...(service ? [
@@ -194,7 +203,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
               { key: 'Alt-Shift-f', run: () => { void performLanguageAction('format'); return true; } },
             ] : []),
           ]),
-          basicSetup, appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), language.of([]),
+          basicSetup, rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), language.of([]),
           snapshot.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
           service && !snapshot.readOnly ? projectLanguageFeatures(service, file) : [],
           EditorView.updateListener.of(update => {
@@ -255,7 +264,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     };
     applyWorkspaceEditorConfig();
     const unsubscribeEditorConfig = root ? subscribeEditorConfigChange(applyWorkspaceEditorConfig) : undefined;
-    void editorLanguage(name).then(support => {
+    void editorLanguage(name, file.getSnapshot().content).then(support => {
       if (!disposed && support) {
         const extensions = isJsoncFile(name)
           ? [support]
@@ -319,10 +328,23 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     return () => cancelAnimationFrame(frame);
   }, [location, snapshot.loaded]);
 
+  // ED-04: 時間経過（1.5秒）による自動保存
+  useEffect(() => {
+    if (!snapshot.loaded || snapshot.readOnly || !snapshot.dirty || snapshot.diskChanged || snapshot.saving) return;
+    if (getSettings().editorAutoSave !== 'afterDelay') return;
+    const timer = window.setTimeout(() => {
+      const current = file.getSnapshot();
+      if (getSettings().editorAutoSave === 'afterDelay' && current.dirty && !current.diskChanged && !current.saving && !current.readOnly) {
+        void saveDocument();
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [file, snapshot.loaded, snapshot.readOnly, snapshot.dirty, snapshot.diskChanged, snapshot.saving, snapshot.content]);
+
   return <div className="editor-panel" onKeyDown={event => {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key === 's' && !event.defaultPrevented) {
       event.preventDefault();
-      void file.save();
+      void saveDocument();
     }
   }}>
     {snapshot.loading && <p className="notice" role="status">Loading…</p>}
@@ -362,7 +384,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     {snapshot.loaded && <>
       <div className="editor-toolbar">
         <div className="editor-toolbar-primary">
-          <button disabled={snapshot.readOnly || !snapshot.dirty || snapshot.saving} onClick={() => void file.save()}>
+          <button disabled={snapshot.readOnly || !snapshot.dirty || snapshot.saving} onClick={() => void saveDocument()}>
             <Save aria-hidden="true" />{snapshot.saving ? 'Saving…' : labels.save}
           </button>
           <button className="icon-button" disabled={snapshot.saving} title={labels.reloadFromDisk} aria-label={labels.reloadFromDisk}

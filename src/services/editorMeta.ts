@@ -17,7 +17,19 @@ export function isImageFile(fileName: string): boolean {
   return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif'].includes(ext);
 }
 
-export function languageDisplayName(fileName: string): string {
+export function detectShebangExtension(content?: string): string | undefined {
+  if (!content || !content.startsWith('#!')) return undefined;
+  const firstLine = content.slice(0, 120).split(/\r?\n/, 1)[0].toLowerCase();
+  if (/\bpython3?\b/.test(firstLine)) return 'py';
+  if (/\b(node|deno|bun)\b/.test(firstLine)) return 'js';
+  if (/\b(bash|sh|zsh|dash|ksh)\b/.test(firstLine)) return 'sh';
+  if (/\bruby\b/.test(firstLine)) return 'rb';
+  if (/\blua\b/.test(firstLine)) return 'lua';
+  if (/\bpwsh\b/.test(firstLine)) return 'ps1';
+  return undefined;
+}
+
+export function languageDisplayName(fileName: string, content?: string): string {
   const lower = fileName.toLowerCase();
   const base = lower.split(/[/\\]/).at(-1) ?? lower;
   if (isJsoncFile(base)) return 'JSON with Comments';
@@ -26,7 +38,7 @@ export function languageDisplayName(fileName: string): string {
   if (base === '.env' || base.startsWith('.env.') || base === '.editorconfig') return 'INI / Env';
   if (base === '.gitignore' || base === '.dockerignore' || base === '.npmignore') return 'Ignore';
 
-  const extension = base.includes('.') ? base.split('.').at(-1) : '';
+  const extension = (base.includes('.') ? base.split('.').at(-1) : '') || detectShebangExtension(content) || '';
   switch (extension) {
     case 'ts':
     case 'mts':
