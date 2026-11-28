@@ -47,6 +47,7 @@ fn encode_message(message: &impl Serialize) -> io::Result<Vec<u8>> {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Request {
     Ping,
+    List,
     Split {
         pane: String,
         direction: Direction,
@@ -59,8 +60,13 @@ pub enum Request {
         message: String,
     },
     Send {
-        pane: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
         text: String,
+        #[serde(default)]
+        enter: bool,
     },
     Open {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,9 +77,34 @@ pub enum Request {
     },
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct TerminalSummary {
+    pub id: String,
+    pub title: String,
+    pub allow_enter: bool,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Response {
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminals: Option<Vec<TerminalSummary>>,
+}
+
+impl Response {
+    pub fn ok() -> Self {
+        Self::default()
+    }
+
+    pub fn err(message: impl Into<String>) -> Self {
+        Self {
+            error: Some(message.into()),
+            pane: None,
+            terminals: None,
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -114,5 +145,23 @@ mod tests {
         assert!(write_message(Vec::new(), &(value + "x")).is_err());
         frame.insert(1, b'x');
         assert!(read_message::<String>(&frame[..]).is_err());
+    }
+
+    #[test]
+    fn serializes_optional_response_fields_cleanly() {
+        let ok_json = serde_json::to_string(&Response::ok()).unwrap();
+        assert_eq!(ok_json, r#"{"error":null}"#);
+        let list_res = Response {
+            error: None,
+            pane: None,
+            terminals: Some(vec![TerminalSummary {
+                id: "abc".into(),
+                title: "agent".into(),
+                allow_enter: true,
+            }]),
+        };
+        let decoded: Response =
+            serde_json::from_str(&serde_json::to_string(&list_res).unwrap()).unwrap();
+        assert_eq!(decoded.terminals.unwrap().len(), 1);
     }
 }

@@ -63,20 +63,18 @@ pub fn request(path: &OsStr, request: &Request) -> io::Result<Response> {
 
 pub async fn serve(
     mut pipe: NamedPipeServer,
-    handle: &impl Fn(Request) -> Result<(), String>,
+    handle: &impl Fn(Request, Option<u32>) -> Response,
 ) -> io::Result<()> {
     timeout(Duration::from_secs(1), async {
         let mut line = Vec::new();
         BufReader::new((&mut pipe).take(MAX_MESSAGE))
             .read_until(b'\n', &mut line)
             .await?;
-        let outcome = decode_message(line)
-            .map_err(|error| error.to_string())
-            .and_then(handle);
-        pipe.write_all(&encode_message(&Response {
-            error: outcome.err(),
-        })?)
-        .await
+        let response = match decode_message(line) {
+            Ok(request) => handle(request, None),
+            Err(error) => Response::err(error.to_string()),
+        };
+        pipe.write_all(&encode_message(&response)?).await
     })
     .await?
 }
@@ -190,9 +188,9 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap();
-            serve(server, &|message| match message {
-                Request::Ping => Ok(()),
-                _ => Err("Unexpected request.".into()),
+            serve(server, &|message, _| match message {
+                Request::Ping => Response::ok(),
+                _ => Response::err("Unexpected request."),
             })
             .await
             .unwrap();

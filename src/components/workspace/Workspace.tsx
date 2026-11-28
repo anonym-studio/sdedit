@@ -315,8 +315,20 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     let disposed = false;
     type ControlAction = { root: string } & (
       { action: 'open'; pane?: string | null; path: string; line: number; column: number }
-      | { action: 'split'; pane: string; direction: Direction; cwd: string; launch: TerminalLaunch | null }
+      | { action: 'split'; pane: string; newPane?: string; direction: Direction; cwd: string; launch: TerminalLaunch | null }
     );
+    type ControlAudit = { action: string; sender: string; target: string; enter: boolean; outcome: string };
+    const auditSubscription = listen<ControlAudit>('control:audit-log', ({ payload }) => {
+      if (disposed) return;
+      const time = new Date().toLocaleTimeString();
+      const enterFlag = payload.enter ? ' --enter' : '';
+      output.append(
+        'control',
+        'Terminal Control',
+        `[${time}] ${payload.action}${enterFlag} from=${payload.sender} to=${payload.target} -> ${payload.outcome}\n`,
+      );
+    });
+    void auditSubscription.catch(() => undefined);
     const subscription = listen<ControlAction>(
       'control:action', ({ payload }) => {
         if (disposed || payload.root !== root) return;
@@ -347,7 +359,12 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           api.addPanel({
             tabComponent: 'workspace', id: String(++nextId.current), component: 'terminal', title: titles.terminal, renderer: 'always',
             position: { referencePanel: parent.id, direction: payload.direction },
-            params: { ...panelParams('terminal', payload.cwd), launch: payload.launch ?? undefined, fallbackToRoot: false },
+            params: {
+              ...panelParams('terminal', payload.cwd),
+              initialSessionId: payload.newPane,
+              launch: payload.launch ?? undefined,
+              fallbackToRoot: false,
+            },
           });
         }
       },
@@ -356,6 +373,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     return () => {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
+      void auditSubscription.then(unlisten => unlisten()).catch(() => undefined);
     };
   }, [api, root]);
 

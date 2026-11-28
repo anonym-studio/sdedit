@@ -42,6 +42,7 @@ export function SettingsTab() {
   const [shellPath, setShellPath] = useState(initial.shellPath);
   const [language, setLanguage] = useState(initial.language);
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
+  const [terminalControlEnabled, setTerminalControlEnabled] = useState(initial.terminalControlEnabled);
   const [json, setJson] = useState(JSON.stringify(initial, null, 2));
   const [mode, setMode] = useState<'form' | 'json'>('form');
   const [filter, setFilter] = useState('');
@@ -68,8 +69,8 @@ export function SettingsTab() {
   );
   const showTerminal = matches(
     labels.terminalSection, labels.theme, labels.fontSize, labels.scrollback,
-    labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts,
-    'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme',
+    labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts, labels.terminalControlEnabled,
+    'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme', 'wsctl', 'control',
   );
 
   function syncFromCurrent() {
@@ -92,6 +93,7 @@ export function SettingsTab() {
     setShellPath(current.shellPath);
     setLanguage(current.language);
     setTerminalPaneShortcuts(current.terminalPaneShortcuts);
+    setTerminalControlEnabled(current.terminalControlEnabled);
     setJson(JSON.stringify(current, null, 2));
   }
 
@@ -133,6 +135,7 @@ export function SettingsTab() {
                 shellPath,
                 language,
                 terminalPaneShortcuts,
+                terminalControlEnabled,
               });
               syncFromCurrent();
               setSaved(true);
@@ -304,6 +307,10 @@ export function SettingsTab() {
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={terminalPaneShortcuts} onChange={event => setTerminalPaneShortcuts(event.target.checked)} />
                   <span>{labels.terminalPaneShortcuts}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={terminalControlEnabled} onChange={event => setTerminalControlEnabled(event.target.checked)} />
+                  <span>{labels.terminalControlEnabled}</span>
                 </label>
               </fieldset>}
             </>

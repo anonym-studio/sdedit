@@ -59,6 +59,8 @@ fn activate_workspace(
     *git_trust = None;
     app.state::<OutputFlows>().cancel_all();
     ptys.kill_all();
+    app.state::<core::terminal_control::TerminalControl>()
+        .clear_sessions();
     *active_root = Some(root.clone());
     *active_watcher = Some(watcher);
     #[cfg(any(unix, windows))]
@@ -127,6 +129,32 @@ fn set_display_language(
 }
 
 #[tauri::command]
+fn set_terminal_control_enabled(
+    control: State<'_, core::terminal_control::TerminalControl>,
+    enabled: bool,
+) {
+    control.set_enabled(enabled);
+}
+
+#[tauri::command]
+fn set_terminal_allow_enter(
+    control: State<'_, core::terminal_control::TerminalControl>,
+    session_id: String,
+    allow: bool,
+) {
+    control.set_enter_allowed(&session_id, allow);
+}
+
+#[tauri::command]
+fn set_terminal_title(
+    control: State<'_, core::terminal_control::TerminalControl>,
+    session_id: String,
+    title: String,
+) {
+    control.set_title(&session_id, &title);
+}
+
+#[tauri::command]
 async fn open_workspace(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
@@ -156,32 +184,132 @@ async fn open_workspace_path(
 }
 
 #[cfg(any(unix, windows))]
+fn emit_control_audit(
+    app: &tauri::AppHandle,
+    action: &str,
+    sender: Option<&str>,
+    target: Option<&str>,
+    enter: bool,
+    outcome: &str,
+) {
+    let _ = app.emit(
+        "control:audit-log",
+        serde_json::json!({
+            "action": action,
+            "sender": sender.unwrap_or("unknown"),
+            "target": target.unwrap_or("-"),
+            "enter": enter,
+            "outcome": outcome,
+        }),
+    );
+}
+
+#[cfg(any(unix, windows))]
+fn verify_control_origin(
+    app: &tauri::AppHandle,
+    peer_pid: Option<u32>,
+) -> Result<Option<String>, String> {
+    let control = app.state::<core::terminal_control::TerminalControl>();
+    if !control.is_enabled() {
+        return Err("Inter-terminal control is disabled in Settings.".into());
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let sessions = app.state::<PtyManager>().active_session_pids();
+        let sender = core::terminal_control::resolve_sender_session(peer_pid, &sessions)
+            .ok_or_else(|| "Only processes running inside an sdedit terminal may run this command.".to_owned())?;
+        Ok(Some(sender))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = peer_pid;
+        Ok(None)
+    }
+}
+
+#[cfg(any(unix, windows))]
 fn start_control(
     app: &tauri::AppHandle,
     root: &std::path::Path,
 ) -> Result<core::control_server::ControlServer, String> {
-    use sdedit_control::Request;
+    use sdedit_control::{Request, Response};
     let app = app.clone();
     let root = root.to_path_buf();
-    core::control_server::ControlServer::start(move |request| {
+    core::control_server::ControlServer::start(move |request, peer_pid| {
         let workspace = app.state::<Workspace>();
-        let current = workspace.0.lock().map_err(|error| error.to_string())?;
+        let Ok(current) = workspace.0.lock() else {
+            return Response::err("Failed to lock workspace state.");
+        };
         if current.as_ref() != Some(&root) {
-            return Err("The workspace has changed.".into());
+            return Response::err("The workspace has changed.");
         }
+        drop(current);
         match request {
-            Request::Ping => Ok(()),
-            Request::Split { pane, direction, cwd, launch } => {
+            Request::Ping => Response::ok(),
+            Request::List => {
+                if let Err(error) = verify_control_origin(&app, peer_pid) {
+                    return Response::err(error);
+                }
+                let active = app.state::<PtyManager>().active_session_ids();
+                let terminals = app
+                    .state::<core::terminal_control::TerminalControl>()
+                    .list_terminals(&active);
+                Response {
+                    error: None,
+                    pane: None,
+                    terminals: Some(terminals),
+                }
+            }
+            Request::Split {
+                pane,
+                direction,
+                cwd,
+                launch,
+            } => {
+                let sender = match verify_control_origin(&app, peer_pid) {
+                    Ok(sender) => sender,
+                    Err(error) => {
+                        emit_control_audit(&app, "split", None, Some(&pane), false, &format!("denied: {error}"));
+                        return Response::err(error);
+                    }
+                };
                 if !app.state::<PtyManager>().has_session(&pane) {
-                    return Err("Terminal session has ended or does not exist.".into());
+                    let msg = "Terminal session has ended or does not exist.";
+                    emit_control_audit(&app, "split", sender.as_deref(), Some(&pane), false, msg);
+                    return Response::err(msg);
                 }
-                let cwd = canonicalize(cwd).map_err(|error| error.to_string())?;
+                let cwd = match canonicalize(cwd) {
+                    Ok(path) => path,
+                    Err(error) => return Response::err(error.to_string()),
+                };
                 if !cwd.starts_with(&root) || !cwd.is_dir() {
-                    return Err("Select a working directory inside the workspace.".into());
+                    let msg = "Select a working directory inside the workspace.";
+                    emit_control_audit(&app, "split", sender.as_deref(), Some(&pane), false, msg);
+                    return Response::err(msg);
                 }
-                app.emit("control:action", serde_json::json!({
-                    "action": "split", "root": root, "pane": pane, "direction": direction, "cwd": cwd, "launch": launch,
-                })).map_err(|error| error.to_string())
+                let new_pane = core::terminal_control::generate_session_id();
+                match app.emit(
+                    "control:action",
+                    serde_json::json!({
+                        "action": "split",
+                        "root": root,
+                        "pane": pane,
+                        "newPane": new_pane,
+                        "direction": direction,
+                        "cwd": cwd,
+                        "launch": launch,
+                    }),
+                ) {
+                    Ok(()) => {
+                        emit_control_audit(&app, "split", sender.as_deref(), Some(&new_pane), false, "ok");
+                        Response {
+                            error: None,
+                            pane: Some(new_pane),
+                            terminals: None,
+                        }
+                    }
+                    Err(error) => Response::err(error.to_string()),
+                }
             }
             Request::Notify {
                 pane,
@@ -189,56 +317,110 @@ fn start_control(
                 message,
             } => {
                 if !app.state::<PtyManager>().has_session(&pane) {
-                    return Err("Terminal session has ended or does not exist.".into());
+                    return Response::err("Terminal session has ended or does not exist.");
                 }
                 let message: String = message
                     .chars()
                     .filter(|char| !char.is_control())
                     .take(300)
                     .collect();
-                app.emit(
+                match app.emit(
                     "control:terminal-notify",
                     serde_json::json!({
                         "pane": pane, "kind": kind, "message": message,
                     }),
-                )
-                .map_err(|error| error.to_string())
+                ) {
+                    Ok(()) => Response::ok(),
+                    Err(error) => Response::err(error.to_string()),
+                }
             }
-            Request::Send { pane, text } => {
+            Request::Send {
+                pane,
+                to,
+                text,
+                enter,
+            } => {
+                let sender = match verify_control_origin(&app, peer_pid) {
+                    Ok(sender) => sender,
+                    Err(error) => {
+                        emit_control_audit(&app, "send", None, pane.as_deref().or(to.as_deref()), enter, &format!("denied: {error}"));
+                        return Response::err(error);
+                    }
+                };
                 if text.is_empty() || text.chars().any(char::is_control) {
-                    return Err("Send expects nonempty, single-line printable text.".into());
+                    let msg = "Send expects nonempty, single-line printable text.";
+                    emit_control_audit(&app, "send", sender.as_deref(), pane.as_deref().or(to.as_deref()), enter, msg);
+                    return Response::err(msg);
                 }
-                if !app.state::<PtyManager>().has_session(&pane) {
-                    return Err("Terminal session has ended or does not exist.".into());
+                let active = app.state::<PtyManager>().active_session_ids();
+                let control = app.state::<core::terminal_control::TerminalControl>();
+                let target_pane = match (pane, to) {
+                    (Some(id), None) => id,
+                    (None, Some(title)) => match control.resolve_by_title(&active, &title) {
+                        Ok(id) => id,
+                        Err(error) => {
+                            emit_control_audit(&app, "send", sender.as_deref(), Some(&title), enter, &error);
+                            return Response::err(error);
+                        }
+                    },
+                    _ => return Response::err("Specify either a pane ID or --to TITLE."),
+                };
+                if !app.state::<PtyManager>().has_session(&target_pane) {
+                    let msg = "Terminal session has ended or does not exist.";
+                    emit_control_audit(&app, "send", sender.as_deref(), Some(&target_pane), enter, msg);
+                    return Response::err(msg);
                 }
-                app.emit(
+                if enter && !control.is_enter_allowed(&target_pane) {
+                    let msg = "Enter submission is not allowed for the target terminal. Enable it from the terminal's context menu.";
+                    emit_control_audit(&app, "send", sender.as_deref(), Some(&target_pane), true, "denied: enter not allowed");
+                    return Response::err(msg);
+                }
+                match app.emit(
                     "control:terminal-send",
-                    serde_json::json!({ "pane": pane, "text": text }),
-                )
-                .map_err(|error| error.to_string())
+                    serde_json::json!({ "pane": target_pane, "text": text, "enter": enter }),
+                ) {
+                    Ok(()) => {
+                        emit_control_audit(&app, "send", sender.as_deref(), Some(&target_pane), enter, "ok");
+                        Response::ok()
+                    }
+                    Err(error) => Response::err(error.to_string()),
+                }
             }
-            Request::Open { pane, path, line, column } => {
-                if pane.as_ref().is_some_and(|id| !app.state::<PtyManager>().has_session(id)) {
-                    return Err("Terminal session has ended or does not exist.".into());
+            Request::Open {
+                pane,
+                path,
+                line,
+                column,
+            } => {
+                if pane
+                    .as_ref()
+                    .is_some_and(|id| !app.state::<PtyManager>().has_session(id))
+                {
+                    return Response::err("Terminal session has ended or does not exist.");
                 }
                 if !path.is_absolute() {
-                    return Err("Expected an absolute file path.".into());
+                    return Response::err("Expected an absolute file path.");
                 }
-                let path = canonicalize(path).map_err(|error| error.to_string())?;
+                let path = match canonicalize(path) {
+                    Ok(path) => path,
+                    Err(error) => return Response::err(error.to_string()),
+                };
                 if !path.starts_with(&root) || !path.is_file() {
-                    return Err("Select a file inside the workspace.".into());
+                    return Response::err("Select a file inside the workspace.");
                 }
                 if line == Some(0) || column == Some(0) {
-                    return Err("Line and column start at 1.".into());
+                    return Response::err("Line and column start at 1.");
                 }
-                app.emit(
+                match app.emit(
                     "control:action",
                     serde_json::json!({
                         "action": "open", "root": root, "path": path, "pane": pane,
                         "line": line.unwrap_or(1), "column": column.unwrap_or(1),
                     }),
-                )
-                .map_err(|error| error.to_string())
+                ) {
+                    Ok(()) => Response::ok(),
+                    Err(error) => Response::err(error.to_string()),
+                }
             }
         }
     })
@@ -375,6 +557,7 @@ fn main() {
         .manage(InitialWorkspace(Mutex::new(initial_dir)))
         .manage(InstanceHandle::default())
         .manage(PtyManager::default())
+        .manage(core::terminal_control::TerminalControl::default())
         .manage(OutputFlows::default())
         .setup(|app| {
             // RL-12: 後続起動された sdedit <dir> からのフォルダーオープン要求を受け付ける
@@ -446,6 +629,9 @@ fn main() {
             get_app_info,
             log_client_error,
             set_display_language,
+            set_terminal_control_enabled,
+            set_terminal_allow_enter,
+            set_terminal_title,
             take_initial_workspace,
             open_workspace,
             open_workspace_path,
@@ -487,6 +673,7 @@ fn main() {
             pty_write,
             pty_resize,
             pty_kill,
+            pty_send_enter,
             pty_ack_output,
             pty_metadata
         ])

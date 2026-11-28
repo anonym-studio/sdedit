@@ -33,7 +33,7 @@ const emptyAttention = new Map<string, Attention>();
 const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
   const labels = useDisplayLanguage();
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
@@ -48,8 +48,20 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
   const [renameDraft, setRenameDraft] = useState(params.customTitle ?? '');
   const customTitleRef = useRef(params.customTitle ?? '');
   const updateTitleRef = useRef<() => void>(() => {});
+  const [allowEnter, setAllowEnter] = useState(false);
+  const allowEnterRef = useRef(false);
+  const sessionIdRef = useRef<string>('');
   const [error, setError] = useState<string>();
   const [details, setDetails] = useState<Pick<PtyMetadata, 'gitBranch' | 'gitWorktree' | 'ports'>>();
+
+  function toggleAllowEnter(next?: boolean) {
+    const target = next ?? !allowEnterRef.current;
+    allowEnterRef.current = target;
+    setAllowEnter(target);
+    if (window.__TAURI__ && sessionIdRef.current) {
+      void invoke('set_terminal_allow_enter', { sessionId: sessionIdRef.current, allow: target }).catch(() => undefined);
+    }
+  }
 
   function applyCustomTitle(nextTitle: string) {
     const trimmed = nextTitle.trim();
@@ -139,8 +151,12 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
     updateRenderer(api.isVisible);
 
-    const sessionId = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
-    api.updateParameters({ sessionId });
+    const sessionId = params.initialSessionId
+      || Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
+    sessionIdRef.current = sessionId;
+    allowEnterRef.current = false;
+    setAllowEnter(false);
+    api.updateParameters({ sessionId, initialSessionId: undefined });
     const events = new Channel<PtyEvent>();
     let decoder: TerminalOutputDecoder | undefined;
     let captureToken: object | undefined;
@@ -195,6 +211,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       const custom = customTitleRef.current;
       const label = custom || [processName || shellTitle || 'Terminal', terminalCwd].filter(Boolean).join(' · ');
       if (api.title !== label) api.setTitle(label);
+      if (window.__TAURI__) {
+        void invoke('set_terminal_title', { sessionId, title: custom || label }).catch(() => undefined);
+      }
       if (api.getParameters()?.restoreCwd !== terminalCwd) {
         api.updateParameters({ restoreCwd: terminalCwd });
         params.persistLayout?.();
@@ -257,6 +276,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (decoder) log(decoder.decode(bytes));
       } else {
         exited = true;
+        toggleAllowEnter(false);
         startupInput.length = 0;
         const message = '[Process exited' + (event.exitCode === null ? '' : ' with code ' + event.exitCode) + ']';
         terminal.writeln('\r\n' + message, () => {
@@ -346,6 +366,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
           setRenameOpen(true);
           requestAnimationFrame(() => renameInputRef.current?.focus());
         } },
+        { label: allowEnterRef.current ? labels.revokeEnterSend : labels.allowEnterSend,
+          disabled: exited,
+          run: () => toggleAllowEnter() },
         ...colorOptions.map(([color, name]) => ({
           label: `${labels.terminalColor}: ${name}`,
           run: () => applyTerminalColor(color),
@@ -426,9 +449,12 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       },
     ).catch(() => undefined);
 
-    const controlSend = window.__TAURI__ && listen<{ pane: string; text: string }>(
+    const controlSend = window.__TAURI__ && listen<{ pane: string; text: string; enter?: boolean }>(
       'control:terminal-send', ({ payload }) => {
-        if (!disposed && ready && !exited && payload.pane === sessionId) terminal.paste(payload.text);
+        if (!disposed && ready && !exited && payload.pane === sessionId) {
+          terminal.paste(payload.text);
+          if (payload.enter) enqueue('pty_send_enter', {});
+        }
       },
     ).catch(() => undefined);
 
@@ -628,8 +654,18 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         </button>
       </div>
     )}
-    {(details?.gitWorktree || details?.gitBranch || Boolean(details?.ports?.length)) &&
+    {(allowEnter || details?.gitWorktree || details?.gitBranch || Boolean(details?.ports?.length)) &&
       <div className="terminal-details" aria-label="Terminal details">
+        {allowEnter && (
+          <button
+            type="button"
+            className="terminal-enter-badge"
+            title={labels.enterSendAllowedTooltip}
+            onClick={() => toggleAllowEnter(false)}
+          >
+            {labels.enterSendAllowedBadge}
+          </button>
+        )}
         {details?.gitBranch && <span title={`Git branch: ${details.gitBranch}`}>{details.gitBranch}</span>}
         {details?.gitWorktree && <span title={`Git worktree: ${details.gitWorktree}`}>{details.gitWorktree}</span>}
         {details?.ports?.map(port => <span title={`Listening TCP port: ${port}`} key={port}>:{port}</span>)}

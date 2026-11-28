@@ -169,6 +169,7 @@ function App() {
       document.documentElement.lang = settings.language;
       if (window.__TAURI__) {
         void invoke('set_display_language', { language: settings.language }).catch(() => undefined);
+        void invoke('set_terminal_control_enabled', { enabled: settings.terminalControlEnabled }).catch(() => undefined);
       }
     };
     applyTheme();

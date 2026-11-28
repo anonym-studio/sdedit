@@ -42,6 +42,7 @@ export type Settings = {
   shellPath: string;
   language: 'en' | 'ja';
   terminalPaneShortcuts: boolean;
+  terminalControlEnabled: boolean;
 };
 
 const defaults: Settings = {
@@ -63,6 +64,7 @@ const defaults: Settings = {
   shellPath: '',
   language: 'en',
   terminalPaneShortcuts: true,
+  terminalControlEnabled: true,
 };
 
 function checkFontFamily(value: unknown, label: string): string {
@@ -154,6 +156,10 @@ export function checkedSettings(value: unknown): Settings {
   if (typeof terminalPaneShortcuts !== 'boolean') {
     throw new Error('terminalPaneShortcuts must be true or false.');
   }
+  const terminalControlEnabled = 'terminalControlEnabled' in record ? record.terminalControlEnabled : defaults.terminalControlEnabled;
+  if (typeof terminalControlEnabled !== 'boolean') {
+    throw new Error('terminalControlEnabled must be true or false.');
+  }
   return {
     uiTheme: uiTheme as UiTheme,
     showStatusBar,
@@ -173,6 +179,7 @@ export function checkedSettings(value: unknown): Settings {
     shellPath,
     language,
     terminalPaneShortcuts,
+    terminalControlEnabled,
   };
 }
 

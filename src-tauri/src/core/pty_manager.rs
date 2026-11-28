@@ -481,6 +481,27 @@ impl PtyManager {
             .is_ok_and(|sessions| sessions.contains_key(id))
     }
 
+    #[cfg(any(unix, windows))]
+    pub fn active_session_ids(&self) -> Vec<String> {
+        self.sessions
+            .lock()
+            .map(|sessions| sessions.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    #[cfg(any(unix, windows))]
+    pub fn active_session_pids(&self) -> Vec<(String, u32)> {
+        self.sessions
+            .lock()
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .filter_map(|(id, session)| session.shell_pid.map(|pid| (id.clone(), pid)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn has_sessions(&self) -> bool {
         self.sessions
             .lock()

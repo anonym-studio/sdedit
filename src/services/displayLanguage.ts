@@ -222,6 +222,11 @@ const english = {
   errorBoundaryFallback: 'An unexpected UI error occurred.',
   errorBoundaryContinue: 'Try to Continue',
   errorBoundaryReload: 'Reload Window',
+  terminalControlEnabled: 'Allow inter-terminal control via wsctl (list, split, send)',
+  allowEnterSend: 'Allow wsctl send --enter',
+  revokeEnterSend: 'Disable wsctl send --enter',
+  enterSendAllowedBadge: 'Enter allowed',
+  enterSendAllowedTooltip: 'Other terminals can run commands here via wsctl send --enter. Click to revoke.',
 };
 
 const japanese: Record<keyof typeof english, string> = {
@@ -445,6 +450,11 @@ const japanese: Record<keyof typeof english, string> = {
   errorBoundaryFallback: '予期しない UI エラーが発生しました。',
   errorBoundaryContinue: '続行を試みる',
   errorBoundaryReload: 'ウィンドウを再読み込み',
+  terminalControlEnabled: 'wsctl による端末間操作（list / split / send）を許可する',
+  allowEnterSend: 'wsctl send --enter を許可',
+  revokeEnterSend: 'wsctl send --enter の許可を解除',
+  enterSendAllowedBadge: 'Enter 許可中',
+  enterSendAllowedTooltip: '他の端末から wsctl send --enter でコマンドを実行できます。クリックで解除します。',
 };
 
 export function getDisplayLanguage() {

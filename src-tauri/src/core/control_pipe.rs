@@ -1,6 +1,6 @@
 use sdedit_control::{
     windows_pipe::{serve, PipeSecurity, PIPE_PREFIX},
-    Request,
+    Request, Response,
 };
 use std::{io, path::PathBuf};
 use tauri::async_runtime::JoinHandle;
@@ -12,7 +12,7 @@ pub struct ControlServer {
 
 impl ControlServer {
     pub fn start(
-        handle: impl Fn(Request) -> Result<(), String> + Send + Sync + 'static,
+        handle: impl Fn(Request, Option<u32>) -> Response + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let random = tempfile::Builder::new().rand_bytes(24).tempdir()?;
         let suffix = random.path().file_name().unwrap().to_string_lossy();
@@ -51,9 +51,9 @@ mod tests {
     #[test]
     fn accepts_successive_clients_and_closes_on_drop() {
         let server = tauri::async_runtime::block_on(async {
-            ControlServer::start(|message| match message {
-                Request::Ping => Ok(()),
-                _ => Err("Unexpected request.".into()),
+            ControlServer::start(|message, _| match message {
+                Request::Ping => Response::ok(),
+                _ => Response::err("Unexpected request."),
             })
             .unwrap()
         });
