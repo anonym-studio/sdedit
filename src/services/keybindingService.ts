@@ -83,7 +83,9 @@ const shortcutListeners = new Set<() => void>();
 
 // エディタ・OS の標準操作と衝突する組み合わせ（ST-02）
 const reservedCombos: Record<string, string> = {
+  N: 'New File',
   S: 'Save',
+  'Shift+S': 'Save As',
   C: 'Copy',
   V: 'Paste',
   X: 'Cut',

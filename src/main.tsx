@@ -15,7 +15,7 @@ import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceState } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
-import { canHandleKey, matchesCommandShortcut, matchZoomShortcut } from './services/keybindingService';
+import { canHandleKey, getCommandShortcuts, matchesCommandShortcut, matchZoomShortcut, subscribeShortcuts } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
@@ -154,8 +154,11 @@ function App() {
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
+  const [quickOpenShortcut, setQuickOpenShortcut] = useState(() => getCommandShortcuts()['quick-open']);
   const workspace = useRef<WorkspaceHandle>(null);
   const generation = useRef(0);
+
+  useEffect(() => subscribeShortcuts(() => setQuickOpenShortcut(getCommandShortcuts()['quick-open'])), []);
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -533,7 +536,7 @@ function App() {
           {root && <span data-tauri-drag-region className="app-project" title={root}>{rootName}</span>}
         </div>
         {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}>
-          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{/Mac/.test(navigator.platform) ? '⌘ P' : 'Ctrl P'}</kbd>
+          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{(/Mac/.test(navigator.platform) ? '⌘ ' : 'Ctrl ') + quickOpenShortcut.replace(/\+/g, ' ')}</kbd>
         </button>}
         <div className="app-actions" data-tauri-drag-region>
           {root && <button className="icon-button" title={labels.explorer} aria-label={labels.explorer} aria-pressed={sidebar}
