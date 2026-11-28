@@ -799,7 +799,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(String::from_utf8(output).unwrap(), "日本語 ; $HOME");
+        let text = String::from_utf8(output).unwrap();
+        assert_eq!(text.trim_end_matches(['\r', '\n']), "日本語 ; $HOME");
     }
 
     #[test]
