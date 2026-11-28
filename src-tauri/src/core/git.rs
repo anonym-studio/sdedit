@@ -228,6 +228,29 @@ pub(crate) fn set_staged(root: &Path, file: &Path, staged: bool) -> Result<(), S
     stdout(git(root, args)?).map(|_| ())
 }
 
+/// E1: ワークスペース配下（`.`）のみを一括ステージまたは一括解除する（外側のファイルは対象外）
+pub(crate) fn set_all_staged(root: &Path, staged: bool) -> Result<(), String> {
+    let args: &[&str] = if staged {
+        &["add", "-A", "--", "."]
+    } else if git(root, ["rev-parse", "--verify", "HEAD"])?
+        .status
+        .success()
+    {
+        &["reset", "--quiet", "HEAD", "--", "."]
+    } else {
+        &[
+            "rm",
+            "--cached",
+            "--force",
+            "-r",
+            "--ignore-unmatch",
+            "--",
+            ".",
+        ]
+    };
+    stdout(git(root, args)?).map(|_| ())
+}
+
 pub(crate) fn commit(root: &Path, message: &str) -> Result<(), String> {
     let message = message.trim();
     if message.is_empty() {
@@ -514,5 +537,36 @@ mod tests {
         set_staged(&repo, &outside, false).unwrap();
         commit(&sub, "Inside only").unwrap();
         assert!(status(&sub).unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn set_all_staged_only_affects_files_inside_workspace() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = canonicalize(directory.path()).unwrap();
+        stdout(git(&repo, ["init", "-q"]).unwrap()).unwrap();
+        stdout(git(&repo, ["config", "user.name", "Test"]).unwrap()).unwrap();
+        stdout(git(&repo, ["config", "user.email", "test@example.invalid"]).unwrap()).unwrap();
+
+        let sub = repo.join("sub");
+        fs::create_dir(&sub).unwrap();
+        fs::write(repo.join("outside.txt"), "out\n").unwrap();
+        fs::write(sub.join("a.txt"), "a\n").unwrap();
+        fs::write(sub.join("b.txt"), "b\n").unwrap();
+
+        set_all_staged(&sub, true).unwrap();
+        let repo_files = status(&repo).unwrap().files;
+        assert!(repo_files
+            .iter()
+            .any(|f| f.relative_path == "outside.txt" && f.index == '?'));
+        assert!(repo_files
+            .iter()
+            .any(|f| f.relative_path == "sub/a.txt" && f.index == 'A'));
+        assert!(repo_files
+            .iter()
+            .any(|f| f.relative_path == "sub/b.txt" && f.index == 'A'));
+
+        set_all_staged(&sub, false).unwrap();
+        let after = status(&sub).unwrap().files;
+        assert!(after.iter().all(|f| f.index == '?'));
     }
 }

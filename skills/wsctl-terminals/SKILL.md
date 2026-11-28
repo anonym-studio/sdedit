@@ -24,7 +24,9 @@ Check `wsctl --help` and `wsctl --version` if you need to confirm available comm
 
 ```sh
 wsctl ping                                  # Verify connection to sdedit
-wsctl list                                  # List active terminals: ID<TAB>TITLE<TAB>enter=on|off
+wsctl list                                  # List active terminals: ID<TAB>TITLE<TAB>enter=on|off<TAB>state=...
+wsctl status [PANE]                         # Show state and elapsed time for a terminal (defaults to current)
+wsctl wait PANE [--state STATES] [--timeout SEC]  # Wait until PANE reaches one of STATES (default: completed,waiting,error)
 wsctl open FILE [LINE [COLUMN]]             # Open workspace file next to the current terminal (1-based)
 wsctl notify KIND MESSAGE [PANE]            # Send notification (KIND: notice | completed | error)
 wsctl hook AGENT EVENT [ARGS...]            # Hook helper (AGENT: claude|gemini|codex, EVENT: waiting|completed|error)
@@ -64,7 +66,7 @@ PANE_ID=$(wsctl split right "$SHELL" -lc 'npm test')
 1. Start a split terminal (`PANE_ID=$(wsctl split right)` or find an existing tab via `wsctl list`).
 2. Ask the target agent to write its final summary or output to a workspace file (for example `.tmp/review.md`).
 3. Send the single-line instruction with `wsctl send "$PANE_ID" "..."` (or `--enter` only if the user explicitly enabled Enter for that tab).
-4. Monitor progress via the output file or ask the user / wait for completion notifications (`wsctl notify`).
+4. Wait for completion with `wsctl wait "$PANE_ID" --state completed,waiting,error --timeout 300`, then read the output file.
 
 ## 4. Permissions
 

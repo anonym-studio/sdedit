@@ -53,6 +53,7 @@ export class EditorDocument {
   private savedContent = '';
   private bom = '';
   private newline = '\n';
+  private manualNewline = false;
   private pendingSave?: Promise<boolean>;
   private refreshVersion = 0;
   private editorConfig: EditorConfigProps = {};
@@ -98,11 +99,23 @@ export class EditorDocument {
     return 'LF';
   }
 
+  // E2: ユーザーがステータスバーから明示的に改行コードを変更した場合、セッション中は .editorconfig より優先する
+  setLineEnding(ending: 'LF' | 'CRLF' | 'CR') {
+    if (this.snapshot.readOnly) return;
+    const next = ending === 'CRLF' ? '\r\n' : ending === 'CR' ? '\r' : '\n';
+    this.manualNewline = true;
+    if (this.newline === next && !this.snapshot.mixedLineEndings) return;
+    this.newline = next;
+    this.update({ dirty: true, mixedLineEndings: false });
+  }
+
   setEditorConfig(config: EditorConfigProps) {
     this.editorConfig = config;
-    if (config.endOfLine === 'crlf') this.newline = '\r\n';
-    else if (config.endOfLine === 'cr') this.newline = '\r';
-    else if (config.endOfLine === 'lf') this.newline = '\n';
+    if (!this.manualNewline) {
+      if (config.endOfLine === 'crlf') this.newline = '\r\n';
+      else if (config.endOfLine === 'cr') this.newline = '\r';
+      else if (config.endOfLine === 'lf') this.newline = '\n';
+    }
   }
 
   // 名前変更時に未保存内容と編集状態を保ったまま新パスへ追従する（N14）
@@ -179,11 +192,13 @@ export class EditorDocument {
     totalBytes = content.length,
   ) {
     this.bom = content.startsWith('\uFEFF') ? '\uFEFF' : '';
-    this.newline = content.match(/\r\n|\n|\r/)?.[0] ?? '\n';
-    // R3-9: 外部変更の再読み込み後も .editorconfig の改行指定を保持する
-    if (this.editorConfig.endOfLine === 'crlf') this.newline = '\r\n';
-    else if (this.editorConfig.endOfLine === 'cr') this.newline = '\r';
-    else if (this.editorConfig.endOfLine === 'lf') this.newline = '\n';
+    if (!this.manualNewline) {
+      this.newline = content.match(/\r\n|\n|\r/)?.[0] ?? '\n';
+      // R3-9: 外部変更の再読み込み後も .editorconfig の改行指定を保持する
+      if (this.editorConfig.endOfLine === 'crlf') this.newline = '\r\n';
+      else if (this.editorConfig.endOfLine === 'cr') this.newline = '\r';
+      else if (this.editorConfig.endOfLine === 'lf') this.newline = '\n';
+    }
     const mixedLineEndings = Array.from(content.matchAll(/\r\n|\n|\r/g))
       .some(([ending]) => ending !== this.newline);
     this.savedContent = content.slice(this.bom.length).replace(/\r\n?/g, '\n');

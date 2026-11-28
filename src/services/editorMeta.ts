@@ -57,6 +57,23 @@ export function languageDisplayName(fileName: string, content?: string): string 
       return 'HTML';
     case 'css':
       return 'CSS';
+    case 'scss':
+      return 'SCSS';
+    case 'sass':
+      return 'Sass';
+    case 'vue':
+      return 'Vue';
+    case 'svelte':
+      return 'Svelte';
+    case 'php':
+      return 'PHP';
+    case 'cs':
+      return 'C#';
+    case 'swift':
+      return 'Swift';
+    case 'kt':
+    case 'kts':
+      return 'Kotlin';
     case 'json':
       return 'JSON';
     case 'yaml':
@@ -124,7 +141,7 @@ export function languageDisplayName(fileName: string, content?: string): string 
 export function defaultIndentForFile(fileName: string): IndentSetting {
   const lang = languageDisplayName(fileName);
   if (lang === 'Go' || lang === 'Makefile') return { kind: 'tabs', size: 4 };
-  if (lang === 'Python' || lang === 'Rust' || lang === 'Java' || lang === 'C' || lang === 'C++') {
+  if (lang === 'Python' || lang === 'Rust' || lang === 'Java' || lang === 'C' || lang === 'C++' || lang === 'C#' || lang === 'Kotlin' || lang === 'PHP' || lang === 'Swift') {
     return { kind: 'spaces', size: 4 };
   }
   return { kind: 'spaces', size: 2 };

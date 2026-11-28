@@ -288,6 +288,10 @@ Run `wsctl ping`. If `APP_PANE_ID` is empty or the command fails, do not use thi
 | B2 | フック設定の章を `wsctl hook <agent> <event>` 形式へ更新、既存イベント追記と TOML トップレベル配置、旧テンプレートからの移行案内（`site/content_*.py`、`CHANGELOG.md`） |
 | B3 | `wsctl split` が起動完了まで待機してから新 ID を出力する旨の追記（`site/content_*.py` の `wsctl` の章） |
 | A2 / A3 | エージェント用スキル（`wsctl-terminals`）の概要と、アプリ（コマンドパレット／Terminal メニュー／設定画面）からのインストール手順の追加（`site/content_*.py`、`README.md`） |
+| A1 | `wsctl list` の `state=` 列、`wsctl status`、`wsctl wait`、`--help` / `--version` を `wsctl` リファレンスへ追記（`site/content_*.py`、`README.md`） |
+| E1 | Git Changes の状態付きファイル一覧と一括ステージ／解除を Git の章へ追記（`site/content_*.py`） |
+| E2 | 「現在できないこと」の言語・改行コード手動切替を外し、エディタの章へ追記（`site/content_*.py`、`README.md`） |
+| E3 / E4 | 対応言語一覧（PHP / SCSS / Sass / Vue / Svelte / C# / Swift / Kotlin）とインデントガイド設定を追記（`site/content_*.py`、`README.md`） |
 
 ## 9. 利用者が判断すること
 

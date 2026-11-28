@@ -12,12 +12,15 @@ export type ActiveEditorStatus = {
   encoding: 'UTF-8' | 'UTF-8 with BOM';
   lineEnding: 'LF' | 'CRLF' | 'CR';
   language: string;
+  languageId: string;
   dirty: boolean;
 };
 
 type ActiveEditorActions = {
   goToLine(line: number, column: number): void;
   cycleIndent(): void;
+  setLineEnding(ending: 'LF' | 'CRLF' | 'CR'): void;
+  setLanguage(languageId: string): void;
 };
 
 type StatusBarSnapshot = {
@@ -61,4 +64,12 @@ export function goToActiveEditorLine(line: number, column = 1) {
 
 export function cycleActiveEditorIndent() {
   activeActions?.actions.cycleIndent();
+}
+
+export function setActiveEditorLineEnding(ending: 'LF' | 'CRLF' | 'CR') {
+  activeActions?.actions.setLineEnding(ending);
+}
+
+export function setActiveEditorLanguage(languageId: string) {
+  activeActions?.actions.setLanguage(languageId);
 }

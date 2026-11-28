@@ -55,7 +55,7 @@ export function QuickOpen({ recentFiles = [], onOpen, onClose }: {
     onOpen({ ...file, line: parsed.line, column: parsed.column });
   };
 
-  return <dialog className="workspace-dialog quick-open" ref={dialog} aria-label="Quick Open"
+  return <dialog className="workspace-dialog quick-open" ref={dialog} aria-label={labels.quickOpenShort}
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <input autoFocus aria-label={labels.quickOpenPlaceholder} placeholder={labels.quickOpenPlaceholder}
       value={query} onChange={event => {
@@ -76,14 +76,14 @@ export function QuickOpen({ recentFiles = [], onOpen, onClose }: {
         }
       }} />
     {error && <p role="alert">{error}</p>}
-    {loading ? <p role="status">Searching…</p> : !error && (
+    {loading ? <p role="status">{labels.searching}</p> : !error && (
       results.length ? <ul>{results.map((file, index) => <li key={file.path}>
         <button aria-current={active === index ? 'true' : undefined} onClick={() => choose(file)}>
           <strong>{file.name}</strong>
           <span>{file.relativePath}</span>
           {file.recent && <em className="quick-open-badge">{labels.recentFile}</em>}
         </button>
-      </li>)}</ul> : <p>No matching files</p>
+      </li>)}</ul> : <p>{labels.noMatchingFiles}</p>
     )}
   </dialog>;
 }

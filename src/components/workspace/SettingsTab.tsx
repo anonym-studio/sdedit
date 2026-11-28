@@ -37,6 +37,7 @@ export function SettingsTab() {
   const [editorFontFamily, setEditorFontFamily] = useState(initial.editorFontFamily);
   const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
   const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
+  const [editorIndentGuides, setEditorIndentGuides] = useState(initial.editorIndentGuides);
   const [editorTrimTrailingWhitespace, setEditorTrimTrailingWhitespace] = useState(initial.editorTrimTrailingWhitespace);
   const [editorInsertFinalNewline, setEditorInsertFinalNewline] = useState(initial.editorInsertFinalNewline);
   const [editorFormatOnSave, setEditorFormatOnSave] = useState(initial.editorFormatOnSave);
@@ -92,6 +93,7 @@ export function SettingsTab() {
     setEditorFontFamily(current.editorFontFamily);
     setEditorWordWrap(current.editorWordWrap);
     setEditorRenderWhitespace(current.editorRenderWhitespace);
+    setEditorIndentGuides(current.editorIndentGuides);
     setEditorTrimTrailingWhitespace(current.editorTrimTrailingWhitespace);
     setEditorInsertFinalNewline(current.editorInsertFinalNewline);
     setEditorFormatOnSave(current.editorFormatOnSave);
@@ -134,6 +136,7 @@ export function SettingsTab() {
                 editorFontFamily,
                 editorWordWrap,
                 editorRenderWhitespace,
+                editorIndentGuides,
                 editorTrimTrailingWhitespace,
                 editorInsertFinalNewline,
                 editorFormatOnSave,
@@ -251,6 +254,10 @@ export function SettingsTab() {
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorRenderWhitespace} onChange={event => setEditorRenderWhitespace(event.target.checked)} />
                   <span>{labels.editorRenderWhitespace}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorIndentGuides} onChange={event => setEditorIndentGuides(event.target.checked)} />
+                  <span>{labels.editorIndentGuides}</span>
                 </label>
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorTrimTrailingWhitespace} onChange={event => setEditorTrimTrailingWhitespace(event.target.checked)} />

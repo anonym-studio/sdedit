@@ -12,7 +12,8 @@ import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { resolveEditorConfig, subscribeEditorConfigChange } from '../../services/editorConfig';
 import { rainbowBrackets } from '../../services/bracketHighlight';
-import { editorLanguage } from '../../services/editorLanguage';
+import { editorLanguage, languageOptions } from '../../services/editorLanguage';
+import { indentGuides } from '../../services/indentGuides';
 import { detectIndentation, isImageFile, isJsoncFile, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
 import { ImagePreview } from './ImagePreview';
 import { createEditorAppearance } from '../../services/editorThemes';
@@ -132,11 +133,15 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     const language = new Compartment();
     const appearance = new Compartment();
     const indentation = new Compartment();
+    const guides = new Compartment();
     let currentIndent: IndentSetting = detectIndentation(file.getSnapshot().content, name);
+    let currentLanguageId = 'auto';
     const indentExtension = (indent: IndentSetting) => [
       indentUnit.of(indent.kind === 'tabs' ? '\t' : ' '.repeat(indent.size)),
       EditorState.tabSize.of(indent.size),
     ];
+    const readGuides = (indent: IndentSetting) =>
+      getSettings().editorIndentGuides ? indentGuides(indent.size) : [];
     const readAppearance = () => {
       const settings = getSettings();
       return createEditorAppearance({
@@ -148,12 +153,28 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       });
     };
 
+    const loadLanguageExtension = (editor: EditorView, overrideId: string) => {
+      void editorLanguage(name, file.getSnapshot().content, overrideId).then(support => {
+        if (disposed) return;
+        const extensions = support
+          ? (isJsoncFile(name) || overrideId === 'jsonc'
+            ? [support]
+            : [support, linter(view => [...syntaxDiagnostics(view), ...typeDiagnostics.current])])
+          : [];
+        editor.dispatch({ effects: language.reconfigure(extensions) });
+      }).catch(() => undefined);
+    };
+
     const publishStatus = (editor: EditorView) => {
       if (!api.isActive) return;
       const state = editor.state;
       const main = state.selection.main;
       const line = state.doc.lineAt(main.head);
       const selectedChars = state.selection.ranges.reduce((sum, range) => sum + Math.abs(range.to - range.from), 0);
+      const detectedLabel = languageDisplayName(name, file.getSnapshot().content);
+      const resolvedLabel = currentLanguageId === 'auto'
+        ? detectedLabel
+        : (languageOptions.find(opt => opt.id === currentLanguageId)?.label ?? detectedLabel);
       setActiveEditorStatus(
         {
           panelId: api.id,
@@ -166,7 +187,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           indent: currentIndent,
           encoding: file.encoding,
           lineEnding: file.lineEnding,
-          language: languageDisplayName(name, file.getSnapshot().content),
+          language: resolvedLabel,
+          languageId: currentLanguageId,
           dirty: file.getSnapshot().dirty,
         },
         {
@@ -179,7 +201,21 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           },
           cycleIndent: () => {
             currentIndent = nextIndentSetting(currentIndent);
-            editor.dispatch({ effects: indentation.reconfigure(indentExtension(currentIndent)) });
+            editor.dispatch({
+              effects: [
+                indentation.reconfigure(indentExtension(currentIndent)),
+                guides.reconfigure(readGuides(currentIndent)),
+              ],
+            });
+            publishStatus(editor);
+          },
+          setLineEnding: ending => {
+            file.setLineEnding(ending);
+            publishStatus(editor);
+          },
+          setLanguage: nextId => {
+            currentLanguageId = nextId;
+            loadLanguageExtension(editor, nextId);
             publishStatus(editor);
           },
         },
@@ -203,7 +239,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
               { key: 'Alt-Shift-f', run: () => { void performLanguageAction('format'); return true; } },
             ] : []),
           ]),
-          basicSetup, rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), language.of([]),
+          basicSetup, rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), guides.of(readGuides(currentIndent)), language.of([]),
           snapshot.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
           service && !snapshot.readOnly ? projectLanguageFeatures(service, file) : [],
           EditorView.updateListener.of(update => {
@@ -224,7 +260,12 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     });
     const unsubscribeDoc = file.subscribe(() => publishStatus(editor));
     const unsubscribeSettings = subscribeSettings(() => {
-      editor.dispatch({ effects: appearance.reconfigure(readAppearance()) });
+      editor.dispatch({
+        effects: [
+          appearance.reconfigure(readAppearance()),
+          guides.reconfigure(readGuides(currentIndent)),
+        ],
+      });
     });
     const activeChange = api.onDidActiveChange(event => {
       if (event.isActive) publishStatus(editor);
@@ -257,21 +298,19 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           const kind = config.indentStyle === 'tab' ? 'tabs' : config.indentStyle === 'space' ? 'spaces' : currentIndent.kind;
           const size = config.indentSize ?? config.tabWidth ?? currentIndent.size;
           currentIndent = { kind, size };
-          editor.dispatch({ effects: indentation.reconfigure(indentExtension(currentIndent)) });
+          editor.dispatch({
+            effects: [
+              indentation.reconfigure(indentExtension(currentIndent)),
+              guides.reconfigure(readGuides(currentIndent)),
+            ],
+          });
         }
         publishStatus(editor);
       }).catch(() => undefined);
     };
     applyWorkspaceEditorConfig();
     const unsubscribeEditorConfig = root ? subscribeEditorConfigChange(applyWorkspaceEditorConfig) : undefined;
-    void editorLanguage(name, file.getSnapshot().content).then(support => {
-      if (!disposed && support) {
-        const extensions = isJsoncFile(name)
-          ? [support]
-          : [support, linter(editor => [...syntaxDiagnostics(editor), ...typeDiagnostics.current])];
-        editor.dispatch({ effects: language.reconfigure(extensions) });
-      }
-    }).catch(() => undefined);
+    loadLanguageExtension(editor, currentLanguageId);
 
     return () => {
       disposed = true;
@@ -347,32 +386,32 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       void saveDocument();
     }
   }}>
-    {snapshot.loading && <p className="notice" role="status">Loading…</p>}
+    {snapshot.loading && <p className="notice" role="status">{labels.loading}</p>}
     {snapshot.error && <div className="editor-notice">
       <p className="notice" role="alert">{snapshot.error}</p>
       {snapshot.diskChanged && snapshot.loaded && <>
         <button disabled={snapshot.saving} onClick={() => {
           setComparisonError(undefined);
           void file.diskVersion().then(setComparison, error => setComparisonError(errorMessage(error)));
-        }}>Compare with Disk</button>
+        }}>{labels.compareWithDisk}</button>
         {(snapshot.dirty || snapshot.diskMissing) && <>
           <button disabled={snapshot.saving} onClick={() => {
             setCopySaved(false);
             void file.resolveConflict(true).then(setCopySaved);
-          }}>Save a Copy…</button>
+          }}>{labels.saveACopy}</button>
           <button disabled={snapshot.saving} onClick={() => void file.resolveConflict(false)}>
-            {snapshot.diskMissing ? 'Re-create File…' : 'Replace or Re-create File…'}
+            {snapshot.diskMissing ? labels.recreateFile : labels.replaceOrRecreateFile}
           </button>
         </>}
-        <button disabled={snapshot.saving} onClick={() => void file.reload()}>Reload from Disk</button>
+        <button disabled={snapshot.saving} onClick={() => void file.reload()}>{labels.reloadFromDisk}</button>
       </>}
     </div>}
-    {snapshot.diskChanged && copySaved && <p className="notice" role="status">Copy saved. This tab still holds your edits.</p>}
+    {snapshot.diskChanged && copySaved && <p className="notice" role="status">{labels.copySavedNotice}</p>}
     {snapshot.diskChanged && comparisonError && <p className="notice" role="alert">{comparisonError}</p>}
-    {snapshot.diskChanged && comparison !== undefined && <section className="editor-conflict-comparison" aria-label="Compare with Disk">
-      <header><button onClick={() => setComparison(undefined)}>Close Comparison</button></header>
-      <div><strong>On Disk</strong>{comparison ? <pre>{comparison.content}</pre> : <p>File missing</p>}</div>
-      <div><strong>Your Edits</strong><pre>{snapshot.content}</pre></div>
+    {snapshot.diskChanged && comparison !== undefined && <section className="editor-conflict-comparison" aria-label={labels.compareWithDisk}>
+      <header><button onClick={() => setComparison(undefined)}>{labels.closeComparison}</button></header>
+      <div><strong>{labels.onDisk}</strong>{comparison ? <pre>{comparison.content}</pre> : <p>{labels.fileMissing}</p>}</div>
+      <div><strong>{labels.yourEdits}</strong><pre>{snapshot.content}</pre></div>
     </section>}
     {languageMessage && <p className="notice" role="status">{languageMessage}</p>}
     {analysisError && <p className="notice" role="status">TypeScript analysis: {analysisError}</p>}
@@ -383,12 +422,12 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     {snapshot.hotExitSkipped && !snapshot.readOnly && <p className="notice" role="status">
       {labels.hotExitSkippedWarning}
     </p>}
-    {snapshot.mixedLineEndings && !snapshot.readOnly && <p className="notice">Mixed line endings will be normalized on save.</p>}
+    {snapshot.mixedLineEndings && !snapshot.readOnly && <p className="notice">{labels.mixedLineEndingsNotice}</p>}
     {snapshot.loaded && <>
       <div className="editor-toolbar">
         <div className="editor-toolbar-primary">
           <button disabled={snapshot.readOnly || !snapshot.dirty || snapshot.saving} onClick={() => void saveDocument()}>
-            <Save aria-hidden="true" />{snapshot.saving ? 'Saving…' : labels.save}
+            <Save aria-hidden="true" />{snapshot.saving ? labels.saving : labels.save}
           </button>
           <button className="icon-button" disabled={snapshot.saving} title={labels.reloadFromDisk} aria-label={labels.reloadFromDisk}
             onClick={() => void file.reload()}>
@@ -396,18 +435,18 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           </button>
         </div>
         {service && <div className="editor-language-actions">
-          <button onClick={() => void performLanguageAction('format')}>Format Document</button>
-          <select aria-label="Symbol actions" value="" onChange={event => {
+          <button onClick={() => void performLanguageAction('format')}>{labels.formatDocument}</button>
+          <select aria-label={labels.symbolActions} value="" onChange={event => {
             if (event.target.value === 'rename') startRename();
             if (event.target.value === 'references' || event.target.value === 'definition') void performLanguageAction(event.target.value);
           }}>
-            <option value="" disabled>Symbol Actions</option>
-            <option value="definition">Go to Definition</option>
-            <option value="references">Find References</option>
-            <option value="rename">Rename Symbol</option>
+            <option value="" disabled>{labels.symbolActions}</option>
+            <option value="definition">{labels.goToDefinition}</option>
+            <option value="references">{labels.findReferences}</option>
+            <option value="rename">{labels.renameSymbol}</option>
           </select>
         </div>}
-        {service && <select className="editor-symbols" aria-label="Go to Symbol" value=""
+        {service && <select className="editor-symbols" aria-label={labels.goToSymbol} value=""
           disabled={!analysis?.symbols.length} onChange={event => {
             const symbol = analysis?.symbols[Number(event.target.value)];
             const editor = view.current;
@@ -417,7 +456,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             editor.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: 'center' }) });
             editor.focus();
           }}>
-          <option value="" disabled>Go to Symbol</option>
+          <option value="" disabled>{labels.goToSymbol}</option>
           {analysis?.symbols.map((symbol, index) => <option value={index} key={index}>{symbol.name}</option>)}
         </select>}
         {markdown && <div role="group" aria-label={labels.markdownView}>
@@ -428,8 +467,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       </div>
       {renameTarget && service && applyRename && <RenameSymbol file={file} target={renameTarget}
         service={service} apply={applyRename} onClose={() => setRenameTarget(undefined)} />}
-      {references && <div className="editor-references" aria-label="Symbol locations">
-        <button onClick={() => setReferences(undefined)}>Close Results</button>
+      {references && <div className="editor-references" aria-label={labels.findReferences}>
+        <button onClick={() => setReferences(undefined)}>{labels.closeResults}</button>
         <ol className="search-results">
           {references.map((source, index) => <li key={index}>
             <button onClick={() => { setReferences(undefined); navigate(source); }}>
@@ -471,10 +510,10 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             { label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
             { label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
             ...(service ? [
-              { label: 'Go to Definition', run: () => void performLanguageAction('definition') },
-              { label: 'Find References', run: () => void performLanguageAction('references') },
-              { label: 'Rename Symbol…', run: startRename },
-              { label: 'Format Document', run: () => void performLanguageAction('format') },
+              { label: labels.goToDefinition, run: () => void performLanguageAction('definition') },
+              { label: labels.findReferences, run: () => void performLanguageAction('references') },
+              { label: `${labels.renameSymbol}…`, run: startRename },
+              { label: labels.formatDocument, run: () => void performLanguageAction('format') },
             ] : []),
             { label: settings.editorWordWrap ? `${labels['toggle-word-wrap']} (${labels.wrapOn})` : `${labels['toggle-word-wrap']} (${labels.wrapOff})`,
               run: () => updateSettings({ editorWordWrap: !settings.editorWordWrap }) },

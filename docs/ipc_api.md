@@ -83,6 +83,7 @@ type SavedWorkspace = {
 | `set_terminal_control_enabled` | `{ enabled }` | `void` | `wsctl` による端末間操作（`list` / `split` / `send`）の有効・無効を切り替える（AG-05） |
 | `set_terminal_allow_enter` | `{ sessionId, allow }` | `void` | 指定端末タブへの `wsctl send --enter` 許可を切り替える（保存せず、終了・再起動で解除）（AG-05） |
 | `set_terminal_title` | `{ sessionId, title }` | `void` | `wsctl list` および `wsctl send --to` 用のタブ名を Rust 側へ同期する（AG-04） |
+| `set_terminal_status` | `{ sessionId, state }` | `void` | `wsctl list` / `status` / `wait` 用の端末状態（`running` / `waiting` / `completed` / `error`）を Rust 側へ同期する（判定根拠は送らない）（A1） |
 | `take_initial_workspace` | `{}` | `string \| null` | コマンドライン引数で渡された初期ワークスペースディレクトリを一度だけ取得する |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
@@ -116,6 +117,7 @@ type SavedWorkspace = {
 | `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
+| `git_set_all_staged` | `{ staged }` | `void` | 現在のワークスペース配下（`.`）の変更ファイルを一括でステージまたはステージ解除する（外側のファイルは対象外）（E1） |
 | `git_commit` | `{ message }` | `void` | 信頼済みワークスペースでステージ済みの変更を指定メッセージでコミットする |
 | `git_discard` | `{ filePath, untracked }` | `boolean` | ネイティブダイアログで確認した上で、未ステージの変更を破棄（または未追跡ファイルを削除）する。取り消し時は `false` |
 | `git_pick_comparison_file` | `{}` | `string \| null` | 現在のワークスペースから比較対象を選択する |

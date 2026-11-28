@@ -266,3 +266,35 @@ test('EditorDocument supports untitled buffers promoted to disk files on save (E
     restore();
   }
 });
+
+test('EditorDocument manual lineEnding change overrides .editorconfig and saves with chosen ending (E2)', async () => {
+  let written = '';
+  const restore = withMockInvoke(async (command, args) => {
+    if (command === 'fs_read_file') return { content: 'line1\nline2\n', revision: 'rev-1' };
+    if (command === 'fs_write_file') {
+      written = args.content;
+      return { revision: 'rev-2' };
+    }
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const document = new EditorDocument('/workspace/sample.txt');
+    await document.ready;
+    document.setEditorConfig({ endOfLine: 'lf' });
+    assert.equal(document.lineEnding, 'LF');
+
+    document.setLineEnding('CRLF');
+    assert.equal(document.lineEnding, 'CRLF');
+    assert.equal(document.getSnapshot().dirty, true);
+
+    // .editorconfig が再適用されてもユーザー手動変更が優先される
+    document.setEditorConfig({ endOfLine: 'lf' });
+    assert.equal(document.lineEnding, 'CRLF');
+
+    await document.save();
+    assert.equal(written, 'line1\r\nline2\r\n');
+  } finally {
+    restore();
+  }
+});

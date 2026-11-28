@@ -2,6 +2,8 @@
 const USAGE: &str = "Usage:
   wsctl ping
   wsctl list
+  wsctl status [PANE]
+  wsctl wait PANE [--state STATES] [--timeout SECONDS]
   wsctl open FILE [LINE [COLUMN]]
   wsctl notify KIND MESSAGE [PANE]
   wsctl hook AGENT EVENT [ARGS...]
@@ -75,6 +77,31 @@ fn wait_for_pane(
 }
 
 #[cfg(any(unix, windows))]
+fn wait_for_status(
+    pane: &str,
+    states: &[String],
+    timeout: std::time::Duration,
+    interval: std::time::Duration,
+    mut fetch_fn: impl FnMut() -> Result<sdedit_control::TerminalSummary, String>,
+) -> Result<sdedit_control::TerminalSummary, String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let summary = fetch_fn()?;
+        let current = summary.state.as_deref().unwrap_or("running");
+        if states.iter().any(|s| s == current) {
+            return Ok(summary);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(format!(
+                "Timed out waiting for terminal \"{pane}\" to reach state [{}] (current: {current}).",
+                states.join(",")
+            ));
+        }
+        std::thread::sleep(interval);
+    }
+}
+
+#[cfg(any(unix, windows))]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     use sdedit_control::{Direction, Launch, NoticeKind, Request, PANE_ENV, SOCKET_ENV};
 
@@ -119,11 +146,90 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             return Ok(());
         }
+        Some("wait") => {
+            let pane = args
+                .next()
+                .ok_or("Usage: wsctl wait PANE [--state STATES] [--timeout SECONDS]")?
+                .into_string()
+                .map_err(|_| "Invalid pane ID.")?;
+            let mut states: Vec<String> =
+                vec!["completed".into(), "waiting".into(), "error".into()];
+            let mut timeout_secs: u64 = 300;
+            while let Some(arg) = args.next() {
+                let text = arg.into_string().map_err(|_| "Expected UTF-8 arguments.")?;
+                match text.as_str() {
+                    "--state" => {
+                        let raw = args
+                            .next()
+                            .ok_or("Expected comma-separated states after --state.")?
+                            .into_string()
+                            .map_err(|_| "Expected UTF-8 states.")?;
+                        states = raw
+                            .split(',')
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        if states.is_empty()
+                            || !states.iter().all(|s| {
+                                matches!(s.as_str(), "running" | "waiting" | "completed" | "error")
+                            })
+                        {
+                            return Err("States must be one or more of: running, waiting, completed, error.".into());
+                        }
+                    }
+                    "--timeout" => {
+                        let raw = args
+                            .next()
+                            .ok_or("Expected seconds after --timeout.")?
+                            .into_string()
+                            .map_err(|_| "Expected numeric timeout.")?;
+                        timeout_secs = raw.parse().map_err(|_| "Invalid timeout seconds.")?;
+                    }
+                    _ => return Err("Unexpected argument for wsctl wait.".into()),
+                }
+            }
+            let path =
+                std::env::var_os(SOCKET_ENV).ok_or("Run wsctl inside an sdedit terminal.")?;
+            let summary = wait_for_status(
+                &pane,
+                &states,
+                std::time::Duration::from_secs(timeout_secs),
+                std::time::Duration::from_millis(100),
+                || {
+                    let res = send_request(
+                        &path,
+                        &Request::Status {
+                            pane: Some(pane.clone()),
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
+                    if let Some(error) = res.error {
+                        return Err(error);
+                    }
+                    res.status
+                        .ok_or_else(|| "Missing status in response.".to_owned())
+                },
+            )?;
+            println!(
+                "{}\tstate={}\telapsed={}s",
+                summary.id,
+                summary.state.as_deref().unwrap_or("running"),
+                summary.elapsed_secs.unwrap_or(0)
+            );
+            return Ok(());
+        }
         _ => {}
     }
     let request = match command.as_deref().and_then(std::ffi::OsStr::to_str) {
         Some("ping") => Request::Ping,
         Some("list") => Request::List,
+        Some("status") => {
+            let pane = match args.next() {
+                Some(arg) => Some(arg.into_string().map_err(|_| "Invalid pane ID.")?),
+                None => std::env::var(PANE_ENV).ok(),
+            };
+            Request::Status { pane }
+        }
         Some("open") => {
             let path = args.next().ok_or("Expected a file path.")?;
             let path = std::env::current_dir()?.join(path);
@@ -255,8 +361,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(terminals) = response.terminals {
         for terminal in terminals {
             let enter_flag = if terminal.allow_enter { "on" } else { "off" };
-            println!("{}\t{}\tenter={}", terminal.id, terminal.title, enter_flag);
+            let state = terminal.state.as_deref().unwrap_or("running");
+            println!(
+                "{}\t{}\tenter={}\tstate={}",
+                terminal.id, terminal.title, enter_flag, state
+            );
         }
+    } else if let Some(status) = response.status {
+        println!(
+            "{}\tstate={}\telapsed={}s",
+            status.id,
+            status.state.as_deref().unwrap_or("running"),
+            status.elapsed_secs.unwrap_or(0)
+        );
     } else if let Some(pane) = response.pane {
         // B3: split で返された新 ID が実際に起動して list に現れるまで待機してから出力する
         wait_for_pane(
@@ -348,6 +465,8 @@ mod tests {
                         id: "pane-new".into(),
                         title: "Terminal".into(),
                         allow_enter: false,
+                        state: Some("running".into()),
+                        elapsed_secs: Some(0),
                     }])
                 }
             },
@@ -362,5 +481,29 @@ mod tests {
             || Ok(vec![]),
         );
         assert!(timed_out.is_err());
+    }
+
+    #[test]
+    fn wait_for_status_returns_when_matching_state_arrives() {
+        let mut polls = 0usize;
+        let result = wait_for_status(
+            "p1",
+            &["completed".into(), "waiting".into()],
+            Duration::from_millis(200),
+            Duration::from_millis(5),
+            || {
+                polls += 1;
+                Ok(sdedit_control::TerminalSummary {
+                    id: "p1".into(),
+                    title: "agent".into(),
+                    allow_enter: false,
+                    state: Some(if polls < 3 { "running" } else { "completed" }.into()),
+                    elapsed_secs: Some(polls as u64),
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(result.state.as_deref(), Some("completed"));
+        assert_eq!(polls, 3);
     }
 }

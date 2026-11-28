@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
 
-import type { GitStatus } from '../../services/gitService';
+import { gitBadge, type GitStatus } from '../../services/gitService';
 
 type Layer = 'worktree' | 'index' | 'compare';
 type SourceLocation = { path: string; relativePath: string; line: number; column: number };
@@ -184,6 +184,19 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     }
   }
 
+  async function changeStageAll(staged: boolean) {
+    setBusy(true);
+    setMutationError(undefined);
+    setCommitNotice(undefined);
+    try {
+      await invoke('git_set_all_staged', { staged });
+    } catch (error) {
+      setMutationError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function pickComparisonFile(side: 'before' | 'after') {
     setBusy(true);
     setMutationError(undefined);
@@ -222,8 +235,8 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     return () => { cancelled = true; };
   }, [filePath, layer, untracked, before, after, version, gitTrusted, visible, canCompare]);
 
-  if (gitTrusted === false) return <section className="diff-panel" aria-label="Git Changes">
-    <p className="notice">Trust this folder to use Git. Git settings can run local programs.</p>
+  if (gitTrusted === false) return <section className="diff-panel" aria-label={labels.diff}>
+    <p className="notice">{labels.gitTrustPrompt}</p>
     <div className="diff-toolbar">
       <button className="button-secondary" disabled={busy} onClick={() => void enableGit()}>{labels.trustFolder}</button>
     </div>
@@ -233,30 +246,32 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   return <section className="diff-panel" aria-label={labels.diff}>
     <div className="diff-toolbar">
       <span className="diff-branch"><GitBranch aria-hidden="true" />{status?.branch ?? (status ? 'Detached HEAD' : labels.diff)}</span>
-      <button className="icon-button" title="Refresh Changes" aria-label="Refresh Changes" onClick={() => setVersion(current => current + 1)}>
+      <button className="icon-button" title={labels.refreshChanges} aria-label={labels.refreshChanges} onClick={() => setVersion(current => current + 1)}>
         <RefreshCw aria-hidden="true" />
       </button>
     </div>
     {mutationError && <p className="notice" role="alert">{mutationError}</p>}
     {commitNotice && <p className="notice" role="status">{commitNotice}</p>}
     <div className="diff-toolbar">
-      <div className="diff-layers" role="group" aria-label="Diff source">
+      <div className="diff-layers" role="group" aria-label={labels.diff}>
         <button aria-pressed={layer === 'worktree'} onClick={() => setLayer('worktree')}>{labels.workingTree}</button>
         <button aria-pressed={layer === 'index'} onClick={() => setLayer('index')}>{labels.staged}</button>
         <button aria-pressed={layer === 'compare'} onClick={() => setLayer('compare')}>{labels.compareFiles}</button>
       </div>
       {layer === 'compare' && <>
         <button className="button-secondary" title={before} disabled={busy} onClick={() => void pickComparisonFile('before')}>
-          {before ? `Before · ${before.split(/[/\\]/).at(-1)}` : 'Choose Before…'}
+          {before ? `${before.split(/[/\\]/).at(-1)}` : labels.chooseBefore}
         </button>
         <button className="button-secondary" title={after} disabled={busy} onClick={() => void pickComparisonFile('after')}>
-          {after ? `After · ${after.split(/[/\\]/).at(-1)}` : 'Choose After…'}
+          {after ? `${after.split(/[/\\]/).at(-1)}` : labels.chooseAfter}
         </button>
       </>}
+      {layer !== 'compare' && Boolean(files?.length) && (
+        <button className="button-secondary" disabled={busy} onClick={() => void changeStageAll(layer === 'worktree')}>
+          {layer === 'worktree' ? labels.stageAll : labels.unstageAll}
+        </button>
+      )}
       {file && <>
-        <select aria-label="Changed file" value={file.path} onChange={event => setSelected(event.target.value)}>
-          {files?.map(entry => <option value={entry.path} key={entry.path}>{entry.relativePath}</option>)}
-        </select>
         <button className="button-secondary" disabled={busy} onClick={() => void changeStage(file.path)}>
           {layer === 'worktree' ? labels.stageFile : labels.unstageFile}
         </button>
@@ -267,6 +282,27 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
         )}
       </>}
     </div>
+    {layer !== 'compare' && Boolean(files?.length) && (
+      <ul className="diff-file-list" aria-label={labels.diff}>
+        {files?.map(entry => {
+          const badge = gitBadge(entry);
+          const active = file?.path === entry.path;
+          return (
+            <li key={entry.path}>
+              <button
+                type="button"
+                className="diff-file-row"
+                data-selected={active}
+                onClick={() => setSelected(entry.path)}
+              >
+                <span className="git-badge" data-status={badge.mark} title={badge.label}>{badge.mark}</span>
+                <span className="diff-file-path" title={entry.relativePath}>{entry.relativePath}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    )}
     {layer === 'index' && Boolean(files?.length) && (
       <form className="diff-commit-form" onSubmit={submitCommit}>
         <input
@@ -282,14 +318,14 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
       </form>
     )}
     {layer !== 'compare' && statusError && <p className="notice" role="alert">{statusError}</p>}
-    {layer !== 'compare' && !status && !statusError && <p className="notice" role="status">Loading Git status…</p>}
-    {layer === 'compare' && !canCompare && <p className="notice">Choose two files to compare their saved contents.</p>}
+    {layer !== 'compare' && !status && !statusError && <p className="notice" role="status">{labels.loadingGitStatus}</p>}
+    {layer === 'compare' && !canCompare && <p className="notice">{labels.chooseTwoFiles}</p>}
     {(file || canCompare || (layer !== 'compare' && status)) && <>
       {patchError && <p className="notice" role="alert">{patchError}</p>}
       {!file && layer !== 'compare' && <p className="notice">{labels.noChanges}</p>}
-      {(file || canCompare) && !patchError && patch === undefined && <p className="notice" role="status">Loading diff…</p>}
-      {(file || canCompare) && patch === '' && <p className="notice">No textual changes</p>}
-      {source && patch && <div className="diff-lines" aria-label="File diff">
+      {(file || canCompare) && !patchError && patch === undefined && <p className="notice" role="status">{labels.loadingDiff}</p>}
+      {(file || canCompare) && patch === '' && <p className="notice">{labels.noTextualChanges}</p>}
+      {source && patch && <div className="diff-lines" aria-label={labels.diff}>
         {diffLines(patch).map(({ text, line, kind }, index) => <div key={index} data-kind={kind}>
           {line !== undefined && source.worktree !== 'D'
             ? <button title={`Open source at line ${line}`} aria-label={`Open source at line ${line}`}

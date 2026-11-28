@@ -9,7 +9,11 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 ### 追加
 
 - エージェント用スキル（`skills/wsctl-terminals/SKILL.md`）と、アプリ（コマンドパレット／Terminal メニュー／設定画面）から安全に確認・インストールできる機能（A2 / A3）。
-- フック専用サブコマンド `wsctl hook <agent> <event>` および `wsctl --help` / `--version`（B2 / A1）。
+- フック専用サブコマンド `wsctl hook <agent> <event>`、`wsctl --help` / `--version`、`wsctl list` の `state=` 列、`wsctl status [PANE]`、`wsctl wait PANE`（B2 / A1）。
+- Git Changes タブに状態バッジ付きのファイル一覧と一括ステージ／一括解除（ワークスペース配下限定）を追加（E1）。
+- ステータスバーから言語モードと改行コード（`LF` / `CRLF` / `CR`）を切り替え可能に拡張（E2）。
+- PHP、SCSS、Sass、Vue、Svelte、C#、Swift、Kotlin の構文ハイライト（遅延読み込み）を追加（E3）。
+- エディタのインデントガイド表示と設定画面の切り替えトグルを追加（E4）。
 - 日本語と英語の製品サイトとオンラインマニュアル（[公開サイト](https://anonym-studio.github.io/sdedit/)）。
 - マニュアルに `wsctl` リファレンス、キーボードショートカット、現在できないこと、目次ページを追加。
 - README に「現在できないこと」の一覧と、この変更履歴を追加。

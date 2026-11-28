@@ -48,6 +48,10 @@ fn encode_message(message: &impl Serialize) -> io::Result<Vec<u8>> {
 pub enum Request {
     Ping,
     List,
+    Status {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<String>,
+    },
     Split {
         pane: String,
         direction: Direction,
@@ -82,6 +86,10 @@ pub struct TerminalSummary {
     pub id: String,
     pub title: String,
     pub allow_enter: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_secs: Option<u64>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -91,6 +99,8 @@ pub struct Response {
     pub pane: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminals: Option<Vec<TerminalSummary>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<TerminalSummary>,
 }
 
 impl Response {
@@ -103,6 +113,7 @@ impl Response {
             error: Some(message.into()),
             pane: None,
             terminals: None,
+            status: None,
         }
     }
 }
@@ -158,7 +169,10 @@ mod tests {
                 id: "abc".into(),
                 title: "agent".into(),
                 allow_enter: true,
+                state: Some("waiting".into()),
+                elapsed_secs: Some(12),
             }]),
+            status: None,
         };
         let decoded: Response =
             serde_json::from_str(&serde_json::to_string(&list_res).unwrap()).unwrap();

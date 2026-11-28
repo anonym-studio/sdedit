@@ -7,6 +7,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Mutex,
     },
+    time::Instant,
 };
 
 const MAX_TITLE_CHARS: usize = 120;
@@ -16,6 +17,7 @@ pub struct TerminalControl {
     enabled: AtomicBool,
     enter_allowed: Mutex<HashSet<String>>,
     titles: Mutex<HashMap<String, String>>,
+    statuses: Mutex<HashMap<String, (String, Instant)>>,
 }
 
 impl Default for TerminalControl {
@@ -25,6 +27,7 @@ impl Default for TerminalControl {
             enabled: AtomicBool::new(true),
             enter_allowed: Mutex::new(HashSet::new()),
             titles: Mutex::new(HashMap::new()),
+            statuses: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -75,11 +78,29 @@ impl TerminalControl {
         }
     }
 
+    pub fn set_status(&self, session_id: &str, state: &str) {
+        if !matches!(state, "running" | "waiting" | "completed" | "error") {
+            return;
+        }
+        if let Ok(mut map) = self.statuses.lock() {
+            if map
+                .get(session_id)
+                .is_some_and(|(current, _)| current == state)
+            {
+                return;
+            }
+            map.insert(session_id.to_owned(), (state.to_owned(), Instant::now()));
+        }
+    }
+
     pub fn remove_session(&self, session_id: &str) {
         if let Ok(mut set) = self.enter_allowed.lock() {
             set.remove(session_id);
         }
         if let Ok(mut map) = self.titles.lock() {
+            map.remove(session_id);
+        }
+        if let Ok(mut map) = self.statuses.lock() {
             map.remove(session_id);
         }
     }
@@ -91,11 +112,15 @@ impl TerminalControl {
         if let Ok(mut map) = self.titles.lock() {
             map.clear();
         }
+        if let Ok(mut map) = self.statuses.lock() {
+            map.clear();
+        }
     }
 
     pub fn list_terminals(&self, active_ids: &[String]) -> Vec<TerminalSummary> {
         let titles = self.titles.lock().ok();
         let allowed = self.enter_allowed.lock().ok();
+        let statuses = self.statuses.lock().ok();
         let mut ids: Vec<&String> = active_ids.iter().collect();
         ids.sort();
         ids.into_iter()
@@ -107,13 +132,53 @@ impl TerminalControl {
                     .cloned()
                     .unwrap_or_else(|| "Terminal".into());
                 let allow_enter = allowed.as_ref().is_some_and(|set| set.contains(id));
+                let (state, elapsed_secs) = statuses
+                    .as_ref()
+                    .and_then(|map| map.get(id))
+                    .map(|(state, since)| (state.clone(), since.elapsed().as_secs()))
+                    .unwrap_or_else(|| ("running".into(), 0));
                 TerminalSummary {
                     id: id.clone(),
                     title,
                     allow_enter,
+                    state: Some(state),
+                    elapsed_secs: Some(elapsed_secs),
                 }
             })
             .collect()
+    }
+
+    pub fn get_status(
+        &self,
+        active_ids: &[String],
+        session_id: &str,
+    ) -> Result<TerminalSummary, String> {
+        if !active_ids.iter().any(|id| id == session_id) {
+            return Err("Terminal session has ended or does not exist.".into());
+        }
+        let title = self
+            .titles
+            .lock()
+            .ok()
+            .and_then(|map| map.get(session_id).cloned())
+            .unwrap_or_else(|| "Terminal".into());
+        let allow_enter = self.is_enter_allowed(session_id);
+        let (state, elapsed_secs) = self
+            .statuses
+            .lock()
+            .ok()
+            .and_then(|map| {
+                map.get(session_id)
+                    .map(|(state, since)| (state.clone(), since.elapsed().as_secs()))
+            })
+            .unwrap_or_else(|| ("running".into(), 0));
+        Ok(TerminalSummary {
+            id: session_id.to_owned(),
+            title,
+            allow_enter,
+            state: Some(state),
+            elapsed_secs: Some(elapsed_secs),
+        })
     }
 
     pub fn resolve_by_title(&self, active_ids: &[String], query: &str) -> Result<String, String> {
