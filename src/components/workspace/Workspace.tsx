@@ -1,5 +1,7 @@
-import { canHandleKey, matchesCommandShortcut, matchPaneShortcut } from '../../services/keybindingService';
+import { adjacentTabIndex, canHandleKey, matchesCommandShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { clearEditorConfigCache } from '../../services/editorConfig';
+import { NavigationHistory } from '../../services/navigationHistory';
 import { getSettings } from '../../services/settings';
 import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
@@ -22,6 +24,7 @@ import { WorkspaceLanguageService } from '../../services/languageService';
 import { clearActiveEditorStatus } from '../../services/statusBarStore';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
+import { isImageFile } from '../../services/editorMeta';
 
 const tabComponents = { workspace: FileTab };
 
@@ -30,11 +33,12 @@ type Placement = { reference: DockviewApi['panels'][number]; direction: 'within'
 type Direction = 'left' | 'right' | 'above' | 'below';
 
 export type WorkspaceHandle = {
-  openFile(file: File, preview?: boolean): void;
+  openFile(file: File, preview?: boolean, location?: { line: number; column: number }): void;
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
   renamePath(oldPath: string, newPath: string): void;
   dirtyFilesUnder(targetPath: string): string[];
+  recentFiles(): Array<{ name: string; path: string; relativePath: string }>;
   persistLayout(): void;
   runMenuAction(action: string): void;
 };
@@ -129,11 +133,13 @@ const components = {
 
 const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
 
-export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, choosing, sidebarVisible, sidebarWidth }: {
+export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, openRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
   root?: string;
   openQuickly: () => void;
   chooseFolder: () => void;
+  openRecentFolder?: (path: string) => void;
+  recentFolders?: string[];
   choosing: boolean;
   sidebarVisible: boolean;
   sidebarWidth: number;
@@ -152,6 +158,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   const attention = useMemo(() => new TerminalAttention(), []);
   const unread = useSyncExternalStore(attention.subscribe, attention.getSnapshot);
   const output = useMemo(() => new WorkspaceOutput(), []);
+  const history = useMemo(() => new NavigationHistory(), [root]);
   useEffect(() => {
     if (root) output.append('system', 'System', `Opened workspace: ${root}\n`);
     return () => output.dispose();
@@ -196,7 +203,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   }
 
   function editorParams(file: File, document: EditorDocument, preview = false, location?: { line: number; column: number }) {
-    return { path: file.path, name: file.name, file: document, preview, location, languageService, openSource: openMatch, applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision) };
+    return { path: file.path, name: file.name, root, file: document, preview, location, languageService, openSource: openMatch, applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision) };
   }
 
   function persistLayout() {
@@ -221,9 +228,13 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           if (tab.kind === 'editor') {
             const path = tab.filePath;
             if (!path || !workspacePathContains(root, path)) throw new Error('Invalid editor path.');
-            const document = documents.get(path) ?? new EditorDocument(path);
-            documents.set(path, document);
-            state.params = editorParams({ path, name: tab.title }, document);
+            if (isImageFile(path)) {
+              state.params = { path, name: tab.title, root };
+            } else {
+              const document = documents.get(path) ?? new EditorDocument(path);
+              documents.set(path, document);
+              state.params = editorParams({ path, name: tab.title }, document);
+            }
           } else {
             const cwd = tab.initialCwd && workspacePathContains(root, tab.initialCwd) ? tab.initialCwd : root;
             state.params = panelParams(tab.kind, cwd);
@@ -337,8 +348,26 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
   }
 
-  function openFile(file: File, preview = false, location?: { line: number; column: number }, prepared?: EditorDocument, placement?: Placement) {
+  function relativeToRoot(filePath: string) {
+    if (!root) return filePath;
+    const prefix = root.replace(/[/\\]+$/, '');
+    if (filePath.startsWith(prefix + '/') || filePath.startsWith(prefix + '\\')) {
+      return filePath.slice(prefix.length + 1);
+    }
+    return filePath;
+  }
+
+  function openFile(file: File, preview = false, location?: { line: number; column: number }, prepared?: EditorDocument, placement?: Placement, recordHistory = true) {
     if (!api) return;
+    if (recordHistory) {
+      history.push({
+        path: file.path,
+        name: file.name,
+        relativePath: relativeToRoot(file.path),
+        line: location?.line,
+        column: location?.column,
+      });
+    }
     const active = placement?.reference ?? api.activePanel;
     const group = placement?.direction === 'right' ? undefined : placement?.reference.group ?? api.activeGroup;
     const existing = api.panels.find(panel => panel.group === group && panel.params?.path === file.path);
@@ -350,11 +379,17 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     }
     const previousPreview = preview ? group?.panels.find(panel =>
       panel.params?.preview && !panel.params.file?.getSnapshot().dirty) : undefined;
-    const document = api.panels.find(panel => panel.params?.path === file.path)?.params?.file
-      ?? prepared ?? new EditorDocument(file.path);
+    const params = isImageFile(file.name)
+      ? { path: file.path, name: file.name, root, preview }
+      : editorParams(
+        file,
+        api.panels.find(panel => panel.params?.path === file.path)?.params?.file ?? prepared ?? new EditorDocument(file.path),
+        preview,
+        location,
+      );
     const newPanel = api.addPanel({
       tabComponent: 'workspace', id: String(++nextId.current), component: 'editor', title: file.name,
-      params: editorParams(file, document, preview, location), renderer: 'always',
+      params, renderer: 'always',
       position: active ? { referencePanel: active.id, direction: placement?.direction ?? 'within' } : undefined,
     });
     previousPreview?.api.close();
@@ -402,6 +437,9 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       return true;
     },
     refreshFiles(paths) {
+      if ([...paths].some(path => path.endsWith('/.editorconfig') || path.endsWith('\\.editorconfig') || path === root)) {
+        clearEditorConfigCache();
+      }
       if (root && affectsLanguageProject(root, paths)) languageService?.invalidate();
       for (const file of openDocuments()) {
         const parent = parentPath(file.path);
@@ -413,6 +451,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     },
     renamePath(oldPath, newPath) {
       if (!api || oldPath === newPath) return;
+      history.renamePath(oldPath, newPath);
       const renamedDocuments = new Set<EditorDocument>();
       for (const panel of api.panels) {
         const file: EditorDocument | undefined = panel.params?.file;
@@ -443,6 +482,13 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         }
       }
       return names;
+    },
+    recentFiles() {
+      return history.getRecentFiles().map(item => ({
+        name: item.name,
+        path: item.path,
+        relativePath: item.relativePath ?? relativeToRoot(item.path),
+      }));
     },
     openFile,
     persistLayout,
@@ -502,6 +548,15 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     else api.activateNext();
   }
 
+  // R3-7: 同じペイン（グループ）内のタブを切り替える（最大化状態も維持する）
+  function focusAdjacentTab(previous: boolean) {
+    const active = api?.activePanel;
+    if (!active) return;
+    const panels = active.group.panels;
+    const nextIndex = adjacentTabIndex(panels.length, panels.indexOf(active), previous);
+    panels[nextIndex]?.api.setActive();
+  }
+
   function runMenuAction(action: string) {
     if (!api) return;
     const panel = api.activePanel;
@@ -514,6 +569,16 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         }
         break;
       case 'close-tab': if (panel) void closePanel(panel.api, api, panel.params?.file); break;
+      case 'navigate-back': {
+        const target = history.back();
+        if (target) openFile({ path: target.path, name: target.name }, false, target.line ? { line: target.line, column: target.column ?? 1 } : undefined, undefined, undefined, false);
+        break;
+      }
+      case 'navigate-forward': {
+        const target = history.forward();
+        if (target) openFile({ path: target.path, name: target.name }, false, target.line ? { line: target.line, column: target.column ?? 1 } : undefined, undefined, undefined, false);
+        break;
+      }
       case 'split-right': split('right'); break;
       case 'split-below': split('below'); break;
       case 'previous-pane': focusAdjacentPane(true); break;
@@ -569,6 +634,30 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.preventDefault();
         event.stopPropagation();
         toggleSidebar();
+      } else if (matchesCommandShortcut(event, 'close-tab', mac) && api?.activePanel &&
+        canHandleKey(event, { terminalIntercept: false })) {
+        event.preventDefault();
+        event.stopPropagation();
+        void closePanel(api.activePanel.api, api, api.activePanel.params?.file);
+      } else if (matchesCommandShortcut(event, 'save-all', mac) && root &&
+        canHandleKey(event, { terminalIntercept: mac })) {
+        event.preventDefault();
+        event.stopPropagation();
+        runMenuAction('save-all');
+      } else {
+        const nav = matchNavigationShortcut(event, mac);
+        if (nav && root && canHandleKey(event, { terminalIntercept: false })) {
+          event.preventDefault();
+          event.stopPropagation();
+          runMenuAction(nav === 'back' ? 'navigate-back' : 'navigate-forward');
+          return;
+        }
+        const tabSwitch = matchTabSwitchShortcut(event);
+        if (tabSwitch && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
+          event.preventDefault();
+          event.stopPropagation();
+          focusAdjacentTab(tabSwitch === 'previous');
+        }
       }
     }
     window.addEventListener('keydown', keydown, true);
@@ -620,29 +709,47 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             const index = panels.indexOf(panel);
             const pinned = panel.api.getParameters()?.pinned ?? panel.params?.pinned;
             return [
-              { label: 'Split Right', action: () => split('right', panel) },
-              { label: 'Split Below', action: () => split('below', panel) },
+              { label: labels['split-right'], action: () => split('right', panel) },
+              { label: labels['split-below'], action: () => split('below', panel) },
               'maximize', 'separator',
-              { label: pinned ? 'Unpin Tab' : 'Pin Tab', action: () => {
+              { label: pinned ? labels.unpinTab : labels.pinTab, action: () => {
                 panel.api.updateParameters({ pinned: !pinned, preview: false });
                 persistLayout();
               } },
-              { label: 'Close Tab', action: () => void closePanel(panel.api, api, panel.params?.file) },
-              { label: 'Close Other Tabs', action: () => void closeTabs(api, panels.filter(tab => tab !== panel)) },
-              { label: 'Close Tabs to the Left', action: () => void closeTabs(api, panels.slice(0, index)) },
-              { label: 'Close Tabs to the Right', action: () => void closeTabs(api, panels.slice(index + 1)) },
-              { label: 'Restore Closed Tab', action: restoreClosedTab },
+              { label: labels['close-tab'], action: () => void closePanel(panel.api, api, panel.params?.file) },
+              { label: labels.closeOtherTabs, action: () => void closeTabs(api, panels.filter(tab => tab !== panel)) },
+              { label: labels.closeTabsLeft, action: () => void closeTabs(api, panels.slice(0, index)) },
+              { label: labels.closeTabsRight, action: () => void closeTabs(api, panels.slice(index + 1)) },
+              { label: labels['restore-closed-tab'], action: restoreClosedTab },
             ];
           }} />
         {!hasPanel && (
           <section className="empty">
             <div className="empty-icon">{root ? <FileText aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}</div>
-            <h1>{root ? 'Open a file' : 'Open a workspace'}</h1>
-            <p>{root ? 'Choose a file from Explorer or search by name.' : 'Choose a project folder to start editing.'}</p>
-            {root ? <button className="button-primary" onClick={openQuickly}><Search aria-hidden="true" /> Quick Open</button>
+            <h1>{root ? labels.openAFileTitle : labels.openAWorkspaceTitle}</h1>
+            <p>{root ? labels.openAFileDesc : labels.openAWorkspaceDesc}</p>
+            {root ? <button className="button-primary" onClick={openQuickly}><Search aria-hidden="true" /> {labels.quickOpenShort}</button>
               : <button className="button-primary" onClick={chooseFolder} disabled={choosing || !window.__TAURI__}>
-                <FolderOpen aria-hidden="true" /> {choosing ? 'Opening…' : 'Open Folder…'}
+                <FolderOpen aria-hidden="true" /> {choosing ? labels.openingFolder : labels['open-folder']}
               </button>}
+            {!root && recentFolders && recentFolders.length > 0 && openRecentFolder && window.__TAURI__ && (
+              <div className="recent-folders">
+                <h2>{labels.recentFolders}</h2>
+                <ul>
+                  {recentFolders.map(folder => {
+                    const name = folder.split(/[/\\]/).filter(Boolean).at(-1) ?? folder;
+                    return (
+                      <li key={folder}>
+                        <button type="button" disabled={choosing} onClick={() => openRecentFolder(folder)} title={folder}>
+                          <strong>{name}</strong>
+                          <span>{folder}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
             {!window.__TAURI__ && <p className="empty-hint">Open the desktop app to access local files.</p>}
           </section>
         )}

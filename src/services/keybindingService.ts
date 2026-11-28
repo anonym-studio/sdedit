@@ -73,12 +73,71 @@ const shortcuts = {
   // Cmd/Ctrl+Shift+Z はエディタの Redo と衝突するため Shift+M を使う（N17）
   'zoom-pane': 'Shift+M',
   'toggle-explorer': 'B',
+  'close-tab': 'W',
+  'save-all': 'Alt+S',
 } as const;
 
-export function matchesCommandShortcut(event: KeyboardEvent, id: keyof typeof shortcuts, mac: boolean) {
+export function matchesCommandShortcut(
+  event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'code'>,
+  id: keyof typeof shortcuts,
+  mac: boolean,
+) {
   const shortcut = shortcuts[id];
+  const needsShift = shortcut.includes('Shift+');
+  const needsAlt = shortcut.includes('Alt+');
   return (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
-    !event.altKey && event.shiftKey === shortcut.startsWith('Shift+') && event.code === 'Key' + shortcut.slice(-1);
+    event.altKey === needsAlt &&
+    event.shiftKey === needsShift &&
+    event.code === 'Key' + shortcut.slice(-1);
+}
+
+export function matchTabSwitchShortcut(
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'defaultPrevented' | 'isComposing'>,
+): 'previous' | 'next' | undefined {
+  if (event.defaultPrevented || event.isComposing) return undefined;
+  if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'Tab') {
+    return event.shiftKey ? 'previous' : 'next';
+  }
+  return undefined;
+}
+
+// R3-7: 同じグループ内の前後タブインデックスを循環計算する
+export function adjacentTabIndex(count: number, currentIndex: number, previous: boolean): number {
+  if (count <= 1 || currentIndex < 0) return currentIndex;
+  return (currentIndex + (previous ? -1 : 1) + count) % count;
+}
+
+// エディタフォントの拡大・縮小・リセット（VW-05）
+export function matchZoomShortcut(
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'code' | 'defaultPrevented' | 'isComposing'>,
+  mac: boolean,
+): 'in' | 'out' | 'reset' | undefined {
+  if (event.defaultPrevented || event.isComposing || event.altKey) return undefined;
+  const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (!command) return undefined;
+  if (event.code === 'Equal' || event.key === '+' || event.key === '=') return 'in';
+  if (event.code === 'Minus' || event.key === '-') return 'out';
+  if (!event.shiftKey && (event.code === 'Digit0' || event.key === '0')) return 'reset';
+  return undefined;
+}
+
+// 移動履歴の戻る・進む（NV-03）。macOS は Option+矢印の単語移動と衝突しない Ctrl+- / Ctrl+Shift+- を使う
+export function matchNavigationShortcut(
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'code' | 'defaultPrevented' | 'isComposing'>,
+  mac: boolean,
+): 'back' | 'forward' | undefined {
+  if (event.defaultPrevented || event.isComposing) return undefined;
+  if (mac) {
+    if (event.ctrlKey && !event.metaKey && !event.altKey && (event.code === 'Minus' || event.key === '-' || event.key === '_')) {
+      return event.shiftKey ? 'forward' : 'back';
+    }
+    return undefined;
+  }
+  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    if (event.key === 'ArrowLeft') return 'back';
+    if (event.key === 'ArrowRight') return 'forward';
+  }
+  return undefined;
 }
 
 export function platformShortcuts(mac: boolean) {

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { matchesCommandShortcut, matchPaneShortcut } from '../src/services/keybindingService.ts';
+import {
+  adjacentTabIndex,
+  matchesCommandShortcut,
+  matchNavigationShortcut,
+  matchPaneShortcut,
+  matchTabSwitchShortcut,
+  matchZoomShortcut,
+} from '../src/services/keybindingService.ts';
 
 function keyEvent(overrides = {}) {
   return {
@@ -77,4 +84,64 @@ test('pane zoom uses Cmd/Ctrl+Shift+M so Cmd/Ctrl+Shift+Z remains available for 
   assert.equal(matchesCommandShortcut(zoomMac, 'zoom-pane', true), true);
   assert.equal(matchesCommandShortcut(redoLinux, 'zoom-pane', false), false);
   assert.equal(matchesCommandShortcut(zoomLinux, 'zoom-pane', false), true);
+});
+
+test('close-tab, save-all, and Ctrl+Tab switching match expected shortcuts (B7)', () => {
+  assert.equal(
+    matchesCommandShortcut({ code: 'KeyW', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, 'close-tab', true),
+    true,
+  );
+  assert.equal(
+    matchesCommandShortcut({ code: 'KeyS', metaKey: true, ctrlKey: false, altKey: true, shiftKey: false }, 'save-all', true),
+    true,
+  );
+  assert.equal(
+    matchTabSwitchShortcut({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, key: 'Tab', defaultPrevented: false, isComposing: false }),
+    'next',
+  );
+  assert.equal(
+    matchTabSwitchShortcut({ ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, key: 'Tab', defaultPrevented: false, isComposing: false }),
+    'previous',
+  );
+  // R3-7: 同一ペイン内タブの循環切替
+  assert.equal(adjacentTabIndex(3, 0, false), 1);
+  assert.equal(adjacentTabIndex(3, 2, false), 0);
+  assert.equal(adjacentTabIndex(3, 0, true), 2);
+  assert.equal(adjacentTabIndex(1, 0, false), 0);
+});
+
+test('zoom and navigation history shortcuts match per platform without conflicts (VW-05, NV-03)', () => {
+  assert.equal(
+    matchZoomShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, key: '=', code: 'Equal', defaultPrevented: false, isComposing: false }, true),
+    'in',
+  );
+  assert.equal(
+    matchZoomShortcut({ metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, key: '-', code: 'Minus', defaultPrevented: false, isComposing: false }, true),
+    'out',
+  );
+  assert.equal(
+    matchZoomShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, key: '0', code: 'Digit0', defaultPrevented: false, isComposing: false }, false),
+    'reset',
+  );
+  // macOS は Ctrl+- / Ctrl+Shift+-、Windows/Linux は Alt+Left / Alt+Right
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, key: '-', code: 'Minus', defaultPrevented: false, isComposing: false }, true),
+    'back',
+  );
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: true, altKey: false, shiftKey: true, key: '_', code: 'Minus', defaultPrevented: false, isComposing: false }, true),
+    'forward',
+  );
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, key: 'ArrowLeft', code: 'ArrowLeft', defaultPrevented: false, isComposing: false }, true),
+    undefined,
+  );
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, key: 'ArrowLeft', code: 'ArrowLeft', defaultPrevented: false, isComposing: false }, false),
+    'back',
+  );
+  assert.equal(
+    matchNavigationShortcut({ metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, key: 'ArrowRight', code: 'ArrowRight', defaultPrevented: false, isComposing: false }, false),
+    'forward',
+  );
 });

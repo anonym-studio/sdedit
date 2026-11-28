@@ -4,6 +4,7 @@ import {
   getSettings,
   saveSettings,
   terminalSettingLimits,
+  type AutoSaveMode,
   type CodeTheme,
   type Settings,
   type TerminalThemeName,
@@ -22,6 +23,9 @@ export function SettingsTab() {
   const [editorFontFamily, setEditorFontFamily] = useState(initial.editorFontFamily);
   const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
   const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
+  const [editorTrimTrailingWhitespace, setEditorTrimTrailingWhitespace] = useState(initial.editorTrimTrailingWhitespace);
+  const [editorInsertFinalNewline, setEditorInsertFinalNewline] = useState(initial.editorInsertFinalNewline);
+  const [editorAutoSave, setEditorAutoSave] = useState<AutoSaveMode>(initial.editorAutoSave);
   const [fontSize, setFontSize] = useState(String(initial.fontSize));
   const [terminalFontFamily, setTerminalFontFamily] = useState(initial.terminalFontFamily);
   const [scrollback, setScrollback] = useState(String(initial.scrollback));
@@ -31,8 +35,24 @@ export function SettingsTab() {
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
   const [json, setJson] = useState(JSON.stringify(initial, null, 2));
   const [mode, setMode] = useState<'form' | 'json'>('form');
+  const [filter, setFilter] = useState('');
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+
+  const query = filter.trim().toLowerCase();
+  const matches = (...terms: string[]) => !query || terms.some(term => term.toLowerCase().includes(query));
+  const showAppearance = matches(labels.appearanceSection, labels.language, labels.uiTheme, labels.showStatusBar, 'language', 'theme', 'status');
+  const showEditor = matches(
+    labels.editorSection, labels.editorTheme, labels.editorFontSize, labels.editorFontFamily,
+    labels.editorAutoSave, labels.editorWordWrap, labels.editorRenderWhitespace,
+    labels.editorTrimTrailingWhitespace, labels.editorInsertFinalNewline,
+    'editor', 'font', 'wrap', 'whitespace', 'save', 'newline', 'theme',
+  );
+  const showTerminal = matches(
+    labels.terminalSection, labels.theme, labels.fontSize, labels.scrollback,
+    labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts,
+    'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme',
+  );
 
   function syncFromCurrent() {
     const current = getSettings();
@@ -43,6 +63,9 @@ export function SettingsTab() {
     setEditorFontFamily(current.editorFontFamily);
     setEditorWordWrap(current.editorWordWrap);
     setEditorRenderWhitespace(current.editorRenderWhitespace);
+    setEditorTrimTrailingWhitespace(current.editorTrimTrailingWhitespace);
+    setEditorInsertFinalNewline(current.editorInsertFinalNewline);
+    setEditorAutoSave(current.editorAutoSave);
     setFontSize(String(current.fontSize));
     setTerminalFontFamily(current.terminalFontFamily);
     setScrollback(String(current.scrollback));
@@ -80,6 +103,9 @@ export function SettingsTab() {
                 editorFontFamily,
                 editorWordWrap,
                 editorRenderWhitespace,
+                editorTrimTrailingWhitespace,
+                editorInsertFinalNewline,
+                editorAutoSave,
                 fontSize: Number(fontSize),
                 terminalFontFamily,
                 scrollback: Number(scrollback),
@@ -107,7 +133,18 @@ export function SettingsTab() {
 
           {mode === 'form' ? (
             <>
-              <fieldset className="settings-group">
+              <input
+                type="search"
+                className="settings-search"
+                aria-label={labels.searchSettings}
+                placeholder={labels.searchSettings}
+                value={filter}
+                onChange={event => setFilter(event.target.value)}
+              />
+              {!showAppearance && !showEditor && !showTerminal && (
+                <p className="settings-status">{labels.noMatchingSettings}</p>
+              )}
+              {showAppearance && <fieldset className="settings-group">
                 <legend>{labels.appearanceSection}</legend>
                 <div className="settings-grid">
                   <label>
@@ -130,9 +167,9 @@ export function SettingsTab() {
                   <input type="checkbox" checked={showStatusBar} onChange={event => setShowStatusBar(event.target.checked)} />
                   <span>{labels.showStatusBar}</span>
                 </label>
-              </fieldset>
+              </fieldset>}
 
-              <fieldset className="settings-group">
+              {showEditor && <fieldset className="settings-group">
                 <legend>{labels.editorSection}</legend>
                 <div className="settings-grid">
                   <label>
@@ -165,6 +202,13 @@ export function SettingsTab() {
                     onChange={event => setEditorFontFamily(event.target.value)}
                   />
                 </label>
+                <label>
+                  <span>{labels.editorAutoSave}</span>
+                  <select value={editorAutoSave} onChange={event => setEditorAutoSave(event.target.value as AutoSaveMode)}>
+                    <option value="off">{labels.autoSaveOff}</option>
+                    <option value="onFocusChange">{labels.autoSaveOnFocusChange}</option>
+                  </select>
+                </label>
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorWordWrap} onChange={event => setEditorWordWrap(event.target.checked)} />
                   <span>{labels.editorWordWrap}</span>
@@ -173,9 +217,17 @@ export function SettingsTab() {
                   <input type="checkbox" checked={editorRenderWhitespace} onChange={event => setEditorRenderWhitespace(event.target.checked)} />
                   <span>{labels.editorRenderWhitespace}</span>
                 </label>
-              </fieldset>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorTrimTrailingWhitespace} onChange={event => setEditorTrimTrailingWhitespace(event.target.checked)} />
+                  <span>{labels.editorTrimTrailingWhitespace}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorInsertFinalNewline} onChange={event => setEditorInsertFinalNewline(event.target.checked)} />
+                  <span>{labels.editorInsertFinalNewline}</span>
+                </label>
+              </fieldset>}
 
-              <fieldset className="settings-group">
+              {showTerminal && <fieldset className="settings-group">
                 <legend>{labels.terminalSection}</legend>
                 <div className="settings-grid">
                   <label>
@@ -227,7 +279,7 @@ export function SettingsTab() {
                   <input type="checkbox" checked={terminalPaneShortcuts} onChange={event => setTerminalPaneShortcuts(event.target.checked)} />
                   <span>{labels.terminalPaneShortcuts}</span>
                 </label>
-              </fieldset>
+              </fieldset>}
             </>
           ) : (
             <label className="settings-json-field">

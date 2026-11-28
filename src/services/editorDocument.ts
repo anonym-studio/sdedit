@@ -1,6 +1,22 @@
 import { ChangeSet, Text } from '@codemirror/state';
+import type { EditorConfigProps } from './editorConfig';
+import { getSettings } from './settings';
 import { errorMessage, invoke } from './tauriBridge';
 import { computeTextChanges } from './textDiff';
+
+export function formatContentOnSave(
+  content: string,
+  options: { trimTrailingWhitespace: boolean; insertFinalNewline: boolean },
+) {
+  let next = content;
+  if (options.trimTrailingWhitespace) {
+    next = next.replace(/[ \t]+(?=\n|$)/g, '');
+  }
+  if (options.insertFinalNewline && next.length > 0 && !next.endsWith('\n')) {
+    next += '\n';
+  }
+  return next;
+}
 
 type FileContent = { content: string; revision: string };
 type Snapshot = {
@@ -27,6 +43,7 @@ export class EditorDocument {
   private newline = '\n';
   private pendingSave?: Promise<boolean>;
   private refreshVersion = 0;
+  private editorConfig: EditorConfigProps = {};
 
   private currentPath: string;
   readonly ready: Promise<void>;
@@ -48,6 +65,13 @@ export class EditorDocument {
     if (this.newline === '\r\n') return 'CRLF';
     if (this.newline === '\r') return 'CR';
     return 'LF';
+  }
+
+  setEditorConfig(config: EditorConfigProps) {
+    this.editorConfig = config;
+    if (config.endOfLine === 'crlf') this.newline = '\r\n';
+    else if (config.endOfLine === 'cr') this.newline = '\r';
+    else if (config.endOfLine === 'lf') this.newline = '\n';
   }
 
   // 名前変更時に未保存内容と編集状態を保ったまま新パスへ追従する（N14）
@@ -103,6 +127,10 @@ export class EditorDocument {
   private applyDiskContent(content: string, revision: string) {
     this.bom = content.startsWith('\uFEFF') ? '\uFEFF' : '';
     this.newline = content.match(/\r\n|\n|\r/)?.[0] ?? '\n';
+    // R3-9: 外部変更の再読み込み後も .editorconfig の改行指定を保持する
+    if (this.editorConfig.endOfLine === 'crlf') this.newline = '\r\n';
+    else if (this.editorConfig.endOfLine === 'cr') this.newline = '\r';
+    else if (this.editorConfig.endOfLine === 'lf') this.newline = '\n';
     const mixedLineEndings = Array.from(content.matchAll(/\r\n|\n|\r/g))
       .some(([ending]) => ending !== this.newline);
     this.savedContent = content.slice(this.bom.length).replace(/\r\n?/g, '\n');
@@ -176,6 +204,17 @@ export class EditorDocument {
   save(): Promise<boolean> {
     if (this.pendingSave) return this.pendingSave;
     if (!this.snapshot.dirty) return Promise.resolve(true);
+    const settings = getSettings();
+    const formatted = formatContentOnSave(this.snapshot.content, {
+      trimTrailingWhitespace: this.editorConfig.trimTrailingWhitespace ?? settings.editorTrimTrailingWhitespace,
+      insertFinalNewline: this.editorConfig.insertFinalNewline ?? settings.editorInsertFinalNewline,
+    });
+    if (formatted !== this.snapshot.content) {
+      const specs = computeTextChanges(this.snapshot.content, formatted);
+      if (specs.length) {
+        this.edit(ChangeSet.of(specs, this.snapshot.content.length), formatted, undefined);
+      }
+    }
     const content = this.snapshot.content;
     this.update({ saving: true, error: undefined });
     this.pendingSave = this.finishSave(this.write(content));

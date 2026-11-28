@@ -10,11 +10,13 @@ import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
+import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceState } from './services/workspaceState';
-import { canHandleKey, matchesCommandShortcut } from './services/keybindingService';
+import { clearEditorConfigCache } from './services/editorConfig';
+import { canHandleKey, matchesCommandShortcut, matchZoomShortcut } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
-import { getSettings, subscribeSettings, updateSettings } from './services/settings';
+import { getSettings, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
@@ -97,6 +99,9 @@ const globalCommands = [
   'toggle-status-bar',
   'toggle-word-wrap',
   'toggle-whitespace',
+  'zoom-in',
+  'zoom-out',
+  'zoom-reset',
 ] as const;
 
 const workspaceCommands = [
@@ -111,6 +116,8 @@ const workspaceCommands = [
   'save',
   'save-all',
   'go-to-line',
+  'navigate-back',
+  'navigate-forward',
   'close-tab',
   'split-right',
   'split-below',
@@ -122,6 +129,7 @@ const workspaceCommands = [
 function App() {
   const labels = useDisplayLanguage();
   const [root, setRoot] = useState<string>();
+  const [recentFolders, setRecentFolders] = useState<string[]>(() => readRecentWorkspaces());
   const [context, setContext] = useState<ContextMenuState>();
   const [error, setError] = useState<string>();
   const [choosing, setChoosing] = useState(false);
@@ -149,6 +157,18 @@ function App() {
     };
     applyTheme();
     return subscribeSettings(applyTheme);
+  }, []);
+
+  // Tauri / WebView 標準の右クリックメニュー（Reload 等）を抑止し、入力欄の編集メニューだけ許可する
+  useEffect(() => {
+    const suppressNativeContextMenu = (event: globalThis.MouseEvent) => {
+      if (event.defaultPrevented) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable="true"]')) return;
+      event.preventDefault();
+    };
+    window.addEventListener('contextmenu', suppressNativeContextMenu);
+    return () => window.removeEventListener('contextmenu', suppressNativeContextMenu);
   }, []);
 
   useEffect(() => {
@@ -184,6 +204,12 @@ function App() {
         && getStatusBarSnapshot().editor && canHandleKey(event)) {
         event.preventDefault();
         setGoToLineOpen(true);
+        return;
+      }
+      const zoom = matchZoomShortcut(event, mac);
+      if (zoom && canHandleKey(event, { terminalIntercept: false })) {
+        event.preventDefault();
+        runCommand(zoom === 'in' ? 'zoom-in' : zoom === 'out' ? 'zoom-out' : 'zoom-reset');
         return;
       }
       const palette = matchesCommandShortcut(event, 'palette', mac);
@@ -347,22 +373,34 @@ function App() {
     else if (id === 'toggle-status-bar') { updateSettings({ showStatusBar: !getSettings().showStatusBar }); }
     else if (id === 'toggle-word-wrap') { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); }
     else if (id === 'toggle-whitespace') { updateSettings({ editorRenderWhitespace: !getSettings().editorRenderWhitespace }); }
-    else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
+    else if (id === 'zoom-in') {
+      const [min, max] = terminalSettingLimits.editorFontSize;
+      updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize + 1)) });
+    } else if (id === 'zoom-out') {
+      const [min, max] = terminalSettingLimits.editorFontSize;
+      updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize - 1)) });
+    } else if (id === 'zoom-reset') {
+      updateSettings({ editorFontSize: 13 });
+    } else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
       if (!handled) workspace.current?.runMenuAction(id);
     }, error => setError(errorMessage(error)));
   }
 
-  async function chooseFolder() {
+  async function openFolder(explicitPath?: string) {
     setChoosing(true);
     setError(undefined);
     try {
       if (workspace.current && !await workspace.current.confirmClose()) return;
       workspace.current?.persistLayout();
-      const path = await invoke<string | null>('open_workspace');
+      const path = explicitPath
+        ? await invoke<string | null>('open_workspace_path', { path: explicitPath })
+        : await invoke<string | null>('open_workspace');
       if (path === null) return;
       generation.current += 1;
+      clearEditorConfigCache();
       setRoot(path);
+      setRecentFolders(recordRecentWorkspace(path));
       setContext(undefined);
       const saved = readWorkspaceState(path);
       setSidebar(saved?.sidebarVisible !== false);
@@ -378,10 +416,15 @@ function App() {
       pluginRegistry.emitWorkspaceOpen({ rootPath: path });
       void readDirectory(path);
     } catch (error) {
+      if (explicitPath) setRecentFolders(removeRecentWorkspace(explicitPath));
       setError(errorMessage(error));
     } finally {
       setChoosing(false);
     }
+  }
+
+  function chooseFolder() {
+    return openFolder();
   }
 
   function toggleDirectory(path: string) {
@@ -434,25 +477,28 @@ function App() {
         ? labels.revealInExplorer
         : labels.revealInFileManager;
     setContext(menuAt(event, [
-      { label: showHidden ? 'Hide Hidden Files' : 'Show Hidden Files', run: () => {
+      { label: showHidden ? labels.hideHiddenFiles : labels.showHiddenFiles, run: () => {
         setShowHidden(!showHidden);
         setSelected(new Set());
       } },
       ...(file ? [{
-        label: file.isDirectory ? (expanded.has(target) ? 'Collapse Folder' : 'Expand Folder') : 'Open File',
+        label: file.isDirectory ? (expanded.has(target) ? labels.collapseFolder : labels.expandFolder) : labels.openFileItem,
         run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
       }] : []),
       { label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
       ...(file ? [
-        { label: 'Rename…', run: () => setCreateEntry({
+        { label: labels.duplicateItem, run: () => void invoke<string>('fs_copy', { path: target })
+          .then(created => refreshAfterMutation(created))
+          .catch(error => setError(errorMessage(error))) },
+        { label: labels.renameItem, run: () => setCreateEntry({
           parent: parentPath(target), kind: file.isDirectory ? 'folder' : 'file', renameFrom: file,
         }) },
-        { label: 'Delete…', run: () => void removeEntry(target) },
+        { label: labels.deleteItem, run: () => void removeEntry(target) },
       ] : []),
-      { label: 'New File…', run: () => beginCreate('file', parent) },
-      { label: 'New Folder…', run: () => beginCreate('folder', parent) },
-      { label: 'Copy Absolute Path', run: () => copy(target) },
-      { label: 'Copy Relative Path', run: () => copy(relative) },
+      { label: `${labels.newFile}…`, run: () => beginCreate('file', parent) },
+      { label: `${labels.newFolder}…`, run: () => beginCreate('folder', parent) },
+      { label: labels.copyAbsolutePath, run: () => copy(target) },
+      { label: labels.copyRelativePath, run: () => copy(relative) },
     ]));
   }
 
@@ -511,7 +557,10 @@ function App() {
         {root && sidebar && <SidebarResize width={sidebarWidth} onResize={setSidebarWidth} />}
         <Workspace key={workspaceVersion} ref={workspace} root={root}
           openQuickly={() => setQuickOpen(true)}
-          chooseFolder={chooseFolder} choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
+          chooseFolder={chooseFolder}
+          openRecentFolder={path => void openFolder(path)}
+          recentFolders={recentFolders}
+          choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
       </div>
       <StatusBar
@@ -536,8 +585,12 @@ function App() {
         ...pluginRegistry.getCommands().map(command => ({ id: command.id, label: command.title })),
       ]}
         onClose={() => setPaletteOpen(false)} onRun={runCommand} />}
-      {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)}
-        onOpen={file => workspace.current?.openFile(file)} />}
+      {quickOpen && <QuickOpen recentFiles={workspace.current?.recentFiles()} onClose={() => setQuickOpen(false)}
+        onOpen={file => workspace.current?.openFile(
+          file,
+          false,
+          file.line ? { line: file.line, column: file.column ?? 1 } : undefined,
+        )} />}
       {createEntry && <CreateEntry {...createEntry} onClose={() => setCreateEntry(undefined)}
         onCreate={entry => {
           if (createEntry.parent !== root) {

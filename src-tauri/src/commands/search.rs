@@ -10,6 +10,9 @@ pub(crate) async fn search_text(
     query: String,
     is_regex: bool,
     case_sensitive: bool,
+    whole_word: Option<bool>,
+    include: Option<String>,
+    exclude: Option<String>,
     replacement: Option<String>,
 ) -> Result<SearchResult, String> {
     let root = workspace
@@ -24,6 +27,9 @@ pub(crate) async fn search_text(
             &query,
             is_regex,
             case_sensitive,
+            whole_word.unwrap_or(false),
+            include.as_deref(),
+            exclude.as_deref(),
             replacement.as_deref(),
         )
     })

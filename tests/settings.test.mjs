@@ -15,6 +15,9 @@ test('checkedSettings fills defaults for legacy saved settings JSON', () => {
   assert.equal(migrated.editorFontSize, 13);
   assert.equal(migrated.editorFontFamily, '');
   assert.equal(migrated.editorWordWrap, false);
+  assert.equal(migrated.editorTrimTrailingWhitespace, false);
+  assert.equal(migrated.editorInsertFinalNewline, false);
+  assert.equal(migrated.editorAutoSave, 'off');
   assert.equal(migrated.terminalFontFamily, '');
   assert.equal(migrated.terminalPaneShortcuts, true);
   assert.equal(migrated.language, 'ja');
@@ -51,4 +54,5 @@ test('checkedSettings rejects invalid theme names, font sizes, and control chara
   assert.throws(() => checkedSettings({ fontSize: 14, scrollback: 1000, editorFontSize: 4 }), /Editor font size/);
   assert.throws(() => checkedSettings({ fontSize: 14, scrollback: 1000, editorFontFamily: 'Mono\nInject' }), /Editor font family/);
   assert.throws(() => checkedSettings({ fontSize: 14, scrollback: 1000, terminalFontFamily: 'Mono\x00' }), /Terminal font family/);
+  assert.throws(() => checkedSettings({ fontSize: 14, scrollback: 1000, editorAutoSave: 'always' }), /auto save/);
 });

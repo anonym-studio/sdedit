@@ -129,6 +129,78 @@ pub(crate) fn rename(root: &Path, from: &Path, to: &Path) -> Result<(), String> 
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ImageFile {
+    mime: &'static str,
+    data_url: String,
+    bytes: u64,
+}
+
+const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+
+fn image_mime(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        "svg" => Some("image/svg+xml"),
+        _ => None,
+    }
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut output = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        output.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        output.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        output.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        output.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    output
+}
+
+// ワークスペース内の画像ファイルを検証し、最大 10 MiB まで Data URL として返す（NV-07）
+pub(crate) fn read_image(root: &Path, path: &Path) -> Result<ImageFile, String> {
+    let target = resolve(root, path)?;
+    let mime = image_mime(&target).ok_or_else(|| "unsupported_file_type".to_owned())?;
+    let metadata = fs::metadata(&target).map_err(io_error)?;
+    if !metadata.is_file() {
+        return Err("Select a regular file inside the workspace.".into());
+    }
+    if metadata.len() > MAX_IMAGE_BYTES {
+        return Err("file_too_large".into());
+    }
+    let bytes = fs::read(&target).map_err(io_error)?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err("file_too_large".into());
+    }
+    let data_url = format!("data:{mime};base64,{}", encode_base64(&bytes));
+    Ok(ImageFile {
+        mime,
+        data_url,
+        bytes: bytes.len() as u64,
+    })
+}
+
 pub(crate) fn remove(root: &Path, path: &Path) -> Result<(), String> {
     let path = mutation_target(root, path)?;
     let result = if path.is_dir() {
@@ -138,6 +210,90 @@ pub(crate) fn remove(root: &Path, path: &Path) -> Result<(), String> {
     };
     result.map_err(io_error)?;
     invalidate_index(root);
+    Ok(())
+}
+
+// ワークスペース内のファイルまたはディレクトリを同階層へ重複しない名前で複製する（NV-01）
+pub(crate) fn duplicate(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let source = resolve(root, path)?;
+    if source == root {
+        return Err("Cannot duplicate the workspace root.".into());
+    }
+    let parent = source
+        .parent()
+        .ok_or_else(|| "Select a file or folder inside the workspace.".to_owned())?;
+    let name = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| "Invalid file name.".to_owned())?;
+    let (stem, extension) = if source.is_dir() {
+        (name.to_owned(), None)
+    } else if let Some(dot) = name.rfind('.').filter(|&idx| idx > 0) {
+        (name[..dot].to_owned(), Some(&name[dot..]))
+    } else {
+        (name.to_owned(), None)
+    };
+
+    let mut destination = None;
+    for index in 1..=999usize {
+        let suffix = if index == 1 {
+            " copy".to_owned()
+        } else {
+            format!(" copy {index}")
+        };
+        let candidate_name = match extension {
+            Some(ext) => format!("{stem}{suffix}{ext}"),
+            None => format!("{stem}{suffix}"),
+        };
+        let candidate = parent.join(candidate_name);
+        if !candidate.exists() {
+            destination = Some(candidate);
+            break;
+        }
+    }
+    let destination = destination.ok_or_else(|| "Could not choose a copy name.".to_owned())?;
+
+    if source.is_dir() {
+        let mut remaining = 1000usize;
+        if let Err(error) = copy_dir_recursive(&source, &destination, &mut remaining) {
+            // R3-8: 複製が途中で失敗した場合は作成途中のディレクトリを削除する
+            let _ = fs::remove_dir_all(&destination);
+            return Err(error);
+        }
+    } else {
+        fs::copy(&source, &destination).map_err(io_error)?;
+    }
+    invalidate_index(root);
+    Ok(destination)
+}
+
+fn copy_dir_recursive(
+    source: &Path,
+    destination: &Path,
+    remaining: &mut usize,
+) -> Result<(), String> {
+    if *remaining == 0 {
+        return Err("Directory is too large to duplicate.".into());
+    }
+    *remaining -= 1;
+    fs::create_dir(destination).map_err(io_error)?;
+    for entry in fs::read_dir(source).map_err(io_error)? {
+        let entry = entry.map_err(io_error)?;
+        let file_type = entry.file_type().map_err(io_error)?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let target = destination.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive(&entry.path(), &target, remaining)?;
+        } else if file_type.is_file() {
+            if *remaining == 0 {
+                return Err("Directory is too large to duplicate.".into());
+            }
+            *remaining -= 1;
+            fs::copy(entry.path(), target).map_err(io_error)?;
+        }
+    }
     Ok(())
 }
 
@@ -399,6 +555,60 @@ mod tests {
         remove(&root, &renamed).unwrap();
         assert!(!renamed.exists());
         assert!(occupied.is_dir());
+    }
+
+    #[test]
+    fn duplicate_copies_files_and_directories_with_unique_names() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let file = root.join("note.md");
+        fs::write(&file, "hello").unwrap();
+
+        let copy1 = duplicate(&root, &file).unwrap();
+        assert_eq!(copy1.file_name().unwrap(), "note copy.md");
+        assert_eq!(fs::read_to_string(&copy1).unwrap(), "hello");
+
+        let copy2 = duplicate(&root, &file).unwrap();
+        assert_eq!(copy2.file_name().unwrap(), "note copy 2.md");
+
+        let dir = root.join("folder");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "nested").unwrap();
+        let dir_copy = duplicate(&root, &dir).unwrap();
+        assert_eq!(dir_copy.file_name().unwrap(), "folder copy");
+        assert_eq!(
+            fs::read_to_string(dir_copy.join("a.txt")).unwrap(),
+            "nested"
+        );
+        assert!(duplicate(&root, &root).is_err());
+
+        // R3-8: 上限を超える大きいディレクトリの複製が失敗しても不完全な複製が残らない
+        let big = root.join("big");
+        fs::create_dir(&big).unwrap();
+        for index in 0..1005 {
+            fs::write(big.join(format!("f{index}.txt")), "x").unwrap();
+        }
+        assert!(duplicate(&root, &big).is_err());
+        assert!(!root.join("big copy").exists());
+    }
+
+    #[test]
+    fn read_image_returns_data_url_and_rejects_unknown_extensions() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let png = root.join("pixel.png");
+        fs::write(&png, b"\x89PNG\r\n\x1a\n").unwrap();
+        let image = read_image(&root, &png).unwrap();
+        assert_eq!(image.mime, "image/png");
+        assert_eq!(image.bytes, 8);
+        assert!(image.data_url.starts_with("data:image/png;base64,"));
+
+        let text = root.join("note.txt");
+        fs::write(&text, "plain").unwrap();
+        assert_eq!(
+            read_image(&root, &text).err().as_deref(),
+            Some("unsupported_file_type")
+        );
     }
 
     #[cfg(unix)]

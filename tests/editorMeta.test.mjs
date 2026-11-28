@@ -3,16 +3,30 @@ import test from 'node:test';
 import {
   defaultIndentForFile,
   detectIndentation,
+  isImageFile,
+  isJsoncFile,
   languageDisplayName,
   nextIndentSetting,
   parseGoToLineInput,
+  parseQuickOpenQuery,
 } from '../src/services/editorMeta.ts';
 
-test('languageDisplayName maps known extensions and falls back to Plain Text', () => {
+test('languageDisplayName maps known extensions, filenames, and JSONC (B5, B6)', () => {
   assert.equal(languageDisplayName('src/main.tsx'), 'TypeScript JSX');
   assert.equal(languageDisplayName('src-tauri/src/main.rs'), 'Rust');
   assert.equal(languageDisplayName('README.md'), 'Markdown');
+  assert.equal(languageDisplayName('tsconfig.json'), 'JSON with Comments');
+  assert.equal(languageDisplayName('Dockerfile'), 'Dockerfile');
+  assert.equal(languageDisplayName('Makefile'), 'Makefile');
+  assert.equal(languageDisplayName('.env.local'), 'INI / Env');
+  assert.equal(languageDisplayName('query.sql'), 'SQL');
+  assert.equal(languageDisplayName('main.cpp'), 'C++');
   assert.equal(languageDisplayName('notes.txt'), 'Plain Text');
+  assert.equal(isJsoncFile('tsconfig.app.json'), true);
+  assert.equal(isJsoncFile('package.json'), false);
+  assert.equal(isImageFile('logo.PNG'), true);
+  assert.equal(isImageFile('photo.webp'), true);
+  assert.equal(isImageFile('main.ts'), false);
 });
 
 test('detectIndentation detects tabs, 2 spaces, 4 spaces, and language defaults', () => {
@@ -37,4 +51,13 @@ test('parseGoToLineInput parses line and line:column and clamps to maxLines', ()
   assert.deepEqual(parseGoToLineInput('999,3', 50), { line: 50, column: 3 });
   assert.equal(parseGoToLineInput('0', 50), undefined);
   assert.equal(parseGoToLineInput('abc', 50), undefined);
+});
+
+test('parseQuickOpenQuery extracts file query and optional line/column (NV-02)', () => {
+  assert.deepEqual(parseQuickOpenQuery('main.tsx'), { fileQuery: 'main.tsx' });
+  assert.deepEqual(parseQuickOpenQuery('src/main.tsx:42'), { fileQuery: 'src/main.tsx', line: 42, column: 1 });
+  assert.deepEqual(parseQuickOpenQuery('src/main.tsx:42:10'), { fileQuery: 'src/main.tsx', line: 42, column: 10 });
+  assert.deepEqual(parseQuickOpenQuery('  README.md:1:5  '), { fileQuery: 'README.md', line: 1, column: 5 });
+  assert.deepEqual(parseQuickOpenQuery('main.tsx:0'), { fileQuery: 'main.tsx:0' });
+  assert.deepEqual(parseQuickOpenQuery(':12'), { fileQuery: '', line: 12, column: 1 });
 });

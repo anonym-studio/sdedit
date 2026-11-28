@@ -16,12 +16,12 @@ sdedit は、CLI ベースの AI エージェントを複数のターミナル�
 
 ## 最初に読む文書
 
-1. `docs/requirements.md` — 開発範囲
-2. `docs/phase_1_mvp.md` と `docs/phase_2.md` — 実装順序、完了条件、現在の進捗
-3. `docs/design_review_2.md` — 未解決の不具合（N 番号）と推奨する対応順
-4. 変更内容に応じて `docs/architecture.md`（責務分担）、`docs/ipc_api.md`（データモデルと IPC）、`docs/design_decisions.md`（判断の背景）、`docs/test_plan.md`（テスト項目）
+1. `docs/status.md` — 実装済みの機能、未解決の不具合、未確認の範囲
+2. `docs/requirements.md` — 製品の範囲と設計原則
+3. `docs/roadmap.md` — 今後の機能とフェーズ。提案の段階のため、指示された項目（ID）だけを実装してください。M0 の不具合修正も、指示を受けてから着手します
+4. 変更内容に応じて `docs/architecture.md`（責務分担）、`docs/ipc_api.md`（データモデルと IPC）、`docs/design_decisions.md`（判断の背景）、`docs/acceptance_criteria.md` と `docs/test_plan.md`（合格条件）、`docs/design_review_3.md`（不具合の詳細）
 
-`docs/design_review.md` は改修前の記録です。`docs/editor_enhancement.md` は未承認の提案で、指示がなければ実装しないでください。設計文書には実装と一致しない箇所があります（第2回レビュー5章）。食い違う場合はコードを確認し、報告してください。
+`docs/archive/` は過去の記録です。現在の仕様や状態の根拠にせず、更新もしません。コード中のコメントにある N 番号は `docs/archive/design_review_2.md`、機能の ID は `docs/roadmap.md` を指します。文書とコードが食い違う場合はコードを確認し、報告してください。
 
 ## ビルドと検証
 
@@ -43,7 +43,7 @@ cargo test --locked --manifest-path cli/Cargo.toml
 
 - `custom-protocol` を使う Rust のビルドは `dist/` を参照します。先に `npm run build` を実行してください。
 - 依存関係の取得にはネットワークが必要です。名前解決に失敗する場合は、サンドボックスの制限を確認し、利用者に伝えてください。
-- フロントエンドの自動テストはまだありません。画面の変更は、確認した方法と未確認の範囲を記録してください。
+- フロントエンドの単体テストは `npm run test:frontend`（Node.js の標準テストランナー、`tests/`）です。テストを追加したら `package.json` の一覧にも追加します。画面操作の自動テストはありません。画面の変更は、確認した方法と未確認の範囲を記録してください。
 
 ## コーディングスタイル
 
@@ -63,7 +63,7 @@ cargo test --locked --manifest-path cli/Cargo.toml
 
 ## テスト
 
-変更に関係する `docs/phase_1_mvp.md` の完了条件を確認してください。レイアウトやターミナルを変更した場合は、ペインの分割、ドラッグ＆ドロップ、最大化と復元、およびターミナルを 4 つ同時に起動した状態でのリサイズを確認します。ファイル同期を変更した場合は、外部編集時に未保存の変更がないバッファーが再読み込みされること、未保存の変更が保持されること、エディター自身の保存で再読み込みが発生しないことを確認してください。
+変更に関係する `docs/acceptance_criteria.md` の条件を確認してください。レイアウトやターミナルを変更した場合は、ペインの分割、ドラッグ＆ドロップ、最大化と復元、およびターミナルを 4 つ同時に起動した状態でのリサイズを確認します。ファイル同期を変更した場合は、外部編集時に未保存の変更がないバッファーが再読み込みされること、未保存の変更が保持されること、エディター自身の保存で再読み込みが発生しないことを確認してください。
 
 不具合を直す場合は、先に失敗するテストを追加します。ブラウザーの模擬 IPC で確認した結果を、デスクトップ版の確認として扱わないでください。実施していない確認は「未実施」と記録します。
 
@@ -86,7 +86,8 @@ cargo test --locked --manifest-path cli/Cargo.toml
 
 | 内容 | 文書 |
 | --- | --- |
-| 実装の進捗 | `docs/phase_1_mvp.md`、`docs/phase_2.md` |
+| 現在の実装状況、不具合の対応状況 | `docs/status.md`（追記せず、現在の状態に書き換える） |
+| ロードマップの項目の完了 | `docs/roadmap.md` の「現状」 |
 | 検証の結果 | `docs/test_results/YYYY-MM-DD_<OS>.md` |
-| 不具合の対応状況 | `docs/design_review_2.md` |
+| コマンドとイベントの変更 | `docs/ipc_api.md` |
 | 利用者向けの機能と操作 | `README.md` |

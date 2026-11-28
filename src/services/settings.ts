@@ -15,6 +15,9 @@ export type CodeTheme = (typeof codeThemes)[number];
 export const terminalThemeNames = ['dark', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
 export type TerminalThemeName = (typeof terminalThemeNames)[number];
 
+export const autoSaveModes = ['off', 'onFocusChange'] as const;
+export type AutoSaveMode = (typeof autoSaveModes)[number];
+
 export type Settings = {
   uiTheme: UiTheme;
   showStatusBar: boolean;
@@ -23,6 +26,9 @@ export type Settings = {
   editorFontFamily: string;
   editorWordWrap: boolean;
   editorRenderWhitespace: boolean;
+  editorTrimTrailingWhitespace: boolean;
+  editorInsertFinalNewline: boolean;
+  editorAutoSave: AutoSaveMode;
   fontSize: number;
   terminalFontFamily: string;
   scrollback: number;
@@ -40,6 +46,9 @@ const defaults: Settings = {
   editorFontFamily: '',
   editorWordWrap: false,
   editorRenderWhitespace: false,
+  editorTrimTrailingWhitespace: false,
+  editorInsertFinalNewline: false,
+  editorAutoSave: 'off',
   fontSize: 14,
   terminalFontFamily: '',
   scrollback: 1000,
@@ -98,6 +107,22 @@ export function checkedSettings(value: unknown): Settings {
   if (typeof editorRenderWhitespace !== 'boolean') {
     throw new Error('editorRenderWhitespace must be true or false.');
   }
+  const editorTrimTrailingWhitespace = 'editorTrimTrailingWhitespace' in record
+    ? record.editorTrimTrailingWhitespace
+    : defaults.editorTrimTrailingWhitespace;
+  if (typeof editorTrimTrailingWhitespace !== 'boolean') {
+    throw new Error('editorTrimTrailingWhitespace must be true or false.');
+  }
+  const editorInsertFinalNewline = 'editorInsertFinalNewline' in record
+    ? record.editorInsertFinalNewline
+    : defaults.editorInsertFinalNewline;
+  if (typeof editorInsertFinalNewline !== 'boolean') {
+    throw new Error('editorInsertFinalNewline must be true or false.');
+  }
+  const editorAutoSave = 'editorAutoSave' in record ? record.editorAutoSave : defaults.editorAutoSave;
+  if (typeof editorAutoSave !== 'string' || !autoSaveModes.includes(editorAutoSave as AutoSaveMode)) {
+    throw new Error(`Choose one of ${autoSaveModes.join(', ')} for auto save.`);
+  }
   const terminalFontFamily = 'terminalFontFamily' in record
     ? checkFontFamily(record.terminalFontFamily, 'Terminal font family')
     : defaults.terminalFontFamily;
@@ -124,6 +149,9 @@ export function checkedSettings(value: unknown): Settings {
     editorFontFamily,
     editorWordWrap,
     editorRenderWhitespace,
+    editorTrimTrailingWhitespace,
+    editorInsertFinalNewline,
+    editorAutoSave: editorAutoSave as AutoSaveMode,
     fontSize,
     terminalFontFamily,
     scrollback,

@@ -90,14 +90,82 @@ pub(crate) async fn git_set_staged(
 ) -> Result<(), String> {
     let root = trusted_root(&workspace)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let workspace = app.state::<Workspace>();
-        let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
-        if current_root.as_ref() != Some(&root) {
-            return Err("The workspace has changed.".into());
+        {
+            let workspace = app.state::<Workspace>();
+            let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+            if current_root.as_ref() != Some(&root) {
+                return Err("The workspace has changed.".into());
+            }
         }
         git::set_staged(&root, &file_path, staged)?;
         let _ = app.emit("git:changed", &root);
         Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn git_commit(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    message: String,
+) -> Result<(), String> {
+    let root = trusted_root(&workspace)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let workspace = app.state::<Workspace>();
+            let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+            if current_root.as_ref() != Some(&root) {
+                return Err("The workspace has changed.".into());
+            }
+        }
+        git::commit(&root, &message)?;
+        let _ = app.emit("git:changed", &root);
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn git_discard(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    file_path: PathBuf,
+    untracked: bool,
+) -> Result<bool, String> {
+    let root = trusted_root(&workspace)?;
+    let check_root = root.clone();
+    let check_path = file_path.clone();
+    let actually_untracked =
+        tauri::async_runtime::spawn_blocking(move || git::is_untracked(&check_root, &check_path))
+            .await
+            .map_err(|error| error.to_string())??;
+    let action = if actually_untracked {
+        "Delete this untracked file permanently?"
+    } else {
+        "Discard all unstaged changes in this file?"
+    };
+    if !app
+        .dialog()
+        .message(format!("{action}\n\n{}", file_path.display()))
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+    {
+        return Ok(false);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let workspace = app.state::<Workspace>();
+            let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+            if current_root.as_ref() != Some(&root) {
+                return Err("The workspace has changed.".into());
+            }
+        }
+        git::discard(&root, &file_path, untracked)?;
+        let _ = app.emit("git:changed", &root);
+        Ok(true)
     })
     .await
     .map_err(|error| error.to_string())?

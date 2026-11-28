@@ -13,6 +13,15 @@ pub(crate) async fn fs_read_file(
     files::read(root.as_deref().ok_or("No workspace is open.")?, &path)
 }
 
+#[tauri::command]
+pub(crate) async fn fs_read_image(
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<files::ImageFile, String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::read_image(root.as_deref().ok_or("No workspace is open.")?, &path)
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub(crate) enum ExpectedRevision {
@@ -56,6 +65,15 @@ pub(crate) async fn fs_rename(
 ) -> Result<(), String> {
     let root = workspace.0.lock().map_err(|error| error.to_string())?;
     files::rename(root.as_deref().ok_or("No workspace is open.")?, &from, &to)
+}
+
+#[tauri::command]
+pub(crate) async fn fs_copy(
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<PathBuf, String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::duplicate(root.as_deref().ok_or("No workspace is open.")?, &path)
 }
 
 #[tauri::command]

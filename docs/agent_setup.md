@@ -39,7 +39,7 @@ npm ci
 npm run check
 ```
 
-`npm run check` は、フロントエンドのビルド、`cargo fmt --check`、`cargo clippy`、`cargo test` を `wsctl` とデスクトップの両方で実行し、最後に結果を一覧にします。1件でも失敗すると終了コードは0以外です。clippy の警告は失敗にしません。
+`npm run check` は、フロントエンドのビルドと単体テスト、`cargo fmt --check`、`cargo clippy`、`cargo test` を `wsctl` とデスクトップの両方で実行し、最後に結果を一覧にします。1件でも失敗すると終了コードは0以外です。clippy の警告は失敗にしません。
 
 ## 4. 権限とサンドボックス
 
@@ -69,14 +69,13 @@ git worktree add ../sdedit-<作業名> -b <ブランチ名>
 
 2026-11-28 に macOS（Node.js 22.22.1、Rust 1.95.0）で確認した。
 
-- `npm run check` は7段階すべて成功した。テストは29件（CLI 1、デスクトップ28）。デスクトップの clippy 警告3件は残っている。
-- `cargo` が見つからない状態で実行し、Rust の6段階が失敗として一覧に出て、終了コードが1になることを確認した。
-- npm を経由せずに実行すると、使い方を表示して終了コード2になる。
+- `npm run check` は8段階（フロントエンドのビルドとテスト、整形確認2件、clippy 2件、テスト2件）がすべて成功した。テストは72件（フロントエンド32、CLI 1、デスクトップ39）。clippy の警告4件は残っている。
+- 段階を追加する前の版で、`cargo` が見つからない状態では Rust の段階が失敗として一覧に出て、終了コードが1になること、npm を経由せずに実行すると終了コード2になることを確認した。
 
 残り:
 
 - Windows と Linux での `npm run check` は未実行。
-- CI（`.github/workflows/`）は個別のコマンドを実行している。`npm run check` への統一は、CI を一度通してから検討する。
+- CI（`.github/workflows/`）は個別のコマンドを実行している。`npm run check` への統一は、CI の不具合（[現状](status.md) の R3-1、R3-2）を直してから検討する。
 - 画面の自動テストは未整備（[テスト計画](test_plan.md) 7章）。
 
 ## 参考資料
