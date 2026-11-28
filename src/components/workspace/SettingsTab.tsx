@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import {
+  agentHookTemplates,
+  formatLineDiffPreview,
+  mergeJsonHookPreview,
+  type AgentHookPresetId,
+} from '../../services/agentHooks';
+import {
   getSettings,
   saveSettings,
   terminalSettingLimits,
@@ -51,6 +57,9 @@ export function SettingsTab() {
   const [trustedFolders, setTrustedFolders] = useState<string[]>([]);
   const [capturingShortcut, setCapturingShortcut] = useState<CommandShortcutId>();
   const [, setShortcutVersion] = useState(0);
+  const [hookPreset, setHookPreset] = useState<AgentHookPresetId>('claude-code');
+  const [existingHookText, setExistingHookText] = useState('');
+  const [hookCopied, setHookCopied] = useState(false);
 
   useEffect(() => subscribeShortcuts(() => setShortcutVersion(v => v + 1)), []);
   useEffect(() => {
@@ -346,6 +355,71 @@ export function SettingsTab() {
             )}
           </section>
         )}
+
+        <section className="settings-group" aria-label={labels.agentHooksSection}>
+          <h3>{labels.agentHooksSection}</h3>
+          <p className="settings-status">{labels.agentHooksNotice}</p>
+          {(() => {
+            const template = agentHookTemplates.find(item => item.id === hookPreset) ?? agentHookTemplates[0];
+            const merged = template.format === 'json'
+              ? mergeJsonHookPreview(existingHookText, template.snippet)
+              : `${existingHookText ? `${existingHookText.trimEnd()}\n` : ''}${template.snippet}\n`;
+            const diff = formatLineDiffPreview(existingHookText, merged);
+            return (
+              <div className="agent-hooks-box">
+                <div className="settings-grid">
+                  <label>
+                    <span>Agent</span>
+                    <select
+                      value={hookPreset}
+                      onChange={event => {
+                        setHookPreset(event.target.value as AgentHookPresetId);
+                        setHookCopied(false);
+                      }}
+                    >
+                      {agentHookTemplates.map(item => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>{labels.agentHooksTarget}</span>
+                    <input readOnly value={template.targetPath} />
+                  </label>
+                </div>
+                <p className="settings-status">
+                  {language === 'ja' ? template.descriptionJa : template.descriptionEn}
+                </p>
+                <textarea
+                  rows={4}
+                  spellCheck={false}
+                  placeholder={labels.agentHooksExistingPlaceholder}
+                  value={existingHookText}
+                  onChange={event => {
+                    setExistingHookText(event.target.value);
+                    setHookCopied(false);
+                  }}
+                />
+                <label className="settings-json-field">
+                  <span>{labels.agentHooksDiffPreview}</span>
+                  <pre className="agent-hooks-diff">{diff}</pre>
+                </label>
+                <div className="dialog-actions">
+                  {hookCopied && <span className="settings-status" role="status">{labels.agentHooksCopied}</span>}
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(merged).then(() => setHookCopied(true)).catch(() => undefined);
+                    }}
+                  >
+                    {labels.agentHooksCopySnippet}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+        </section>
 
         <section className="settings-group" aria-label={labels.shortcuts}>
           <h3>{labels.shortcuts}</h3>

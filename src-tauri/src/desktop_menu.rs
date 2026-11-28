@@ -88,14 +88,21 @@ pub fn build_for_language(app: &AppHandle, ja: bool) -> tauri::Result<Menu<Wry>>
         .build()?;
     let terminal = SubmenuBuilder::new(app, t("Terminal", "ターミナル"))
         .text("terminal", t("New Terminal", "新しい端末"))
-        .text("next-attention", t("Next Terminal Notification", "次の端末通知"))
+        .text("terminal-status", t("Terminal Status", "端末の状態一覧"))
+        .text(
+            "next-attention",
+            t("Next Terminal Notification", "次の端末通知"),
+        )
         .build()?;
     let window = SubmenuBuilder::new(app, t("Window", "ウィンドウ"))
         .minimize()
         .separator()
         .text("split-right", t("Split Right", "右に分割"))
         .text("split-below", t("Split Below", "下に分割"))
-        .text("previous-pane", t("Focus Previous Pane", "前のペインへ移動"))
+        .text(
+            "previous-pane",
+            t("Focus Previous Pane", "前のペインへ移動"),
+        )
         .text("next-pane", t("Focus Next Pane", "次のペインへ移動"))
         .text(
             "zoom-pane",
@@ -117,8 +124,8 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "save-all" | "close-tab" | "toggle-explorer" | "toggle-status-bar"
         | "toggle-word-wrap" | "toggle-whitespace" | "go-to-line" | "zoom-in" | "zoom-out"
         | "zoom-reset" | "navigate-back" | "navigate-forward" | "search" | "diff" | "problems"
-        | "output" | "terminal" | "next-attention" | "split-right" | "split-below"
-        | "previous-pane" | "next-pane" | "zoom-pane" | "about" => {
+        | "output" | "terminal" | "terminal-status" | "next-attention" | "split-right"
+        | "split-below" | "previous-pane" | "next-pane" | "zoom-pane" | "about" => {
             let _ = app.emit("desktop:menu-action", id);
         }
         _ => {}

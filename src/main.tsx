@@ -113,6 +113,7 @@ const workspaceCommands = [
   'quick-open',
   'toggle-explorer',
   'terminal',
+  'terminal-status',
   'next-attention',
   'search',
   'diff',

@@ -247,7 +247,10 @@ mod tests {
         assert!(list[0].allow_enter);
         assert!(!list[1].allow_enter);
 
-        assert_eq!(control.resolve_by_title(&active, "agent[31m-1").unwrap(), "a");
+        assert_eq!(
+            control.resolve_by_title(&active, "agent[31m-1").unwrap(),
+            "a"
+        );
         assert!(control.resolve_by_title(&active, "agent-2").is_err());
         assert!(control.resolve_by_title(&active, "missing").is_err());
 

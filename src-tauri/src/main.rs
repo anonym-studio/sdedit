@@ -217,7 +217,9 @@ fn verify_control_origin(
     {
         let sessions = app.state::<PtyManager>().active_session_pids();
         let sender = core::terminal_control::resolve_sender_session(peer_pid, &sessions)
-            .ok_or_else(|| "Only processes running inside an sdedit terminal may run this command.".to_owned())?;
+            .ok_or_else(|| {
+                "Only processes running inside an sdedit terminal may run this command.".to_owned()
+            })?;
         Ok(Some(sender))
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]

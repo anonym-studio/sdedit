@@ -14,6 +14,7 @@ import { Channel, errorMessage, getCurrentWebview, invoke, listen } from '../../
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
+import type { TerminalLifecycleState, TerminalStatusStore } from '../../services/terminalStatus';
 import type { TerminalColor } from '../../services/workspaceState';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
@@ -33,7 +34,7 @@ const emptyAttention = new Map<string, Attention>();
 const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; statuses?: TerminalStatusStore; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
   const labels = useDisplayLanguage();
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
@@ -103,6 +104,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
   const attention = useSyncExternalStore(
     params.attention?.subscribe ?? noSubscription, params.attention?.getSnapshot ?? noAttention,
   ).get(api.id);
+  const terminalStatus = useSyncExternalStore(
+    params.statuses?.subscribe ?? noSubscription,
+    () => params.statuses?.getSnapshot().get(api.id),
+  );
 
   useEffect(() => {
     const element = host.current!;
@@ -191,6 +196,14 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
 
     function notify(kind: Attention['kind'], message: string) {
+      const nextState: TerminalLifecycleState = kind === 'notice' ? 'waiting' : kind === 'completed' ? 'completed' : 'error';
+      params.statuses?.upsert({
+        panelId: api.id,
+        sessionId,
+        title: api.title || 'Terminal',
+        state: nextState,
+        reason: message,
+      });
       const focused = document.hasFocus();
       if (api.isActive && api.isGroupActive && focused) return;
       params.attention?.set(api.id, { kind, message });
@@ -211,6 +224,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       const custom = customTitleRef.current;
       const label = custom || [processName || shellTitle || 'Terminal', terminalCwd].filter(Boolean).join(' · ');
       if (api.title !== label) api.setTitle(label);
+      params.statuses?.updateTitle(api.id, label);
       if (window.__TAURI__) {
         void invoke('set_terminal_title', { sessionId, title: custom || label }).catch(() => undefined);
       }
@@ -248,6 +262,13 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     const metadataTimer = window.setInterval(() => { void refreshMetadata(); }, 1000);
     updateTitle();
+    params.statuses?.upsert({
+      panelId: api.id,
+      sessionId,
+      title: api.title || 'Terminal',
+      state: 'running',
+      reason: params.launch ? `Launched ${params.launch.program}` : 'Terminal started',
+    });
     
     const enqueue = (command: string, args: object) => {
       operations = operations.then(async () => {
@@ -494,6 +515,15 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       terminal.onData(data => {
         if (ready) {
           enqueue('pty_write', { data });
+          if (data.includes('\r')) {
+            params.statuses?.upsert({
+              panelId: api.id,
+              sessionId,
+              title: api.title || 'Terminal',
+              state: 'running',
+              reason: 'Input submitted',
+            });
+          }
         } else if (!exited && !disposed && !startupFailed && startupInputLength + data.length <= 65536) {
           startupInput.push(data);
           startupInputLength += data.length;
@@ -553,6 +583,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       disposed = true;
       unsubscribeSettings();
       params.attention?.set(api.id);
+      params.statuses?.remove(api.id);
       window.removeEventListener('focus', acknowledge);
       resize.disconnect();
       window.clearInterval(metadataTimer);
@@ -654,8 +685,23 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         </button>
       </div>
     )}
-    {(allowEnter || details?.gitWorktree || details?.gitBranch || Boolean(details?.ports?.length)) &&
+    {(terminalStatus || allowEnter || details?.gitWorktree || details?.gitBranch || Boolean(details?.ports?.length)) &&
       <div className="terminal-details" aria-label="Terminal details">
+        {terminalStatus && (
+          <span
+            className="terminal-state-badge"
+            data-state={terminalStatus.state}
+            title={terminalStatus.reason}
+          >
+            {terminalStatus.state === 'running'
+              ? labels.terminalStateRunning
+              : terminalStatus.state === 'waiting'
+                ? labels.terminalStateWaiting
+                : terminalStatus.state === 'completed'
+                  ? labels.terminalStateCompleted
+                  : labels.terminalStateError}
+          </span>
+        )}
         {allowEnter && (
           <button
             type="button"
