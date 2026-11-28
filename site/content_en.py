@@ -425,7 +425,8 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Open files that are not UTF-8, such as Shift_JIS, EUC-JP, or UTF-16</td><td>Convert them to UTF-8 with another tool.</td></tr>
 <tr><td>Edit files over 1 MiB</td><td>The first 1 MiB is shown read-only.</td></tr>
 <tr><td>Open a file outside the opened folder</td><td>Open the folder that contains it.</td></tr>
-<tr><td>Recover unsaved content over about 512 KiB after a forced quit</td><td>A warning is shown in the editor. Save early.</td></tr>
+<tr><td>Persist custom extension-to-language or line-ending associations</td><td>Manual changes from the status bar apply only while that tab is open (use <code>.editorconfig</code> for persistent line endings).</td></tr>
+<tr><td>Recover unsaved content over about 512 KiB (or beyond the 20 most recent files) after a forced quit</td><td>A warning is shown in the editor. Save early.</td></tr>
 <tr><td>Share undo history between two views of one file</td><td>Undo in the view where you made the edit.</td></tr>
 <tr><td>Minimap, custom snippets, Emmet, Vim keys, spell check</td><td>No substitute in the app.</td></tr>
 <tr><td>Rename matching opening and closing tags together</td><td>Only automatic closing tags, for example in HTML.</td></tr>
@@ -433,19 +434,21 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
                 ('language', 'Language features and formatting', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
 <tr><td>Syntax highlighting for some languages such as Less</td><td>These open as plain text.</td></tr>
 <tr><td>Type or semantic diagnostics, definitions, references, and rename outside TypeScript / JavaScript (no language server support)</td><td>Run compilers and linters in a terminal.</td></tr>
-<tr><td>Automatic TS / JS import updates when files are renamed</td><td>Edit by hand and check Problems.</td></tr>
+<tr><td>Multi-file TS / JS quick fixes, organize-imports / fix-all on save, or automatic import updates on file rename</td><td>Single-file quick fixes work with <kbd>Cmd/Ctrl+.</kbd>. For other edits, adjust by hand and check Problems.</td></tr>
 <tr><td>Formatting other than TS / JS, or running Prettier, ESLint, <code>rustfmt</code>, <code>gofmt</code>, and similar</td><td>Run them in a terminal. Changed files reload.</td></tr>
 <tr><td>Workspace symbol search, breadcrumbs, outline view</td><td>Use text search. TS / JS files have a symbol list.</td></tr>
 <tr><td>JSON / YAML schema validation</td><td>No substitute in the app.</td></tr>
 </tbody></table>'''),
                 ('git', 'Diffs and Git', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
-<tr><td>Syntax highlighting in diffs</td><td>Unified and side-by-side diffs with inline highlights are available.</td></tr>
+<tr><td>Direct editing inside diffs, syntax highlighting in diffs, or virtual scrolling for very large diffs</td><td>Unified and side-by-side diffs are read-only. Click a line number to jump to that line in the editor.</td></tr>
+<tr><td>Comparing against the index in the editor Git gutter, inline diff popups before reverting, or gutter markers on files over 4,000 lines</td><td>The gutter compares against <code>HEAD</code>. Clicking a marker reverts the hunk and can be undone with <kbd>Cmd/Ctrl+Z</kbd>.</td></tr>
 <tr><td>A view for resolving merge conflicts</td><td>Edit the conflict markers in the editor.</td></tr>
 <tr><td>Create or switch branches, fetch, pull, push, merge, stash</td><td>Use <a href="{manual}git-and-trust/#limits">git in a terminal</a>.</td></tr>
 <tr><td>Commit history, blame, file history</td><td>Use git in a terminal.</td></tr>
 <tr><td>Stage lines or ranges</td><td>Stage per file or all workspace changes, or use a terminal.</td></tr>
 </tbody></table>'''),
                 ('files', 'Files and workspaces', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
+<tr><td><kbd>Cmd/Ctrl+X</kbd> / <kbd>Cmd/Ctrl+V</kbd> file move/paste in Explorer, pasting files with the OS file manager, or overwrite prompts on drag-move conflicts</td><td>Use Cut / Copy / Paste in the context menu or drag-and-drop (name collisions return an error instead of overwriting).</td></tr>
 <tr><td>Delete or duplicate several items at once</td><td>Work on one item at a time (drag move and cut/copy/paste support multiple selections).</td></tr>
 <tr><td>Add or open files and folders by dropping them from the OS</td><td>Dropping on a terminal types the path. Use Open Folder for folders.</td></tr>
 <tr><td>Several windows, or several folders open at once</td><td>Switch folders in the single window.</td></tr>
@@ -466,7 +469,8 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Save several shell or startup profiles and pick one</td><td>You can set one default shell.</td></tr>
 <tr><td>Restore running processes and scrollback after a restart</td><td>A new shell opens with the same directory, name, and color.</td></tr>
 <tr><td>Detect that a program is waiting when it sends no signal</td><td>Notify through <a href="{manual}terminals-and-agents/#hooks">hooks</a>.</td></tr>
-<tr><td>Read another terminal’s output with <code>wsctl</code></td><td>State lookup and waiting (<code>status</code> / <code>wait</code>), sending, and notifications are available.</td></tr>
+<tr><td>Read another terminal’s output or notification body (<code>reason</code>) with <code>wsctl</code></td><td>Excluded to protect secrets. State lookup and waiting (<code>status</code> / <code>wait</code>), sending, and notifications are available.</td></tr>
+<tr><td>Install the agent skill to custom paths, uninstall it from the app, or auto-edit agent hook configs</td><td>The skill installs to five fixed locations with confirmation; hook configs are copied from the preview and applied by hand.</td></tr>
 <tr><td>A timeline of agent changes, checkpoints to restore, or tracking of unreviewed changes</td><td>Use Git commits and diffs.</td></tr>
 <tr><td>Comment on diff or editor lines and send the comments to an agent</td><td>Paste into a terminal, or drop files on it.</td></tr>
 <tr><td>Open terminal search with a key on Windows / Linux</td><td>Use the terminal body context menu.</td></tr>
