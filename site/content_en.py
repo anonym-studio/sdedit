@@ -110,7 +110,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <p>Git features also need the <code>git</code> command.</p>'''),
                 ('language', 'Switch the display language', '''<p>The interface starts in English. To use Japanese:</p>
 <ol><li>Press the Settings button at the right end of the toolbar.</li><li>Choose <strong>日本語</strong> under <strong>Language</strong>.</li><li>Press <strong>Save Settings</strong>.</li></ol>
-<p>Menus, confirmation dialogs, and the main screens change to Japanese. Some tab titles and editor buttons stay in English.</p>'''),
+<p>Menus, confirmation dialogs, tabs, and buttons switch to Japanese (some error messages remain in English).</p>'''),
                 ('open-folder', 'Open a folder', '''<p>Choose <strong>Open Folder…</strong> on the start screen, or reopen one of up to eight recent folders.</p>
 <figure><img src="{assets}/img/img01.webp" alt="Start screen with the Open Folder button and recent folders" loading="lazy"><figcaption>Start screen on macOS</figcaption></figure>
 <p>You can also pass a folder on the command line. If sdedit is already running, that window opens the folder and comes to the front. It asks before closing running terminals.</p>
