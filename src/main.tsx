@@ -117,6 +117,7 @@ const workspaceCommands = [
   'problems',
   'output',
   'save',
+  'save-as',
   'save-all',
   'go-to-line',
   'navigate-back',

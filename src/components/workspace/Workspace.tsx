@@ -563,6 +563,18 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     switch (action) {
       case 'restore-closed-tab': restoreClosedTab(); break;
       case 'save': void panel?.params?.file?.save(); break;
+      case 'save-as': {
+        const doc: EditorDocument | undefined = panel?.params?.file;
+        if (doc) {
+          void doc.saveAs().then(savedPath => {
+            if (savedPath && (!root || workspacePathContains(root, savedPath))) {
+              const name = savedPath.split(/[/\\]/).at(-1) ?? savedPath;
+              openFile({ path: savedPath, name });
+            }
+          });
+        }
+        break;
+      }
       case 'save-all':
         for (const document of openDocuments()) {
           if (document.getSnapshot().dirty) void document.save();

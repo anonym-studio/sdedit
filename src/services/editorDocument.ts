@@ -1,5 +1,6 @@
 import { ChangeSet, Text } from '@codemirror/state';
 import type { EditorConfigProps } from './editorConfig';
+import { clearHotExitDraft, readHotExitDraft, renameHotExitDraft, saveHotExitDraft } from './hotExit';
 import { getSettings } from './settings';
 import { errorMessage, invoke } from './tauriBridge';
 import { computeTextChanges } from './textDiff';
@@ -87,6 +88,7 @@ export class EditorDocument {
   // 名前変更時に未保存内容と編集状態を保ったまま新パスへ追従する（N14）
   rename(nextPath: string) {
     if (this.currentPath === nextPath) return;
+    renameHotExitDraft(this.currentPath, nextPath);
     this.currentPath = nextPath;
     if (this.snapshot.diskMissing || this.snapshot.diskChanged) {
       this.update({ diskChanged: false, diskMissing: false, error: undefined });
@@ -129,6 +131,21 @@ export class EditorDocument {
     try {
       const file = await invoke<FileContent>('fs_read_file', { path: this.path });
       this.applyDiskContent(file.content, file.revision, file.readOnly, file.truncated, file.totalBytes);
+      // ED-06: 未保存の退避内容があれば復元し、ディスクが変わっていれば競合として示す
+      if (!file.readOnly) {
+        const draft = readHotExitDraft(this.path);
+        if (draft && draft.content !== this.savedContent) {
+          const diskChanged = draft.baseRevision !== this.revision;
+          this.update({
+            content: draft.content,
+            dirty: true,
+            diskChanged,
+            error: diskChanged ? 'Restored unsaved edits, but the file changed on disk.' : undefined,
+          });
+        } else if (draft) {
+          clearHotExitDraft(this.path);
+        }
+      }
     } catch (error) {
       this.update({ loading: false, error: errorMessage(error) });
     }
@@ -199,6 +216,7 @@ export class EditorDocument {
       if (this.snapshot.dirty && (!discard || previousContent !== this.snapshot.content)) {
         this.update({ diskChanged: true, diskMissing: false, error: 'The file changed on disk. Your edits are still in this tab.' });
       } else {
+        clearHotExitDraft(this.path);
         this.applyDiskContent(file.content, file.revision, file.readOnly, file.truncated, file.totalBytes);
       }
     } catch (error) {
@@ -215,8 +233,33 @@ export class EditorDocument {
 
   edit(changes: ChangeSet, content: string, source: object | undefined) {
     if (this.snapshot.readOnly) return;
-    this.update({ content, dirty: content !== this.savedContent });
+    const dirty = content !== this.savedContent;
+    this.update({ content, dirty });
+    if (dirty) saveHotExitDraft(this.path, content, this.revision);
+    else clearHotExitDraft(this.path);
     for (const listener of this.viewListeners) listener(changes, source);
+  }
+
+  async saveAs(): Promise<string | null> {
+    if (!this.snapshot.loaded) return null;
+    try {
+      const target = await invoke<string | null>('pick_document_copy', { path: this.path });
+      if (!target) return null;
+      await invoke('fs_write_file', {
+        path: target,
+        content: this.bom + this.snapshot.content.replaceAll('\n', this.newline),
+        expectedRevision: null,
+      });
+      return target;
+    } catch (error) {
+      const message = errorMessage(error);
+      this.update({
+        error: message === 'conflict'
+          ? 'That destination file already exists. Choose a new file name.'
+          : message,
+      });
+      return null;
+    }
   }
 
   save(): Promise<boolean> {
@@ -294,8 +337,11 @@ export class EditorDocument {
       });
       this.revision = revision;
       this.savedContent = content;
+      const stillDirty = this.snapshot.content !== content;
+      if (stillDirty) saveHotExitDraft(this.path, this.snapshot.content, revision);
+      else clearHotExitDraft(this.path);
       this.update({
-        dirty: this.snapshot.content !== content,
+        dirty: stillDirty,
         mixedLineEndings: false,
         diskChanged: false,
         diskMissing: false,
@@ -327,7 +373,11 @@ export class EditorDocument {
     try {
       const choice = await invoke<'save' | 'discard' | 'cancel'>('confirm_document_close', { name });
       if (choice === 'save') return await this.save() && !this.snapshot.dirty;
-      return choice === 'discard';
+      if (choice === 'discard') {
+        clearHotExitDraft(this.path);
+        return true;
+      }
+      return false;
     } catch (error) {
       this.update({ error: errorMessage(error) });
       return false;
