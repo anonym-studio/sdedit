@@ -1,0 +1,97 @@
+# macOS の署名と公証（リリース）
+
+リリース用ワークフロー（[release.yml](../.github/workflows/release.yml)）の `sign-macos` ジョブが、macOS のアプリを Developer ID で署名し、Apple の公証を受けてから公開します。ローカルのビルドは [README](../README.md) を参照してください。
+
+## 1. 仕組み
+
+| ジョブ | 内容 | 署名の鍵 |
+| --- | --- | --- |
+| `build` | 3 OS の検証とビルド。macOS はアドホック署名の成果物 `unsigned-macos` を作る | 使わない |
+| `sign-macos` | [sign-macos.sh](../scripts/sign-macos.sh) で署名、公証、ステープルを行う。npm と cargo の依存コードは実行しない | Environment `release-signing` の承認後に使う |
+| `publish` | 署名済みの成果物を公開する。`unsigned-macos` は公開しない | 使わない |
+
+シークレットが足りない、署名できない、公証が通らない場合は、`sign-macos` が失敗し、リリースは公開されません。
+
+## 2. 初回の設定
+
+リポジトリの管理者が一度だけ行います。**ワークフローを `main` にマージする前に Environment を作成してください。** 先に実行すると、保護のない同名の Environment が作られます。
+
+### 2.1 Environment の作成
+
+GitHub の `Settings → Environments` で `release-signing` を作成し、次を設定します。
+
+- `Required reviewers`: 承認者を指定する
+- `Deployment branches and tags`: `Selected branches and tags` にして、ブランチ `main` とタグ `v*` を追加する
+
+`gh` で作成する場合は、次を実行します。実行した利用者が承認者になります。
+
+```sh
+repo=anonym-studio/sdedit
+user_id=$(gh api user -q .id)
+printf '{"reviewers":[{"type":"User","id":%s}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$user_id" |
+  gh api -X PUT "repos/$repo/environments/release-signing" --input -
+gh api -X POST "repos/$repo/environments/release-signing/deployment-branch-policies" -f name=main -f type=branch
+gh api -X POST "repos/$repo/environments/release-signing/deployment-branch-policies" -f name='v*' -f type=tag
+```
+
+### 2.2 証明書の書き出し
+
+1. 「キーチェーンアクセス」で「自分の証明書」を開く。
+2. `Developer ID Application` の証明書（秘密鍵を含む）だけを選び、`.p12` 形式で書き出す。
+3. 他で使っていないパスワードを設定する。
+4. 書き出し先はリポジトリの外にする。
+
+### 2.3 シークレットの登録
+
+Environment のシークレットとして登録します。リポジトリ全体のシークレットにはしません。
+
+| 名前 | 内容 |
+| --- | --- |
+| `APPLE_CERTIFICATE` | `.p12` を base64 にした文字列 |
+| `APPLE_CERTIFICATE_PASSWORD` | `.p12` のパスワード |
+| `APPLE_SIGNING_IDENTITY` | 証明書の名前（`Developer ID Application: …`）または SHA-1 |
+| `APPLE_API_KEY` | App Store Connect API のキー ID |
+| `APPLE_API_ISSUER` | 同じキーの Issuer ID |
+| `APPLE_API_KEY_P8` | API キーのファイル（`.p8`）の内容 |
+
+値がシェルの履歴に残らないように、標準入力で渡します。自分の端末で実行してください。
+
+```sh
+source <署名用の環境変数ファイル>
+repo=anonym-studio/sdedit
+set_secret() { gh secret set "$1" --env release-signing --repo "$repo"; }
+
+base64 -i <書き出した.p12> | set_secret APPLE_CERTIFICATE
+set_secret APPLE_CERTIFICATE_PASSWORD            # 入力を求められる
+printf '%s' "$APPLE_SIGNING_IDENTITY" | set_secret APPLE_SIGNING_IDENTITY
+printf '%s' "$APPLE_API_KEY" | set_secret APPLE_API_KEY
+printf '%s' "$APPLE_API_ISSUER" | set_secret APPLE_API_ISSUER
+set_secret APPLE_API_KEY_P8 < "$APPLE_API_KEY_PATH"
+
+gh secret list --env release-signing --repo "$repo"   # 名前だけが表示される
+```
+
+登録後、書き出した `.p12` は削除するか、安全な場所に保管します。
+
+## 3. 公開せずに確認する
+
+`dry_run` を指定すると、ビルドと署名だけを行い、タグとリリースは作りません。
+
+```sh
+gh workflow run release.yml --repo anonym-studio/sdedit --ref main -f dry_run=true
+```
+
+1. 実行画面で `release-signing` を承認する。
+2. 成功後、成果物 `release-macos-arm64` を取得して展開する。
+3. `spctl --assess --type execute -vv sdedit.app` が `accepted` と `source=Notarized Developer ID` を表示することを確認する。
+4. 別の Mac でダウンロードして起動し、端末が動くことを確認する。
+
+## 4. リリース時の操作
+
+起動の方法は [CONTRIBUTING.md](../CONTRIBUTING.md) の「リリース運用」と同じです。ビルドの後に承認待ちになるので、対象のコミットとワークフローの変更内容を確認してから承認します。
+
+## 5. 鍵の管理
+
+- 証明書の期限が切れた、または作り直した場合は、`APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY` を更新する。
+- 鍵の漏えいが疑われる場合は、Apple Developer と App Store Connect で証明書と API キーを失効させ、シークレットを入れ替える。
+- `release.yml` と `sign-macos.sh` の変更は、署名の鍵を扱う変更としてレビューする。
