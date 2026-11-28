@@ -20,7 +20,7 @@
 
 ### 次の取り組み
 
-1. **ドキュメント整備**: GitHub Pages による製品ページ・オンラインマニュアル（日英）の公開方針を [product_site_plan.md](product_site_plan.md) に整理し、整備を進める。
+1. **ドキュメント整備**: GitHub Pages 用の日英製品ページ・マニュアル 6 章を実装し、ローカルで表示確認済み。Pages の設定と公開後確認は未実施（[公開計画](product_site_plan.md)）。
 2. **次期開発（別ブランチ）**: `v0.1.1` 公開物の実機確認（`RL-04`）と性能計測（PF01/PF02）、M2（エディタ機能拡充）および正式名称・アイコン（`RL-07`）の検討。
 3. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](release_signing.md)）。
 
