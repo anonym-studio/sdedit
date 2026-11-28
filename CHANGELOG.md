@@ -6,6 +6,8 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-28
+
 ### 追加
 
 - エージェント用スキル（`skills/wsctl-terminals/SKILL.md`）と、アプリ（コマンドパレット／Terminal メニュー／設定画面）から安全に確認・インストールできる機能（A2 / A3）。
@@ -68,6 +70,7 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 - 設定画面、テーマ、主な操作のキー割り当て変更、About ダイアログ、エラーログ。
 - MIT License。
 
-[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/anonym-studio/sdedit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/anonym-studio/sdedit/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/anonym-studio/sdedit/releases/tag/v0.1.0
