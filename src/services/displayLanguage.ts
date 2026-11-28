@@ -285,6 +285,13 @@ const english = {
   closeResults: 'Close Results',
   changeIndentation: 'Change indentation',
   noMatchingFiles: 'No matching files',
+  quickFix: 'Quick Fix',
+  noQuickFixes: 'No quick fixes available at cursor.',
+  unifiedDiff: 'Unified',
+  sideBySideDiff: 'Side by Side',
+  previousChange: 'Previous Change',
+  nextChange: 'Next Change',
+  revertChange: 'Revert Change',
 };
 
 const japanese: Record<keyof typeof english, string> = {
@@ -571,6 +578,13 @@ const japanese: Record<keyof typeof english, string> = {
   closeResults: '結果を閉じる',
   changeIndentation: 'インデントを変更',
   noMatchingFiles: '一致するファイルがありません',
+  quickFix: 'クイックフィックス',
+  noQuickFixes: 'カーソル位置で利用できるクイックフィックスはありません。',
+  unifiedDiff: '統合表示',
+  sideBySideDiff: '左右比較',
+  previousChange: '前の変更',
+  nextChange: '次の変更',
+  revertChange: 'この変更を戻す',
 };
 
 export function getDisplayLanguage() {

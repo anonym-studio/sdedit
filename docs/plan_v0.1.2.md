@@ -292,6 +292,11 @@ Run `wsctl ping`. If `APP_PANE_ID` is empty or the command fails, do not use thi
 | E1 | Git Changes の状態付きファイル一覧と一括ステージ／解除を Git の章へ追記（`site/content_*.py`） |
 | E2 | 「現在できないこと」の言語・改行コード手動切替を外し、エディタの章へ追記（`site/content_*.py`、`README.md`） |
 | E3 / E4 | 対応言語一覧（PHP / SCSS / Sass / Vue / Svelte / C# / Swift / Kotlin）とインデントガイド設定を追記（`site/content_*.py`、`README.md`） |
+| E5 | TS/JS の自動 import、クイックフィックス（`Cmd/Ctrl+.`）、シグネチャヘルプをエディタ・制限の章へ反映（`site/content_*.py`、`README.md`） |
+| E6 / E7 | 左右比較・行内強調・変更箇所移動、エディタの Git ガターとクリック戻しを Git・制限の章へ反映（`site/content_*.py`、`README.md`） |
+| E8 | Explorer のドラッグ移動、切り取り・コピー・貼り付けを制限・ファイル操作の章へ反映（`site/content_*.py`、`README.md`） |
+| B4 | `wsctl split` のプログラム直接起動時の `PATH` 補完を反映（`CHANGELOG.md`） |
+| Q1 / Q2 | 日本語化の残り解消と README の公開サイト記述更新を反映（`site/content_*.py`、`README.md`） |
 
 ## 9. 利用者が判断すること
 

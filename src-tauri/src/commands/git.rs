@@ -130,6 +130,17 @@ pub(crate) async fn git_diff(
 }
 
 #[tauri::command]
+pub(crate) async fn git_head_content(
+    workspace: State<'_, Workspace>,
+    file_path: PathBuf,
+) -> Result<Option<String>, String> {
+    let root = trusted_root(&workspace)?;
+    tauri::async_runtime::spawn_blocking(move || git::head_content(&root, &file_path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub(crate) async fn git_set_staged(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,

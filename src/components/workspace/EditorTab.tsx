@@ -9,17 +9,18 @@ import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
-import { errorMessage, invoke } from '../../services/tauriBridge';
+import { errorMessage, invoke, listen } from '../../services/tauriBridge';
 import { resolveEditorConfig, subscribeEditorConfigChange } from '../../services/editorConfig';
 import { rainbowBrackets } from '../../services/bracketHighlight';
 import { editorLanguage, languageOptions } from '../../services/editorLanguage';
 import { indentGuides } from '../../services/indentGuides';
+import { gitGutter, setGitBaseEffect } from '../../services/gitGutter';
 import { detectIndentation, isImageFile, isJsoncFile, languageDisplayName, nextIndentSetting, type IndentSetting } from '../../services/editorMeta';
 import { ImagePreview } from './ImagePreview';
 import { createEditorAppearance } from '../../services/editorThemes';
 import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
 import { clearActiveEditorStatus, setActiveEditorStatus } from '../../services/statusBarStore';
-import { isTypeScriptOrJavaScript, type LanguageResult, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
+import { isTypeScriptOrJavaScript, type LanguageResult, type QuickFixAction, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
 import { RenameSymbol } from './RenameSymbol';
 import { projectLanguageFeatures } from '../../services/editorLanguageFeatures';
 import type { WorkspaceLanguageService } from '../../services/languageService';
@@ -78,6 +79,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
 
   const [languageMessage, setLanguageMessage] = useState<string>();
   const [references, setReferences] = useState<SourceLocation[]>();
+  const [quickFixes, setQuickFixes] = useState<QuickFixAction[]>();
   const actionSequence = useRef(0);
 
   const [renameTarget, setRenameTarget] = useState<{ position: number; content: string }>();
@@ -97,6 +99,35 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       await performLanguageAction('format');
     }
     await file.save();
+  }
+
+  async function requestQuickFixes() {
+    const editor = view.current;
+    if (!service || !editor || snapshot.readOnly) return;
+    const sel = editor.state.selection.main;
+    setLanguageMessage(undefined);
+    setQuickFixes(undefined);
+    try {
+      const fixes = await service.request(file, editor.state.doc.toString(), 'codeFixes', {
+        from: sel.from,
+        to: sel.to,
+      });
+      if (!fixes.length) {
+        setLanguageMessage(labels.noQuickFixes);
+      } else {
+        setQuickFixes(fixes);
+      }
+    } catch (error) {
+      setLanguageMessage(errorMessage(error));
+    }
+  }
+
+  function applyQuickFix(fix: QuickFixAction) {
+    const editor = view.current;
+    if (!editor) return;
+    editor.dispatch({ changes: fix.edits, userEvent: 'input.complete' });
+    setQuickFixes(undefined);
+    editor.focus();
   }
 
   async function performLanguageAction(action: 'definition' | 'references' | 'format') {
@@ -237,9 +268,10 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
               { key: 'F12', run: () => { void performLanguageAction('definition'); return true; } },
               { key: 'Shift-F12', run: () => { void performLanguageAction('references'); return true; } },
               { key: 'Alt-Shift-f', run: () => { void performLanguageAction('format'); return true; } },
+              { key: 'Mod-.', run: () => { void requestQuickFixes(); return true; } },
             ] : []),
           ]),
-          basicSetup, rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), guides.of(readGuides(currentIndent)), language.of([]),
+          basicSetup, gitGutter(labels.revertChange, () => file.getSnapshot().readOnly), rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), guides.of(readGuides(currentIndent)), language.of([]),
           snapshot.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
           service && !snapshot.readOnly ? projectLanguageFeatures(service, file) : [],
           EditorView.updateListener.of(update => {
@@ -312,8 +344,29 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     const unsubscribeEditorConfig = root ? subscribeEditorConfigChange(applyWorkspaceEditorConfig) : undefined;
     loadLanguageExtension(editor, currentLanguageId);
 
+    // E7: 信頼済み Git リポジトリなら HEAD 内容を取得して行番号横に差分マーカーを表示する
+    const refreshGitBase = () => {
+      if (!root || file.isUntitled) return;
+      void invoke<boolean>('git_is_enabled').then(enabled => {
+        if (disposed) return;
+        if (!enabled) {
+          editor.dispatch({ effects: setGitBaseEffect.of(null) });
+          return;
+        }
+        return invoke<string | null>('git_head_content', { filePath: file.path }).then(base => {
+          if (!disposed) editor.dispatch({ effects: setGitBaseEffect.of(base) });
+        });
+      }).catch(() => undefined);
+    };
+    refreshGitBase();
+    const gitSub = root
+      ? listen<string>('git:changed', ({ payload }) => { if (!disposed && payload === root) refreshGitBase(); })
+      : undefined;
+    void gitSub?.catch(() => undefined);
+
     return () => {
       disposed = true;
+      void gitSub?.then(unlisten => unlisten()).catch(() => undefined);
       unsubscribeEditorConfig?.();
       editor.contentDOM.removeEventListener('blur', onBlur);
       activeChange.dispose();
@@ -438,9 +491,11 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           <button onClick={() => void performLanguageAction('format')}>{labels.formatDocument}</button>
           <select aria-label={labels.symbolActions} value="" onChange={event => {
             if (event.target.value === 'rename') startRename();
+            if (event.target.value === 'quickfix') void requestQuickFixes();
             if (event.target.value === 'references' || event.target.value === 'definition') void performLanguageAction(event.target.value);
           }}>
             <option value="" disabled>{labels.symbolActions}</option>
+            <option value="quickfix">{labels.quickFix}</option>
             <option value="definition">{labels.goToDefinition}</option>
             <option value="references">{labels.findReferences}</option>
             <option value="rename">{labels.renameSymbol}</option>
@@ -467,6 +522,16 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       </div>
       {renameTarget && service && applyRename && <RenameSymbol file={file} target={renameTarget}
         service={service} apply={applyRename} onClose={() => setRenameTarget(undefined)} />}
+      {quickFixes && <div className="editor-references" aria-label={labels.quickFix}>
+        <button onClick={() => setQuickFixes(undefined)}>{labels.closeResults}</button>
+        <ol className="search-results">
+          {quickFixes.map((fix, index) => <li key={index}>
+            <button onClick={() => applyQuickFix(fix)}>
+              <strong>{fix.description}</strong>
+            </button>
+          </li>)}
+        </ol>
+      </div>}
       {references && <div className="editor-references" aria-label={labels.findReferences}>
         <button onClick={() => setReferences(undefined)}>{labels.closeResults}</button>
         <ol className="search-results">
@@ -510,6 +575,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             { label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
             { label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
             ...(service ? [
+              { label: labels.quickFix, run: () => void requestQuickFixes() },
               { label: labels.goToDefinition, run: () => void performLanguageAction('definition') },
               { label: labels.findReferences, run: () => void performLanguageAction('references') },
               { label: `${labels.renameSymbol}…`, run: startRename },

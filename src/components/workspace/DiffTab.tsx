@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { GitBranch, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ChevronDown, ChevronUp, GitBranch, RefreshCw } from 'lucide-react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
+import { parseSideBySideDiff, type InlineSpan } from '../../services/diffModel';
 
 import { gitBadge, type GitStatus } from '../../services/gitService';
 
 type Layer = 'worktree' | 'index' | 'compare';
+type ViewStyle = 'unified' | 'split';
 type SourceLocation = { path: string; relativePath: string; line: number; column: number };
+
+function renderInlineSpans(text: string, spans?: InlineSpan[]) {
+  if (!spans) return text;
+  return spans.map((span, idx) =>
+    span.changed ? <mark key={idx}>{span.text}</mark> : <span key={idx}>{span.text}</span>,
+  );
+}
 
 function diffLines(patch: string) {
   let line: number | undefined;
@@ -33,6 +42,9 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   const [visible, setVisible] = useState(() => api.isVisible);
   const [version, setVersion] = useState(0);
   const [layer, setLayer] = useState<Layer>('worktree');
+  const [viewStyle, setViewStyle] = useState<ViewStyle>('unified');
+  const [activeHunk, setActiveHunk] = useState(0);
+  const diffContainerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<GitStatus>();
   const [before, setBefore] = useState<string>();
   const [after, setAfter] = useState<string>();
@@ -235,6 +247,26 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     return () => { cancelled = true; };
   }, [filePath, layer, untracked, before, after, version, gitTrusted, visible, canCompare]);
 
+  const parsedSplit = useMemo(() => (patch ? parseSideBySideDiff(patch) : undefined), [patch]);
+  const unifiedLines = useMemo(() => (patch ? diffLines(patch) : []), [patch]);
+  const unifiedHunks = useMemo(
+    () => unifiedLines.reduce<number[]>((acc, item, index) => (item.kind === 'hunk' ? [...acc, index] : acc), []),
+    [unifiedLines],
+  );
+  const hunkTotal = viewStyle === 'split' ? (parsedSplit?.hunkRows.length ?? 0) : unifiedHunks.length;
+
+  useEffect(() => {
+    setActiveHunk(0);
+  }, [patch, viewStyle]);
+
+  function jumpToHunk(delta: number) {
+    if (hunkTotal === 0) return;
+    const next = (activeHunk + delta + hunkTotal) % hunkTotal;
+    setActiveHunk(next);
+    const el = diffContainerRef.current?.querySelector<HTMLElement>(`[data-hunk-index="${next}"]`);
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
   if (gitTrusted === false) return <section className="diff-panel" aria-label={labels.diff}>
     <p className="notice">{labels.gitTrustPrompt}</p>
     <div className="diff-toolbar">
@@ -246,6 +278,21 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   return <section className="diff-panel" aria-label={labels.diff}>
     <div className="diff-toolbar">
       <span className="diff-branch"><GitBranch aria-hidden="true" />{status?.branch ?? (status ? 'Detached HEAD' : labels.diff)}</span>
+      <div className="diff-layers" role="group" aria-label={labels.diff}>
+        <button type="button" aria-pressed={viewStyle === 'unified'} onClick={() => setViewStyle('unified')}>{labels.unifiedDiff}</button>
+        <button type="button" aria-pressed={viewStyle === 'split'} onClick={() => setViewStyle('split')}>{labels.sideBySideDiff}</button>
+      </div>
+      {hunkTotal > 0 && (
+        <div className="diff-hunk-nav">
+          <button type="button" className="icon-button" title={labels.previousChange} aria-label={labels.previousChange} onClick={() => jumpToHunk(-1)}>
+            <ChevronUp aria-hidden="true" />
+          </button>
+          <span className="diff-hunk-counter">{activeHunk + 1}/{hunkTotal}</span>
+          <button type="button" className="icon-button" title={labels.nextChange} aria-label={labels.nextChange} onClick={() => jumpToHunk(1)}>
+            <ChevronDown aria-hidden="true" />
+          </button>
+        </div>
+      )}
       <button className="icon-button" title={labels.refreshChanges} aria-label={labels.refreshChanges} onClick={() => setVersion(current => current + 1)}>
         <RefreshCw aria-hidden="true" />
       </button>
@@ -325,14 +372,45 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
       {!file && layer !== 'compare' && <p className="notice">{labels.noChanges}</p>}
       {(file || canCompare) && !patchError && patch === undefined && <p className="notice" role="status">{labels.loadingDiff}</p>}
       {(file || canCompare) && patch === '' && <p className="notice">{labels.noTextualChanges}</p>}
-      {source && patch && <div className="diff-lines" aria-label={labels.diff}>
-        {diffLines(patch).map(({ text, line, kind }, index) => <div key={index} data-kind={kind}>
-          {line !== undefined && source.worktree !== 'D'
-            ? <button title={`Open source at line ${line}`} aria-label={`Open source at line ${line}`}
-                onClick={() => params.openSource({ path: source.path, relativePath: source.relativePath, line, column: 1 })}>{line}</button>
-            : <span className="diff-line-number">{line}</span>}
-          <code>{text}</code>
-        </div>)}
+      {source && patch && viewStyle === 'unified' && <div ref={diffContainerRef} className="diff-lines" aria-label={labels.diff}>
+        {(() => {
+          let hunkIdx = -1;
+          return unifiedLines.map(({ text, line, kind }, index) => {
+            if (kind === 'hunk') hunkIdx += 1;
+            return (
+              <div key={index} data-kind={kind} data-hunk-index={kind === 'hunk' ? hunkIdx : undefined}>
+                {line !== undefined && source.worktree !== 'D'
+                  ? <button title={`Open source at line ${line}`} aria-label={`Open source at line ${line}`}
+                      onClick={() => params.openSource({ path: source.path, relativePath: source.relativePath, line, column: 1 })}>{line}</button>
+                  : <span className="diff-line-number">{line}</span>}
+                <code>{text}</code>
+              </div>
+            );
+          });
+        })()}
+      </div>}
+      {source && patch && viewStyle === 'split' && parsedSplit && <div ref={diffContainerRef} className="diff-side-by-side" aria-label={labels.sideBySideDiff}>
+        {parsedSplit.rows.map((row, index) => (
+          row.left.kind === 'hunk' || row.left.kind === 'header' ? (
+            <div key={index} className="diff-sbs-banner" data-kind={row.left.kind} data-hunk-index={row.hunkIndex}>
+              <code>{row.left.text}</code>
+            </div>
+          ) : (
+            <div key={index} className="diff-sbs-row">
+              <div className="diff-sbs-cell" data-kind={row.left.kind}>
+                <span className="diff-line-number">{row.left.line ?? ''}</span>
+                <code>{renderInlineSpans(row.left.text, row.left.spans)}</code>
+              </div>
+              <div className="diff-sbs-cell" data-kind={row.right.kind}>
+                {row.right.line !== undefined && source.worktree !== 'D'
+                  ? <button title={`Open source at line ${row.right.line}`} aria-label={`Open source at line ${row.right.line}`}
+                      onClick={() => params.openSource({ path: source.path, relativePath: source.relativePath, line: row.right.line!, column: 1 })}>{row.right.line}</button>
+                  : <span className="diff-line-number">{row.right.line ?? ''}</span>}
+                <code>{renderInlineSpans(row.right.text, row.right.spans)}</code>
+              </div>
+            </div>
+          )
+        ))}
       </div>}
     </>}
   </section>;

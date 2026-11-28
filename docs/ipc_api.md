@@ -104,6 +104,7 @@ type SavedWorkspace = {
 | `fs_create_dir` | `{ path }` | `void` | ディレクトリを新規作成 |
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
 | `fs_copy` | `{ path }` | `string` | ワークスペース内のファイルまたはディレクトリを同階層へ重複しない名前（`<name> copy` 等）で複製し、新しいパスを返す |
+| `fs_copy_to` | `{ source, targetDir }` | `string` | ワークスペース内のファイルまたはディレクトリを指定ディレクトリ配下へコピーする（同名衝突時は `<name> copy` 等に回避、自身の配下へのコピーは拒否）（E8） |
 | `fs_reveal_in_os` | `{ path }` | `void` | ワークスペース内の実在するファイルまたはディレクトリを OS のファイルマネージャー（macOS: `open -R`、Windows: `explorer.exe /select,`、Linux: 親ディレクトリを開く）で表示する |
 | `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリをごみ箱へ移動する（ネイティブダイアログで確認、未保存タブがある場合は `dirtyFiles` を警告表示）。ごみ箱へ移動できない環境では確認のうえ完全削除にフォールバックする。取り消し時は false |
 | `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB（各ファイル1 MiBまで）。ワークスペース内の `node_modules` にある型定義（`.d.ts` / `.d.mts` / `.d.cts`）は各ファイル4 MiBまで、設定は1 MiBまで、別枠で最大8,000件・合計32 MiB |
@@ -116,6 +117,7 @@ type SavedWorkspace = {
 | `git_revoke_trust` | `{ path }` | `string[]` | 指定フォルダーの信頼を取り消し、残りの信頼済みフォルダー一覧を返す |
 | `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
+| `git_head_content` | `{ filePath }` | `string \| null` | 信頼済みワークスペースで `HEAD` 時点のファイル内容（UTF-8・1 MiB 以下）を返す。未追跡・初回コミット前・バイナリは `null`（E7） |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
 | `git_set_all_staged` | `{ staged }` | `void` | 現在のワークスペース配下（`.`）の変更ファイルを一括でステージまたはステージ解除する（外側のファイルは対象外）（E1） |
 | `git_commit` | `{ message }` | `void` | 信頼済みワークスペースでステージ済みの変更を指定メッセージでコミットする |
