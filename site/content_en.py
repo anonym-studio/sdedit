@@ -28,7 +28,7 @@ COPY = {
         ('Drive it from a terminal', 'The bundled wsctl opens files, splits panes, sends notifications, and passes text to other terminals.'),
         ('Handle external edits', 'Files rewritten by an agent reload. If that collides with unsaved work, you compare and choose.'),
         ('Trust before Git', 'No Git command runs until you trust a folder. Diff, stage, and commit in a tab.'),
-        ('Runs on your machine', 'Built with Tauri v2, Rust, and CodeMirror 6. Release archives are about 5–7 MB (v0.1.1).'),
+        ('Runs on your machine', 'Built with Tauri v2, Rust, and CodeMirror 6. Release archives are about 5–7 MB (v0.1.2).'),
     ],
     'start_title': 'Start in three steps',
     'steps': [
