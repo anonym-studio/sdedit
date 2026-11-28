@@ -1,7 +1,8 @@
+use crate::core::i18n::{self, AppLanguage};
 use crate::{core::files, Workspace};
 use serde::Deserialize;
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
 #[tauri::command]
@@ -125,6 +126,7 @@ pub(crate) async fn fs_reveal_in_os(
 pub(crate) async fn fs_remove(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
+    lang: State<'_, AppLanguage>,
     path: PathBuf,
     dirty_files: Option<Vec<String>>,
 ) -> Result<bool, String> {
@@ -135,21 +137,8 @@ pub(crate) async fn fs_remove(
         .clone()
         .ok_or("No workspace is open.")?;
     let target = files::mutation_target(&root, &path)?;
-    let mut message = format!(
-        "Move this item and any contents to Trash?\n\n{}",
-        target.display()
-    );
-    if let Some(dirty) = dirty_files.filter(|list| !list.is_empty()) {
-        let preview = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
-        let suffix = if dirty.len() > 5 {
-            format!(" (+{} more)", dirty.len() - 5)
-        } else {
-            String::new()
-        };
-        message.push_str(&format!(
-            "\n\nWarning: Unsaved changes in open tab(s): {preview}{suffix}"
-        ));
-    }
+    let ja = lang.is_ja();
+    let message = i18n::confirm_trash(ja, &target, dirty_files.as_deref());
     if !app
         .dialog()
         .message(message)
@@ -166,10 +155,7 @@ pub(crate) async fn fs_remove(
     }
     // NV-12: まずごみ箱へ移動し、移動できない環境では確認のうえ完全削除へフォールバックする
     if let Err(trash_error) = files::move_to_trash(&root, &target) {
-        let fallback = format!(
-            "Could not move this item to Trash ({trash_error}).\nPermanently delete it instead?\n\n{}",
-            target.display()
-        );
+        let fallback = i18n::confirm_permanent_delete_fallback(ja, &trash_error, &target);
         if !app
             .dialog()
             .message(fallback)
@@ -204,31 +190,36 @@ pub(crate) async fn fs_find_files(
 }
 
 #[tauri::command]
-pub(crate) async fn confirm_document_close(app: tauri::AppHandle, name: String) -> &'static str {
+pub(crate) async fn confirm_document_close(
+    app: tauri::AppHandle,
+    lang: State<'_, AppLanguage>,
+    name: String,
+) -> Result<&'static str, String> {
+    let (message, save_label, discard_label, cancel_label) =
+        i18n::confirm_document_close(lang.is_ja(), &name);
     let result = app
         .dialog()
-        .message(format!("Save changes to \"{name}\" before closing?"))
+        .message(message)
         .buttons(MessageDialogButtons::YesNoCancelCustom(
-            "Save".into(),
-            "Discard".into(),
-            "Cancel".into(),
+            save_label.into(),
+            discard_label.into(),
+            cancel_label.into(),
         ))
         .blocking_show_with_result();
-    match result {
+    Ok(match result {
         MessageDialogResult::Yes => "save",
         MessageDialogResult::No => "discard",
-        MessageDialogResult::Custom(label) if label == "Save" => "save",
-        MessageDialogResult::Custom(label) if label == "Discard" => "discard",
+        MessageDialogResult::Custom(label) if label == save_label => "save",
+        MessageDialogResult::Custom(label) if label == discard_label => "discard",
         _ => "cancel",
-    }
+    })
 }
 
 #[tauri::command]
 pub(crate) async fn confirm_document_reload(app: tauri::AppHandle, name: String) -> bool {
+    let ja = app.state::<AppLanguage>().is_ja();
     app.dialog()
-        .message(format!(
-            "Discard unsaved changes to \"{name}\" and reload from disk?"
-        ))
+        .message(i18n::confirm_document_reload(ja, &name))
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
 }
@@ -278,13 +269,9 @@ pub(crate) async fn confirm_document_replace(
     path: PathBuf,
     recreate: bool,
 ) -> bool {
-    let action = if recreate {
-        "Re-create the missing file"
-    } else {
-        "Overwrite the current disk version"
-    };
+    let ja = app.state::<AppLanguage>().is_ja();
     app.dialog()
-        .message(format!("{action}?\n\n{}", path.display()))
+        .message(i18n::confirm_document_replace(ja, recreate, &path))
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
 }

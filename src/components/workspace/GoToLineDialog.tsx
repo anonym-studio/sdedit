@@ -53,8 +53,8 @@ export function GoToLineDialog({
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="dialog-actions">
-          <button type="button" onClick={onClose}>Cancel</button>
-          <button className="button-primary" type="submit">Go</button>
+          <button type="button" onClick={onClose}>{labels.cancel}</button>
+          <button className="button-primary" type="submit">{labels.go}</button>
         </div>
       </form>
     </dialog>

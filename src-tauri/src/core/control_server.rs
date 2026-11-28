@@ -3,6 +3,7 @@ use std::{
     io::{self, Read},
     os::unix::{
         fs::PermissionsExt,
+        io::AsRawFd,
         net::{UnixListener, UnixStream},
     },
     path::Path,
@@ -21,7 +22,7 @@ pub struct ControlServer {
 
 impl ControlServer {
     pub fn start(
-        handle: impl Fn(Request) -> Result<(), String> + Send + 'static,
+        handle: impl Fn(Request, Option<u32>) -> Response + Send + 'static,
     ) -> std::io::Result<Self> {
         let directory = tempfile::Builder::new()
             .prefix("sdedit-")
@@ -37,11 +38,11 @@ impl ControlServer {
                 while !worker.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok((stream, _)) => {
-                            let _ = serve(stream, &|request| {
+                            let _ = serve(stream, &|request, peer| {
                                 if worker.load(Ordering::Acquire) {
-                                    return Err("The control socket is closed.".into());
+                                    return Response::err("The control socket is closed.");
                                 }
-                                handle(request)
+                                handle(request, peer)
                             });
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -65,25 +66,71 @@ impl Drop for ControlServer {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn peer_pid(stream: &UnixStream) -> Option<u32> {
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    let ret = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            0, // SOL_LOCAL
+            libc::LOCAL_PEERPID,
+            (&mut pid as *mut libc::pid_t).cast(),
+            &mut len,
+        )
+    };
+    if ret == 0 && pid > 0 {
+        u32::try_from(pid).ok()
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn peer_pid(stream: &UnixStream) -> Option<u32> {
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let ret = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(),
+            &mut len,
+        )
+    };
+    if ret == 0 && cred.pid > 0 {
+        u32::try_from(cred.pid).ok()
+    } else {
+        None
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn peer_pid(_stream: &UnixStream) -> Option<u32> {
+    None
+}
+
 fn serve(
     mut stream: UnixStream,
-    handle: &impl Fn(Request) -> Result<(), String>,
+    handle: &impl Fn(Request, Option<u32>) -> Response,
 ) -> std::io::Result<()> {
     let timeout = Duration::from_secs(1);
     stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(timeout))?;
-    let outcome = read_message(DeadlineReader {
+    let peer = peer_pid(&stream);
+    let response = match read_message(DeadlineReader {
         stream: &stream,
         deadline: Instant::now() + timeout,
-    })
-    .map_err(|error| error.to_string())
-    .and_then(handle);
-    write_message(
-        &mut stream,
-        &Response {
-            error: outcome.err(),
-        },
-    )
+    }) {
+        Ok(request) => handle(request, peer),
+        Err(error) => Response::err(error.to_string()),
+    };
+    write_message(&mut stream, &response)
 }
 
 struct DeadlineReader<'a> {
@@ -109,9 +156,9 @@ mod tests {
 
     #[test]
     fn retires_an_idle_connection_and_serves_the_next_request() {
-        let server = ControlServer::start(|request| match request {
-            Request::Ping => Ok(()),
-            _ => Err("Unexpected request.".into()),
+        let server = ControlServer::start(|request, _| match request {
+            Request::Ping => Response::ok(),
+            _ => Response::err("Unexpected request."),
         })
         .unwrap();
         let idle = UnixStream::connect(server.socket_path()).unwrap();
@@ -134,9 +181,9 @@ mod tests {
 
     #[test]
     fn accepts_delayed_and_fragmented_requests() {
-        let server = ControlServer::start(|request| match request {
-            Request::Ping => Ok(()),
-            _ => Err("Unexpected request.".into()),
+        let server = ControlServer::start(|request, _| match request {
+            Request::Ping => Response::ok(),
+            _ => Response::err("Unexpected request."),
         })
         .unwrap();
         for delay in [100, 300] {
@@ -159,9 +206,9 @@ mod tests {
 
     #[test]
     fn accepts_one_json_request_and_removes_the_socket_on_drop() {
-        let server = ControlServer::start(|request| match request {
-            Request::Ping => Ok(()),
-            _ => Err("Unexpected request.".into()),
+        let server = ControlServer::start(|request, _| match request {
+            Request::Ping => Response::ok(),
+            _ => Response::err("Unexpected request."),
         })
         .unwrap();
         let path = server.socket_path();

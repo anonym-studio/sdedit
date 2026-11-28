@@ -1,0 +1,207 @@
+use std::{path::Path, sync::Mutex};
+
+/// アプリ全体の表示言語状態（"en" または "ja"）
+#[derive(Default)]
+pub struct AppLanguage(Mutex<String>);
+
+impl AppLanguage {
+    pub fn set(&self, code: &str) {
+        let normalized = if code == "ja" { "ja" } else { "en" };
+        if let Ok(mut guard) = self.0.lock() {
+            *guard = normalized.to_owned();
+        }
+    }
+
+    pub fn is_ja(&self) -> bool {
+        self.0
+            .lock()
+            .map(|guard| guard.as_str() == "ja")
+            .unwrap_or(false)
+    }
+}
+
+pub fn confirm_switch_workspace(ja: bool) -> &'static str {
+    if ja {
+        "実行中の端末を閉じてフォルダーを切り替えますか？"
+    } else {
+        "Close running terminals and switch folders?"
+    }
+}
+
+pub fn confirm_exit_workspace(ja: bool) -> &'static str {
+    if ja {
+        "実行中の端末を閉じて sdedit を終了しますか？"
+    } else {
+        "Close running terminals and exit sdedit?"
+    }
+}
+
+pub fn confirm_terminal_close(ja: bool) -> &'static str {
+    if ja {
+        "この実行中の端末を閉じますか？"
+    } else {
+        "Close this running terminal?"
+    }
+}
+
+pub fn confirm_terminal_paste(ja: bool, preview: &str) -> String {
+    if ja {
+        format!("改行を含む次のテキストを貼り付けますか？\n\n{preview}")
+    } else {
+        format!("Paste this text with line breaks?\n\n{preview}")
+    }
+}
+
+pub fn confirm_trash(ja: bool, target: &Path, dirty_files: Option<&[String]>) -> String {
+    let mut message = if ja {
+        format!(
+            "この項目と中身をごみ箱へ移動しますか？\n\n{}",
+            target.display()
+        )
+    } else {
+        format!(
+            "Move this item and any contents to Trash?\n\n{}",
+            target.display()
+        )
+    };
+    if let Some(dirty) = dirty_files.filter(|list| !list.is_empty()) {
+        let preview = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+        let suffix = if dirty.len() > 5 {
+            if ja {
+                format!("（ほか {} 件）", dirty.len() - 5)
+            } else {
+                format!(" (+{} more)", dirty.len() - 5)
+            }
+        } else {
+            String::new()
+        };
+        if ja {
+            message.push_str(&format!(
+                "\n\n警告: 開いているタブに未保存の変更があります: {preview}{suffix}"
+            ));
+        } else {
+            message.push_str(&format!(
+                "\n\nWarning: Unsaved changes in open tab(s): {preview}{suffix}"
+            ));
+        }
+    }
+    message
+}
+
+pub fn confirm_permanent_delete_fallback(ja: bool, trash_error: &str, target: &Path) -> String {
+    if ja {
+        format!(
+            "ごみ箱へ移動できませんでした（{trash_error}）。\n代わりに完全に削除しますか？\n\n{}",
+            target.display()
+        )
+    } else {
+        format!(
+            "Could not move this item to Trash ({trash_error}).\nPermanently delete it instead?\n\n{}",
+            target.display()
+        )
+    }
+}
+
+pub fn confirm_document_close(
+    ja: bool,
+    name: &str,
+) -> (String, &'static str, &'static str, &'static str) {
+    if ja {
+        (
+            format!("閉じる前に \"{name}\" への変更を保存しますか？"),
+            "保存",
+            "破棄",
+            "キャンセル",
+        )
+    } else {
+        (
+            format!("Save changes to \"{name}\" before closing?"),
+            "Save",
+            "Discard",
+            "Cancel",
+        )
+    }
+}
+
+pub fn confirm_document_reload(ja: bool, name: &str) -> String {
+    if ja {
+        format!("\"{name}\" の未保存の変更を破棄してディスクから再読み込みしますか？")
+    } else {
+        format!("Discard unsaved changes to \"{name}\" and reload from disk?")
+    }
+}
+
+pub fn confirm_document_replace(ja: bool, recreate: bool, path: &Path) -> String {
+    if ja {
+        let action = if recreate {
+            "削除されたファイルを再作成しますか？"
+        } else {
+            "ディスク上の現在のファイルを上書きしますか？"
+        };
+        format!("{action}\n\n{}", path.display())
+    } else {
+        let action = if recreate {
+            "Re-create the missing file"
+        } else {
+            "Overwrite the current disk version"
+        };
+        format!("{action}?\n\n{}", path.display())
+    }
+}
+
+pub fn confirm_git_trust(ja: bool, root: &Path) -> String {
+    if ja {
+        format!(
+            "このフォルダーの Git 設定を信頼して記憶しますか？Git 設定はローカルのプログラムを実行できます。設定画面からいつでも取り消せます。\n\n{}",
+            root.display()
+        )
+    } else {
+        format!(
+            "Trust Git settings for this folder and remember this choice? Git settings can run local programs. You can revoke trust anytime in Settings.\n\n{}",
+            root.display()
+        )
+    }
+}
+
+pub fn confirm_git_discard(ja: bool, untracked: bool, path: &Path) -> String {
+    if ja {
+        let action = if untracked {
+            "この未追跡ファイルを完全に削除しますか？"
+        } else {
+            "このファイルの未ステージ変更をすべて破棄しますか？"
+        };
+        format!("{action}\n\n{}", path.display())
+    } else {
+        let action = if untracked {
+            "Delete this untracked file permanently?"
+        } else {
+            "Discard all unstaged changes in this file?"
+        };
+        format!("{action}\n\n{}", path.display())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switches_between_english_and_japanese() {
+        let lang = AppLanguage::default();
+        assert!(!lang.is_ja());
+        lang.set("ja");
+        assert!(lang.is_ja());
+        lang.set("fr");
+        assert!(!lang.is_ja());
+    }
+
+    #[test]
+    fn formats_dialog_messages_in_both_languages() {
+        let path = Path::new("/tmp/sample.txt");
+        assert!(confirm_trash(false, path, None).contains("Move this item"));
+        assert!(confirm_trash(true, path, None).contains("ごみ箱へ移動"));
+        let (msg_ja, save, discard, cancel) = confirm_document_close(true, "a.ts");
+        assert!(msg_ja.contains("保存しますか"));
+        assert_eq!((save, discard, cancel), ("保存", "破棄", "キャンセル"));
+    }
+}

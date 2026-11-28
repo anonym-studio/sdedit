@@ -1,5 +1,5 @@
 import { Braces, ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
 import { ErrorBoundary, reportClientError } from './components/ErrorBoundary';
@@ -11,7 +11,7 @@ import { GoToLineDialog } from './components/workspace/GoToLineDialog';
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
-import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
+import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceState } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
@@ -28,7 +28,7 @@ import './style.css';
 type FileNode = { name: string; path: string; isDirectory: boolean };
 type DirectoryState = { nodes: FileNode[] } | { error: string } | 'loading';
 
-function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, onMenu, showHidden }: {
+function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden }: {
   path: string;
   directories: Record<string, DirectoryState>;
   expanded: Set<string>;
@@ -37,20 +37,23 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
   open: (file: FileNode, preview: boolean) => void;
   selected: Set<string>;
   gitFiles: ReadonlyMap<string, GitFile>;
+  gitDirs: ReadonlyMap<string, GitDirBadge>;
   onMenu(event: MouseEvent<HTMLElement>, file?: FileNode): void;
   select: (path: string, additive: boolean) => void;
 }) {
+  const labels = useDisplayLanguage();
   const directory = directories[path];
-  if (!directory || directory === 'loading') return <p role="status">Loading…</p>;
+  if (!directory || directory === 'loading') return <p role="status">{labels.loading}</p>;
   if ('error' in directory) return <p role="alert">{directory.error}</p>;
   const nodes = showHidden ? directory.nodes : directory.nodes.filter(file => !file.name.startsWith('.'));
-  if (!nodes.length) return <p>Empty folder</p>;
+  if (!nodes.length) return <p>{labels.emptyFolder}</p>;
 
   return (
     <ul>
       {nodes.map(file => {
         const status = gitFiles.get(file.path);
         const badge = status && gitBadge(status);
+        const dirBadge = file.isDirectory ? gitDirs.get(file.path) : undefined;
         return (
           <li key={file.path}>
             <button
@@ -83,9 +86,10 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
               ) : <FileText aria-hidden="true" className="tree-file" />}
               <span className="tree-name">{file.name}</span>
               {badge && <span className="git-badge" data-status={badge.mark} title={badge.label} aria-label={badge.label}>{badge.mark}</span>}
+              {!badge && dirBadge && <span className="git-badge git-dir-badge" data-status={dirBadge.mark} title={dirBadge.label} aria-label={dirBadge.label}>●</span>}
             </button>
             {file.isDirectory && expanded.has(file.path) && (
-              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, onMenu, showHidden }} />
+              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden }} />
             )}
           </li>
         );
@@ -112,6 +116,7 @@ const workspaceCommands = [
   'quick-open',
   'toggle-explorer',
   'terminal',
+  'terminal-status',
   'next-attention',
   'search',
   'diff',
@@ -142,6 +147,7 @@ function App() {
   const [sidebar, setSidebar] = useState(true);
   const [directoryUpdates, setDirectoryUpdates] = useState(new Set<string>());
   const [gitFiles, setGitFiles] = useState<ReadonlyMap<string, GitFile>>(new Map());
+  const gitDirs = useMemo(() => gitDirectoryBadges(gitFiles.values(), root), [gitFiles, root]);
   const [gitBranch, setGitBranch] = useState<string | null>();
   const [gitTrusted, setGitTrusted] = useState<boolean>();
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>({});
@@ -163,7 +169,13 @@ function App() {
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     const applyTheme = () => {
-      document.documentElement.dataset.theme = resolveUiTheme(getSettings().uiTheme, media ? media.matches : true);
+      const settings = getSettings();
+      document.documentElement.dataset.theme = resolveUiTheme(settings.uiTheme, media ? media.matches : true);
+      document.documentElement.lang = settings.language;
+      if (window.__TAURI__) {
+        void invoke('set_display_language', { language: settings.language }).catch(() => undefined);
+        void invoke('set_terminal_control_enabled', { enabled: settings.terminalControlEnabled }).catch(() => undefined);
+      }
     };
     applyTheme();
     const unsubscribe = subscribeSettings(applyTheme);
@@ -174,12 +186,20 @@ function App() {
     };
   }, []);
 
-  // RL-12: コマンドライン引数でディレクトリが渡されて起動した場合は自動で開く
+  // RL-12: コマンドライン引数でディレクトリが渡されて起動した場合は自動で開き、起動中の後続要求も受け付ける
   useEffect(() => {
     if (!window.__TAURI__) return;
+    let disposed = false;
     void invoke<string | null>('take_initial_workspace')
-      .then(path => { if (path) void openFolder(path); })
+      .then(path => { if (!disposed && path) void openFolder(path); })
       .catch(() => undefined);
+    const subscription = listen<string>('workspace:open-external', ({ payload }) => {
+      if (!disposed && payload) void openFolder(payload);
+    });
+    return () => {
+      disposed = true;
+      void subscription.then(unlisten => unlisten()).catch(() => undefined);
+    };
   }, []);
 
   // Tauri / WebView 標準の右クリックメニュー（Reload 等）を抑止し、入力欄の編集メニューだけ許可する
@@ -568,7 +588,7 @@ function App() {
                 <button className="button-secondary" onClick={() => void enableGitFromExplorer()}>{labels.trustAction}</button>
               </div>
             )}
-            <FileTree showHidden={showHidden} onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles}
+            <FileTree showHidden={showHidden} onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles} gitDirs={gitDirs}
               toggle={toggleDirectory} open={(file, preview) => workspace.current?.openFile(file, preview)}
               selected={selected} select={(path, additive) => setSelected(previous => {
                 if (!additive) return new Set([path]);

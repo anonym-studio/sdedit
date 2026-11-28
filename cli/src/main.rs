@@ -6,6 +6,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let command = args.next();
     let request = match command.as_deref().and_then(std::ffi::OsStr::to_str) {
         Some("ping") => Request::Ping,
+        Some("list") => Request::List,
         Some("open") => {
             let path = args.next().ok_or("Expected a file path.")?;
             let path = std::env::current_dir()?.join(path);
@@ -35,13 +36,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Some("error") => NoticeKind::Error,
                 _ => return Err("Expected notice, completed, or error.".into()),
             };
-            let message = args.next().ok_or("Expected a notification message.")?.into_string()
+            let message = args
+                .next()
+                .ok_or("Expected a notification message.")?
+                .into_string()
                 .map_err(|_| "Expected a UTF-8 notification message.")?;
             let pane = match args.next() {
                 Some(pane) => pane.into_string().map_err(|_| "Invalid pane ID.")?,
-                None => std::env::var(PANE_ENV).map_err(|_| "Specify a pane ID or run from an sdedit terminal.")?,
+                None => std::env::var(PANE_ENV)
+                    .map_err(|_| "Specify a pane ID or run from an sdedit terminal.")?,
             };
-            Request::Notify { pane, kind, message }
+            Request::Notify {
+                pane,
+                kind,
+                message,
+            }
         }
         Some("split") => {
             let direction = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
@@ -52,19 +61,71 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 _ => return Err("Expected left, right, up, or down.".into()),
             };
             let launch = if let Some(program) = args.next() {
-                let program = program.into_string().map_err(|_| "Expected a UTF-8 executable name.")?;
-                let arguments = args.by_ref().map(|arg| arg.into_string().map_err(|_| "Expected UTF-8 arguments."))
+                let program = program
+                    .into_string()
+                    .map_err(|_| "Expected a UTF-8 executable name.")?;
+                let arguments = args
+                    .by_ref()
+                    .map(|arg| arg.into_string().map_err(|_| "Expected UTF-8 arguments."))
                     .collect::<Result<Vec<_>, _>>()?;
-                Some(Launch { program, args: arguments })
-            } else { None };
-            Request::Split { pane: std::env::var(PANE_ENV)?, direction, cwd: std::env::current_dir()?, launch }
+                Some(Launch {
+                    program,
+                    args: arguments,
+                })
+            } else {
+                None
+            };
+            Request::Split {
+                pane: std::env::var(PANE_ENV)?,
+                direction,
+                cwd: std::env::current_dir()?,
+                launch,
+            }
         }
         Some("send") => {
-            let pane = args.next().ok_or("Expected a pane ID.")?.into_string().map_err(|_| "Invalid pane ID.")?;
-            let text = args.next().ok_or("Expected text to send.")?.into_string().map_err(|_| "Expected UTF-8 text.")?;
-            Request::Send { pane, text }
+            let mut enter = false;
+            let mut to: Option<String> = None;
+            let mut positional = Vec::new();
+            while let Some(arg) = args.next() {
+                let text = arg
+                    .into_string()
+                    .map_err(|_| "Expected UTF-8 arguments.")?;
+                match text.as_str() {
+                    "--enter" => enter = true,
+                    "--to" => {
+                        let name = args
+                            .next()
+                            .ok_or("Expected a terminal title after --to.")?
+                            .into_string()
+                            .map_err(|_| "Expected a UTF-8 terminal title.")?;
+                        to = Some(name);
+                    }
+                    _ => positional.push(text),
+                }
+            }
+            let (pane, text) = if to.is_some() {
+                if positional.len() != 1 {
+                    return Err("Usage: wsctl send [--enter] --to TITLE TEXT".into());
+                }
+                (None, positional.remove(0))
+            } else {
+                if positional.len() != 2 {
+                    return Err("Usage: wsctl send [--enter] PANE TEXT".into());
+                }
+                let pane = positional.remove(0);
+                let text = positional.remove(0);
+                (Some(pane), text)
+            };
+            Request::Send {
+                pane,
+                to,
+                text,
+                enter,
+            }
         }
-        _ => return Err("Usage: wsctl ping | wsctl open FILE [LINE [COLUMN]] | wsctl notify KIND MESSAGE [PANE] | wsctl send PANE TEXT | wsctl split DIRECTION [PROGRAM [ARGS...]]".into()),
+        _ => {
+            return Err("Usage: wsctl ping | wsctl list | wsctl open FILE [LINE [COLUMN]] | wsctl notify KIND MESSAGE [PANE] | wsctl send [--enter] [--to TITLE | PANE] TEXT | wsctl split DIRECTION [PROGRAM [ARGS...]]".into())
+        }
     };
     if args.next().is_some() {
         return Err("Unexpected argument.".into());
@@ -74,7 +135,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(error) = response.error {
         return Err(error.into());
     }
-    println!("ok");
+    if let Some(terminals) = response.terminals {
+        for terminal in terminals {
+            let enter_flag = if terminal.allow_enter { "on" } else { "off" };
+            println!("{}\t{}\tenter={}", terminal.id, terminal.title, enter_flag);
+        }
+    } else if let Some(pane) = response.pane {
+        println!("{pane}");
+    } else {
+        println!("ok");
+    }
     Ok(())
 }
 

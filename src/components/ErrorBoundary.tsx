@@ -1,5 +1,6 @@
 // 画面例外で白画面にならず復帰・エラーログ保存を行う ErrorBoundary（RL-11）
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { getDisplayLanguage } from '../services/displayLanguage';
 import { invoke } from '../services/tauriBridge';
 
 type Props = { children: ReactNode };
@@ -30,17 +31,18 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.error) return this.props.children;
+    const labels = getDisplayLanguage();
     return (
       <section className="error-boundary" role="alert">
-        <h1>Something went wrong</h1>
-        <p>{this.state.error.message || 'An unexpected UI error occurred.'}</p>
-        {this.state.logPath && <p className="empty-hint">Error log: <code>{this.state.logPath}</code></p>}
+        <h1>{labels.errorBoundaryTitle}</h1>
+        <p>{this.state.error.message || labels.errorBoundaryFallback}</p>
+        {this.state.logPath && <p className="empty-hint">{labels.aboutLogPath}: <code>{this.state.logPath}</code></p>}
         <div className="dialog-actions">
           <button className="button-secondary" type="button" onClick={() => this.setState({ error: undefined })}>
-            Try to Continue
+            {labels.errorBoundaryContinue}
           </button>
           <button className="button-primary" type="button" onClick={() => window.location.reload()}>
-            Reload Window
+            {labels.errorBoundaryReload}
           </button>
         </div>
       </section>

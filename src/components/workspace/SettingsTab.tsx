@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import {
+  agentHookTemplates,
+  formatLineDiffPreview,
+  mergeJsonHookPreview,
+  type AgentHookPresetId,
+} from '../../services/agentHooks';
+import {
   getSettings,
   saveSettings,
   terminalSettingLimits,
@@ -42,6 +48,7 @@ export function SettingsTab() {
   const [shellPath, setShellPath] = useState(initial.shellPath);
   const [language, setLanguage] = useState(initial.language);
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
+  const [terminalControlEnabled, setTerminalControlEnabled] = useState(initial.terminalControlEnabled);
   const [json, setJson] = useState(JSON.stringify(initial, null, 2));
   const [mode, setMode] = useState<'form' | 'json'>('form');
   const [filter, setFilter] = useState('');
@@ -50,6 +57,9 @@ export function SettingsTab() {
   const [trustedFolders, setTrustedFolders] = useState<string[]>([]);
   const [capturingShortcut, setCapturingShortcut] = useState<CommandShortcutId>();
   const [, setShortcutVersion] = useState(0);
+  const [hookPreset, setHookPreset] = useState<AgentHookPresetId>('claude-code');
+  const [existingHookText, setExistingHookText] = useState('');
+  const [hookCopied, setHookCopied] = useState(false);
 
   useEffect(() => subscribeShortcuts(() => setShortcutVersion(v => v + 1)), []);
   useEffect(() => {
@@ -68,8 +78,8 @@ export function SettingsTab() {
   );
   const showTerminal = matches(
     labels.terminalSection, labels.theme, labels.fontSize, labels.scrollback,
-    labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts,
-    'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme',
+    labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts, labels.terminalControlEnabled,
+    'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme', 'wsctl', 'control',
   );
 
   function syncFromCurrent() {
@@ -92,6 +102,7 @@ export function SettingsTab() {
     setShellPath(current.shellPath);
     setLanguage(current.language);
     setTerminalPaneShortcuts(current.terminalPaneShortcuts);
+    setTerminalControlEnabled(current.terminalControlEnabled);
     setJson(JSON.stringify(current, null, 2));
   }
 
@@ -133,6 +144,7 @@ export function SettingsTab() {
                 shellPath,
                 language,
                 terminalPaneShortcuts,
+                terminalControlEnabled,
               });
               syncFromCurrent();
               setSaved(true);
@@ -305,6 +317,10 @@ export function SettingsTab() {
                   <input type="checkbox" checked={terminalPaneShortcuts} onChange={event => setTerminalPaneShortcuts(event.target.checked)} />
                   <span>{labels.terminalPaneShortcuts}</span>
                 </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={terminalControlEnabled} onChange={event => setTerminalControlEnabled(event.target.checked)} />
+                  <span>{labels.terminalControlEnabled}</span>
+                </label>
               </fieldset>}
             </>
           ) : (
@@ -339,6 +355,71 @@ export function SettingsTab() {
             )}
           </section>
         )}
+
+        <section className="settings-group" aria-label={labels.agentHooksSection}>
+          <h3>{labels.agentHooksSection}</h3>
+          <p className="settings-status">{labels.agentHooksNotice}</p>
+          {(() => {
+            const template = agentHookTemplates.find(item => item.id === hookPreset) ?? agentHookTemplates[0];
+            const merged = template.format === 'json'
+              ? mergeJsonHookPreview(existingHookText, template.snippet)
+              : `${existingHookText ? `${existingHookText.trimEnd()}\n` : ''}${template.snippet}\n`;
+            const diff = formatLineDiffPreview(existingHookText, merged);
+            return (
+              <div className="agent-hooks-box">
+                <div className="settings-grid">
+                  <label>
+                    <span>Agent</span>
+                    <select
+                      value={hookPreset}
+                      onChange={event => {
+                        setHookPreset(event.target.value as AgentHookPresetId);
+                        setHookCopied(false);
+                      }}
+                    >
+                      {agentHookTemplates.map(item => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>{labels.agentHooksTarget}</span>
+                    <input readOnly value={template.targetPath} />
+                  </label>
+                </div>
+                <p className="settings-status">
+                  {language === 'ja' ? template.descriptionJa : template.descriptionEn}
+                </p>
+                <textarea
+                  rows={4}
+                  spellCheck={false}
+                  placeholder={labels.agentHooksExistingPlaceholder}
+                  value={existingHookText}
+                  onChange={event => {
+                    setExistingHookText(event.target.value);
+                    setHookCopied(false);
+                  }}
+                />
+                <label className="settings-json-field">
+                  <span>{labels.agentHooksDiffPreview}</span>
+                  <pre className="agent-hooks-diff">{diff}</pre>
+                </label>
+                <div className="dialog-actions">
+                  {hookCopied && <span className="settings-status" role="status">{labels.agentHooksCopied}</span>}
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(merged).then(() => setHookCopied(true)).catch(() => undefined);
+                    }}
+                  >
+                    {labels.agentHooksCopySnippet}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+        </section>
 
         <section className="settings-group" aria-label={labels.shortcuts}>
           <h3>{labels.shortcuts}</h3>
