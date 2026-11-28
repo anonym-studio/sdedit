@@ -343,8 +343,54 @@ fn main() {
         .manage(InitialWorkspace(Mutex::new(initial_dir)))
         .manage(PtyManager::default())
         .manage(OutputFlows::default())
+        .setup(|app| {
+            // RL-13: 前回のウィンドウ位置・サイズを現在のモニター範囲内に収まる場合のみ復元する
+            if let (Some(window), Ok(config_dir)) =
+                (app.get_webview_window("main"), app.path().app_config_dir())
+            {
+                if let Some(saved) = core::window_state::load_bounds(&config_dir) {
+                    if let Ok(monitors) = window.available_monitors() {
+                        let rects: Vec<_> = monitors
+                            .into_iter()
+                            .map(|monitor| core::window_state::MonitorRect {
+                                x: monitor.position().x,
+                                y: monitor.position().y,
+                                width: monitor.size().width,
+                                height: monitor.size().height,
+                            })
+                            .collect();
+                        if let Some(fitted) = core::window_state::fit_to_monitors(saved, &rects) {
+                            let _ = window
+                                .set_size(tauri::PhysicalSize::new(fitted.width, fitted.height));
+                            let _ = window
+                                .set_position(tauri::PhysicalPosition::new(fitted.x, fitted.y));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !window.is_minimized().unwrap_or(false)
+                    && !window.is_maximized().unwrap_or(false)
+                {
+                    if let (Ok(pos), Ok(size), Ok(config_dir)) = (
+                        window.outer_position(),
+                        window.outer_size(),
+                        window.app_handle().path().app_config_dir(),
+                    ) {
+                        let _ = core::window_state::save_bounds(
+                            &config_dir,
+                            core::window_state::WindowBounds {
+                                x: pos.x,
+                                y: pos.y,
+                                width: size.width,
+                                height: size.height,
+                            },
+                        );
+                    }
+                }
                 api.prevent_close();
                 let _ = window.emit("workspace:close-requested", ());
             }

@@ -58,9 +58,17 @@ function FileTab(props: IDockviewPanelHeaderProps<EditorParams & { attention?: T
     : <DockviewDefaultTab {...props} data-pinned={pinned} closeActionOverride={() => void closePanel(props.api, props.containerApi)} />;
 }
 
+function useTerminalColor({ api, containerApi }: IDockviewPanelHeaderProps) {
+  return useSyncExternalStore(listener => {
+    const subscription = api.onDidParametersChange(listener);
+    return () => subscription.dispose();
+  }, () => (api.getParameters()?.terminalColor ?? containerApi.getPanel(api.id)?.params?.terminalColor) as string | undefined);
+}
+
 function AttentionTab({ store, ...props }: IDockviewPanelHeaderProps & { store: TerminalAttention }) {
   const attention = useSyncExternalStore(store.subscribe, store.getSnapshot).get(props.api.id);
-  return <DockviewDefaultTab {...props} data-pinned={usePinned(props)} closeActionOverride={() => void closePanel(props.api, props.containerApi)}
+  const color = useTerminalColor(props);
+  return <DockviewDefaultTab {...props} data-pinned={usePinned(props)} data-terminal-color={color} closeActionOverride={() => void closePanel(props.api, props.containerApi)}
     data-attention={attention?.kind} title={attention?.message}
     aria-label={attention ? `${props.api.title ?? 'Terminal'} · ${attention.message}` : undefined} />;
 }
@@ -237,7 +245,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             }
           } else {
             const cwd = tab.initialCwd && workspacePathContains(root, tab.initialCwd) ? tab.initialCwd : root;
-            state.params = panelParams(tab.kind, cwd);
+            state.params = {
+              ...panelParams(tab.kind, cwd),
+              ...(tab.kind === 'terminal' ? { customTitle: tab.customTitle, terminalColor: tab.terminalColor } : {}),
+            };
           }
           state.params = { ...state.params, pinned: tab.isPinned === true };
           state.tabComponent = 'workspace';

@@ -225,14 +225,14 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   if (gitTrusted === false) return <section className="diff-panel" aria-label="Git Changes">
     <p className="notice">Trust this folder to use Git. Git settings can run local programs.</p>
     <div className="diff-toolbar">
-      <button className="button-secondary" disabled={busy} onClick={() => void enableGit()}>Trust Folder…</button>
+      <button className="button-secondary" disabled={busy} onClick={() => void enableGit()}>{labels.trustFolder}</button>
     </div>
     {mutationError && <p className="notice" role="alert">{mutationError}</p>}
   </section>;
 
-  return <section className="diff-panel" aria-label="Git Changes">
+  return <section className="diff-panel" aria-label={labels.diff}>
     <div className="diff-toolbar">
-      <span className="diff-branch"><GitBranch aria-hidden="true" />{status?.branch ?? (status ? 'Detached HEAD' : 'Git Changes')}</span>
+      <span className="diff-branch"><GitBranch aria-hidden="true" />{status?.branch ?? (status ? 'Detached HEAD' : labels.diff)}</span>
       <button className="icon-button" title="Refresh Changes" aria-label="Refresh Changes" onClick={() => setVersion(current => current + 1)}>
         <RefreshCw aria-hidden="true" />
       </button>
@@ -241,9 +241,9 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     {commitNotice && <p className="notice" role="status">{commitNotice}</p>}
     <div className="diff-toolbar">
       <div className="diff-layers" role="group" aria-label="Diff source">
-        <button aria-pressed={layer === 'worktree'} onClick={() => setLayer('worktree')}>Working Tree</button>
-        <button aria-pressed={layer === 'index'} onClick={() => setLayer('index')}>Staged</button>
-        <button aria-pressed={layer === 'compare'} onClick={() => setLayer('compare')}>Compare Files</button>
+        <button aria-pressed={layer === 'worktree'} onClick={() => setLayer('worktree')}>{labels.workingTree}</button>
+        <button aria-pressed={layer === 'index'} onClick={() => setLayer('index')}>{labels.staged}</button>
+        <button aria-pressed={layer === 'compare'} onClick={() => setLayer('compare')}>{labels.compareFiles}</button>
       </div>
       {layer === 'compare' && <>
         <button className="button-secondary" title={before} disabled={busy} onClick={() => void pickComparisonFile('before')}>
@@ -258,7 +258,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
           {files?.map(entry => <option value={entry.path} key={entry.path}>{entry.relativePath}</option>)}
         </select>
         <button className="button-secondary" disabled={busy} onClick={() => void changeStage(file.path)}>
-          {layer === 'worktree' ? 'Stage File' : 'Unstage File'}
+          {layer === 'worktree' ? labels.stageFile : labels.unstageFile}
         </button>
         {layer === 'worktree' && (
           <button className="button-secondary" disabled={busy} onClick={() => void discardFile(file.path, file.worktree === '?')}>
@@ -286,7 +286,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     {layer === 'compare' && !canCompare && <p className="notice">Choose two files to compare their saved contents.</p>}
     {(file || canCompare || (layer !== 'compare' && status)) && <>
       {patchError && <p className="notice" role="alert">{patchError}</p>}
-      {!file && layer !== 'compare' && <p className="notice">No changes</p>}
+      {!file && layer !== 'compare' && <p className="notice">{labels.noChanges}</p>}
       {(file || canCompare) && !patchError && patch === undefined && <p className="notice" role="status">Loading diff…</p>}
       {(file || canCompare) && patch === '' && <p className="notice">No textual changes</p>}
       {source && patch && <div className="diff-lines" aria-label="File diff">

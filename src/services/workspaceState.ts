@@ -1,6 +1,8 @@
 import type { DockviewApi } from 'dockview-react';
 
 type Layout = ReturnType<DockviewApi['toJSON']>;
+export type TerminalColor = 'default' | 'blue' | 'green' | 'amber' | 'rose' | 'purple';
+
 export type SavedTab = {
   id: string;
   kind: string;
@@ -8,6 +10,8 @@ export type SavedTab = {
   isPinned: boolean;
   filePath?: string;
   initialCwd?: string;
+  customTitle?: string;
+  terminalColor?: TerminalColor;
 };
 
 type SavedWorkspace = {
@@ -52,9 +56,16 @@ export function writeWorkspaceState(api: DockviewApi, root: string, sidebarVisib
       tab.title = panel.params.name ?? panel.title ?? 'Editor';
     }
     if (kind === 'terminal') {
-      const cwd = panel.params?.restoreCwd ?? panel.params?.cwd;
+      const params = panel.api.getParameters() ?? panel.params;
+      const cwd = params?.restoreCwd ?? params?.cwd;
       tab.initialCwd = typeof cwd === 'string' && workspacePathContains(root, cwd) ? cwd : root;
-      tab.title = 'Terminal';
+      if (typeof params?.customTitle === 'string' && params.customTitle.trim()) {
+        tab.customTitle = params.customTitle.trim();
+      }
+      if (typeof params?.terminalColor === 'string' && params.terminalColor !== 'default') {
+        tab.terminalColor = params.terminalColor as TerminalColor;
+      }
+      tab.title = tab.customTitle || 'Terminal';
     }
     layout.panels[panel.id] = { ...state, title: tab.title, params: undefined };
     return tab;

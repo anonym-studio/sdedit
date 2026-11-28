@@ -14,6 +14,7 @@ import { Channel, errorMessage, getCurrentWebview, invoke, listen } from '../../
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
+import type { TerminalColor } from '../../services/workspaceState';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
 export type TerminalLaunch = { program: string; args: string[] };
@@ -32,18 +33,36 @@ const emptyAttention = new Map<string, Attention>();
 const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; launch?: TerminalLaunch; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
   const labels = useDisplayLanguage();
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
   const host = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchStatus, setSearchStatus] = useState<{ index: number; total: number }>({ index: -1, total: 0 });
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState(params.customTitle ?? '');
+  const customTitleRef = useRef(params.customTitle ?? '');
+  const updateTitleRef = useRef<() => void>(() => {});
   const [error, setError] = useState<string>();
   const [details, setDetails] = useState<Pick<PtyMetadata, 'gitBranch' | 'gitWorktree' | 'ports'>>();
+
+  function applyCustomTitle(nextTitle: string) {
+    const trimmed = nextTitle.trim();
+    customTitleRef.current = trimmed;
+    api.updateParameters({ customTitle: trimmed || undefined });
+    updateTitleRef.current();
+    params.persistLayout?.();
+  }
+
+  function applyTerminalColor(color: TerminalColor) {
+    api.updateParameters({ terminalColor: color === 'default' ? undefined : color });
+    params.persistLayout?.();
+  }
 
   function runTerminalSearch(query: string, backwards: boolean, resetIndex = false) {
     const term = terminalRef.current;
@@ -173,13 +192,15 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
 
     function updateTitle() {
-      const label = [processName || shellTitle || 'Terminal', terminalCwd].filter(Boolean).join(' · ');
+      const custom = customTitleRef.current;
+      const label = custom || [processName || shellTitle || 'Terminal', terminalCwd].filter(Boolean).join(' · ');
       if (api.title !== label) api.setTitle(label);
       if (api.getParameters()?.restoreCwd !== terminalCwd) {
         api.updateParameters({ restoreCwd: terminalCwd });
         params.persistLayout?.();
       }
     }
+    updateTitleRef.current = updateTitle;
 
     async function refreshMetadata() {
       if (!ready || disposed || exited || !api.isVisible || metadataPending) return;
@@ -306,18 +327,37 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       terminal.paste(text);
     }
 
-    contextActions.current = () => [
-      { label: labels.findInTerminal, run: () => {
-        setSearchOpen(true);
-        requestAnimationFrame(() => searchInputRef.current?.focus());
-      } },
-      { label: 'Copy Selection', disabled: !terminal.hasSelection(),
-        run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
-      { label: 'Paste', disabled: !ready || exited,
-        run: () => void navigator.clipboard.readText().then(text => paste(text)).catch(error => setError(errorMessage(error))) },
-      { label: 'Select All', run: () => terminal.selectAll() },
-      { label: 'Clear Scrollback', run: () => terminal.clear() },
-    ];
+    contextActions.current = () => {
+      const colorOptions: Array<[TerminalColor, string]> = [
+        ['default', labels.colorDefault],
+        ['blue', labels.colorBlue],
+        ['green', labels.colorGreen],
+        ['amber', labels.colorAmber],
+        ['rose', labels.colorRose],
+        ['purple', labels.colorPurple],
+      ];
+      return [
+        { label: labels.findInTerminal, run: () => {
+          setSearchOpen(true);
+          requestAnimationFrame(() => searchInputRef.current?.focus());
+        } },
+        { label: labels.renameTerminal, run: () => {
+          setRenameDraft(customTitleRef.current);
+          setRenameOpen(true);
+          requestAnimationFrame(() => renameInputRef.current?.focus());
+        } },
+        ...colorOptions.map(([color, name]) => ({
+          label: `${labels.terminalColor}: ${name}`,
+          run: () => applyTerminalColor(color),
+        })),
+        { label: labels.copySelection, disabled: !terminal.hasSelection(),
+          run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
+        { label: labels.paste, disabled: !ready || exited,
+          run: () => void navigator.clipboard.readText().then(text => paste(text)).catch(error => setError(errorMessage(error))) },
+        { label: labels.selectAll, run: () => terminal.selectAll() },
+        { label: labels.clearScrollback, run: () => terminal.clear() },
+      ];
+    };
 
     function onPaste(event: ClipboardEvent) {
       event.preventDefault();
@@ -514,6 +554,34 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
   }}>
     {error && <p className="notice" role="alert">{error}</p>}
+    {renameOpen && (
+      <form className="terminal-search" onSubmit={event => {
+        event.preventDefault();
+        applyCustomTitle(renameDraft);
+        setRenameOpen(false);
+        terminalRef.current?.focus();
+      }}>
+        <input
+          ref={renameInputRef}
+          aria-label={labels.renameTerminal}
+          placeholder={labels.terminalNamePlaceholder}
+          value={renameDraft}
+          onChange={event => setRenameDraft(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setRenameOpen(false);
+              terminalRef.current?.focus();
+            }
+          }}
+        />
+        <button type="submit" className="button-primary">{labels.save}</button>
+        <button type="button" className="icon-button" title={labels.close} aria-label={labels.close}
+          onClick={() => { setRenameOpen(false); terminalRef.current?.focus(); }}>
+          <X aria-hidden="true" />
+        </button>
+      </form>
+    )}
     {searchOpen && (
       <div className="terminal-search" role="search" aria-label={labels.findInTerminal}>
         <input
