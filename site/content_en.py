@@ -59,8 +59,7 @@ COPY = {
     'limits_lead': 'This is a prerelease, and some features common in editors are still missing. The main ones:',
     'limits_main': [
         'Language server features and formatting outside TypeScript / JavaScript',
-        'Side-by-side diff, a conflict resolution view, branch operations, push and pull',
-        'Drag to move in Explorer, and file copy and paste',
+        'A conflict resolution view, branch operations, push and pull',
         'Encodings other than UTF-8, and editing files over 1 MiB',
         'Task running, a test list, and a debugger',
         'Extensions or plugins, and automatic updates',
@@ -165,11 +164,13 @@ sdedit /path/to/project
                 ('editing', 'Editing', '''<ul>
 <li>Find in file <kbd>Cmd/Ctrl+F</kbd>, go to line <kbd>Ctrl+G</kbd>, duplicate line <kbd>Cmd/Ctrl+Shift+D</kbd>, toggle wrapping <kbd>Alt+Z</kbd></li>
 <li>Zoom the editor font in, out, or reset with <kbd>Cmd/Ctrl+=</kbd> / <kbd>Cmd/Ctrl+-</kbd> / <kbd>Cmd/Ctrl+0</kbd></li>
-<li><code>.editorconfig</code> is applied. The status bar switches indentation and shows encoding, line ending, and language. Mixed line endings are normalized on save.</li>
-<li>Syntax highlighting for common languages and colored bracket pairs</li>
+<li><code>.editorconfig</code> is applied. The status bar switches indentation, line ending (<code>LF</code> / <code>CRLF</code> / <code>CR</code>), and language mode by hand. Mixed line endings are normalized on save.</li>
+<li>Syntax highlighting for common languages (including PHP, SCSS / Sass, Vue, Svelte, C#, Swift, and Kotlin), colored bracket pairs, and toggleable indent guides</li>
+<li>Explorer supports drag-and-drop move as well as cut, copy, and paste from the context menu (open tabs follow moved paths).</li>
 </ul>'''),
-                ('language-features', 'TypeScript and JavaScript', '''<p>Besides diagnostics, completion, and hover:</p>
+                ('language-features', 'TypeScript and JavaScript', '''<p>Besides diagnostics, completion with auto-imports, hover, and signature help:</p>
 <table><thead><tr><th>Action</th><th>Key</th></tr></thead><tbody>
+<tr><td>Quick fix</td><td><kbd>Cmd/Ctrl+.</kbd></td></tr>
 <tr><td>Go to definition</td><td><kbd>F12</kbd></td></tr>
 <tr><td>Find references</td><td><kbd>Shift+F12</kbd></td></tr>
 <tr><td>Rename symbol (preview before applying)</td><td><kbd>F2</kbd></td></tr>
@@ -193,8 +194,8 @@ sdedit /path/to/project
 <tr><td>Reload from Disk</td><td>After confirmation, discards your edits and loads the file.</td></tr>
 </tbody></table>'''),
                 ('hot-exit', 'Protecting unsaved work', '''<p>When you quit normally or switch folders, sdedit asks whether to save or discard unsaved files.</p>
-<p>In case of a forced quit or crash, edits are also backed up temporarily (Hot Exit). They return the next time you open that file, and a conflict is shown if the file changed on disk.</p>
-<p><strong>Not backed up:</strong> untitled files and content over about 500,000 characters. Only the 20 most recent files are kept. Save anything important.</p>'''),
+<p>In case of a forced quit or crash, edits (including untitled files) are backed up temporarily (Hot Exit). They return the next time you open the workspace, and a conflict is shown if a file changed on disk.</p>
+<p><strong>Not backed up:</strong> content over about 512 KiB is skipped with a warning in the editor. Only the 20 most recent files are kept. Save anything important.</p>'''),
             ],
         },
         'git-and-trust': {
@@ -206,16 +207,17 @@ sdedit /path/to/project
 <ol><li>Make sure it is a folder whose contents you can vouch for.</li><li>Press <strong>Trust…</strong> in Explorer or <strong>Git: Untrusted</strong> in the status bar.</li><li>Read the confirmation and approve it.</li></ol>
 <p>Trust is remembered. Settings → <strong>Trusted Folders</strong> lists folders and revokes trust. Even in trusted folders, Git runs with <code>core.fsmonitor</code> disabled.</p>'''),
                 ('changes', 'Review changes', '''<p>Explorer marks changed files. Parent folders get a <strong>●</strong>, so you can find changes without expanding them.</p>
-<p>Open <strong>Git Changes</strong> from the toolbar or the branch name in the status bar. Switch between <strong>Working Tree</strong> and <strong>Staged</strong> diffs, or use <strong>Compare Files</strong> for any two files.</p>'''),
+<p>Open <strong>Git Changes</strong> from the toolbar or the branch name in the status bar. Pick files from the status-badged list, switch between <strong>Working Tree</strong> and <strong>Staged</strong> diffs in <strong>Unified</strong> or <strong>Side by Side</strong> view with inline highlights and previous/next change navigation, or use <strong>Compare Files</strong> for any two files.</p>
+<p>The editor also shows added, modified, and deleted markers beside line numbers; click a marker to revert that hunk (undoable with <kbd>Cmd/Ctrl+Z</kbd>).</p>'''),
                 ('commit', 'Stage, commit, discard', '''<ul>
-<li>Use <strong>Stage File</strong> and <strong>Unstage File</strong> per file.</li>
+<li>Use <strong>Stage File</strong> / <strong>Unstage File</strong> per file, or <strong>Stage All</strong> / <strong>Unstage All</strong> for all changes inside the workspace.</li>
 <li>Enter a message and <strong>Commit</strong>. Staged changes are committed. If something outside the opened folder is staged, the commit is refused.</li>
 <li><strong>Discard</strong> reverts unstaged changes. <strong>Discarding an untracked file deletes it permanently</strong>, without using the trash. Check the target in the confirmation.</li>
 </ul>'''),
                 ('limits', 'Git limitations', '''<ul>
 <li>Run <code>git</code> in a terminal to push, pull, switch branches, or merge.</li>
 <li>Commits time out after 30 seconds. Use a terminal for slow hooks or anything that needs terminal input.</li>
-<li>Side-by-side diff, staging individual lines, and a merge conflict view are not available.</li>
+<li>Staging individual lines and a dedicated merge conflict view are not available.</li>
 </ul>
 <p>See <a href="{manual}limitations/#git">current limitations</a> for other missing features.</p>'''),
             ],
@@ -247,28 +249,29 @@ sdedit /path/to/project
 <li>While the app window is inactive, sdedit sends OS notifications, at most one of each kind per terminal every 3 seconds.</li>
 <li><strong>Terminal Status</strong> in the command palette lists waiting, error, running, then completed terminals, longest first within each state. Select one to focus it.</li>
 </ul>'''),
-                ('hooks', 'Agent hooks', '''<p>Call <code>wsctl notify</code> from your agent’s hooks so waiting and completion show up as terminal states.</p>
+                ('hooks', 'Agent hooks and skills', '''<p>Call <code>wsctl hook</code> from your agent’s hooks so waiting and completion show up as terminal states. Outside sdedit it exits 0 without doing anything, so it is safe in user-wide configs.</p>
 <table><thead><tr><th>Template</th><th>Config file</th><th>Events used</th></tr></thead><tbody>
 <tr><td>Claude Code</td><td><code>.claude/settings.local.json</code></td><td>Notification, Stop</td></tr>
 <tr><td>Gemini CLI</td><td><code>.gemini/settings.json</code></td><td>Notification, AfterAgent</td></tr>
 <tr><td>Codex CLI</td><td><code>~/.codex/config.toml</code></td><td><code>notify</code></td></tr>
 </tbody></table>
 <ol>
-<li>Choose a template under <strong>Agent Hook Templates (wsctl notify)</strong> in Settings.</li>
-<li>Optionally paste your current config to preview the differences.</li>
+<li>Choose a template under <strong>Agent Hook Templates (wsctl hook)</strong> in Settings.</li>
+<li>Optionally paste your current config to preview the differences. JSON appends to existing event arrays without replacing them, and TOML places <code>notify</code> before the first table (invalid JSON or conflicting <code>notify</code> entries are reported as errors).</li>
 <li>Copy the result and apply it to the file yourself. The app never edits these files.</li>
 </ol>
-<p><strong>Note:</strong> if you already have hooks for the same event, the preview replaces them with the template. Keep your hooks and add the new ones by hand. Tool config formats can change, so check each tool’s documentation too.</p>
+<p><strong>Migration note:</strong> if you applied the <code>v0.1.1</code> <code>wsctl notify</code> templates, replace them with the new <code>wsctl hook &lt;agent&gt; &lt;event&gt;</code> templates.</p>
+<p><strong>Installing the agent skill:</strong> install the bundled <code>wsctl-terminals</code> skill into workspace or user skill directories with confirmation from the command palette, the Terminal menu, or <strong>Install Agent Skill…</strong> in Settings.</p>
 <p>Example for Claude Code:</p>
 <pre><code>{
   "hooks": {
     "Notification": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "wsctl notify notice \\"Claude Code needs input\\"" } ] }
+        { "type": "command", "command": "wsctl hook claude waiting" } ] }
     ],
     "Stop": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "wsctl notify completed \\"Claude Code finished\\"" } ] }
+        { "type": "command", "command": "wsctl hook claude completed" } ] }
     ]
   }
 }</code></pre>'''),
@@ -280,11 +283,15 @@ sdedit /path/to/project
             'sections': [
                 ('basics', 'Basics', '''<p><code>wsctl</code> is the control CLI bundled with the app. <strong>Run it inside an sdedit terminal.</strong> Those terminals have it on <code>PATH</code> and hold their ID in <code>APP_PANE_ID</code>.</p>
 <table><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>wsctl --help</code> / <code>--version</code></td><td>Prints usage or version.</td></tr>
 <tr><td><code>wsctl ping</code></td><td>Checks the connection to the app.</td></tr>
-<tr><td><code>wsctl list</code></td><td>Lists terminal IDs, tab titles, and whether Enter is allowed.</td></tr>
+<tr><td><code>wsctl list</code></td><td>Lists terminal IDs, tab titles, Enter permission, and trailing <code>state=…</code>.</td></tr>
+<tr><td><code>wsctl status [PANE]</code></td><td>Prints the terminal state and elapsed time (current terminal if omitted).</td></tr>
+<tr><td><code>wsctl wait PANE [--state S] [--timeout SEC]</code></td><td>Waits until the specified terminal reaches the target state.</td></tr>
 <tr><td><code>wsctl open FILE [LINE [COLUMN]]</code></td><td>Opens a file beside the calling terminal. The file must be inside the workspace.</td></tr>
 <tr><td><code>wsctl notify KIND MESSAGE [PANE]</code></td><td>Sends a <code>notice</code>, <code>completed</code>, or <code>error</code> notification, up to 300 characters.</td></tr>
-<tr><td><code>wsctl split DIRECTION [PROGRAM [ARGS...]]</code></td><td>Splits a terminal <code>left</code>, <code>right</code>, <code>up</code>, or <code>down</code> and prints the new ID. The working directory must be inside the workspace.</td></tr>
+<tr><td><code>wsctl hook AGENT EVENT</code></td><td>Hook notification command (<code>claude</code> / <code>gemini</code> / <code>codex</code>, <code>waiting</code> / <code>completed</code> / <code>error</code>). Exits 0 outside sdedit.</td></tr>
+<tr><td><code>wsctl split DIRECTION [PROGRAM [ARGS...]]</code></td><td>Splits a terminal <code>left</code>, <code>right</code>, <code>up</code>, or <code>down</code>, waits until registration completes, and prints the new ID. The working directory must be inside the workspace.</td></tr>
 <tr><td><code>wsctl send [--enter] PANE TEXT</code></td><td>Sends text to the terminal with that ID.</td></tr>
 <tr><td><code>wsctl send [--enter] --to TITLE TEXT</code></td><td>Sends text to the terminal with that tab title.</td></tr>
 </tbody></table>
@@ -306,8 +313,8 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <p><code>--to</code> ignores letter case. If several terminals match, use an ID from <code>wsctl list</code>. The Enter permission is per terminal and is off again when the terminal is reopened.</p>
 <p><strong>Caution:</strong> allowing <code>--enter</code> lets processes in other terminals run commands there. Allow it only where you need it.</p>'''),
                 ('permissions', 'Permissions and safety', '''<table><thead><tr><th>Commands</th><th>Terminal control setting</th><th>Caller check (macOS / Linux)</th></tr></thead><tbody>
-<tr><td><code>ping</code>, <code>open</code>, <code>notify</code></td><td>Not affected</td><td>None</td></tr>
-<tr><td><code>list</code>, <code>split</code>, <code>send</code></td><td>Must be on</td><td>Only processes started from an sdedit terminal</td></tr>
+<tr><td><code>ping</code>, <code>open</code>, <code>notify</code>, <code>hook</code></td><td>Not affected</td><td>None</td></tr>
+<tr><td><code>list</code>, <code>status</code>, <code>wait</code>, <code>split</code>, <code>send</code></td><td>Must be on</td><td>Only processes started from an sdedit terminal</td></tr>
 </tbody></table>
 <p>Windows uses a local named pipe restricted to the current user and does not check the calling process.</p>
 <p>Turning off <strong>Allow inter-terminal control via wsctl (list, split, send)</strong> in Settings stops all three. <code>split</code> and <code>send</code> are logged under <strong>Terminal Control</strong> in the <strong>Output</strong> tab.</p>'''),
@@ -355,6 +362,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Duplicate line</td><td><kbd>Cmd/Ctrl+Shift+D</kbd></td></tr>
 <tr><td>Toggle wrapping</td><td><kbd>Alt+Z</kbd></td></tr>
 <tr><td>Zoom in, out, reset</td><td><kbd>Cmd/Ctrl+=</kbd> / <kbd>Cmd/Ctrl+-</kbd> / <kbd>Cmd/Ctrl+0</kbd></td></tr>
+<tr><td>Quick fix (TS / JS)</td><td><kbd>Cmd/Ctrl+.</kbd></td></tr>
 <tr><td>Definition, references (TS / JS)</td><td><kbd>F12</kbd> / <kbd>Shift+F12</kbd></td></tr>
 <tr><td>Rename, format (TS / JS)</td><td><kbd>F2</kbd> / <kbd>Alt+Shift+F</kbd></td></tr>
 </tbody></table>'''),
@@ -381,6 +389,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td><code>editorFontFamily</code></td><td>Empty uses the system monospace font</td><td>Empty</td></tr>
 <tr><td><code>editorWordWrap</code></td><td>Wrap long lines</td><td><code>false</code></td></tr>
 <tr><td><code>editorRenderWhitespace</code></td><td>Show whitespace</td><td><code>false</code></td></tr>
+<tr><td><code>editorIndentGuides</code></td><td>Show indent guides</td><td><code>true</code></td></tr>
 <tr><td><code>editorAutoSave</code></td><td><code>off</code> / <code>onFocusChange</code> / <code>afterDelay</code></td><td><code>off</code></td></tr>
 <tr><td><code>editorTrimTrailingWhitespace</code></td><td>Trim trailing whitespace on save</td><td><code>false</code></td></tr>
 <tr><td><code>editorInsertFinalNewline</code></td><td>Insert a final newline on save</td><td><code>false</code></td></tr>
@@ -399,8 +408,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <h3>Ctrl+F does not search terminals on Windows or Linux</h3><p>Right-click the terminal body and choose <strong>Find in Terminal</strong>.</p>
 <h3>Problems shows “Partial results”</h3><p>Large files, and anything beyond the analysis limits, are left out.</p>
 <h3>A file cannot be edited</h3><p>Text files over 1 MiB are read-only.</p>
-<h3>A feature seems to be missing</h3><p>See <a href="{manual}limitations/">current limitations</a>.</p>
-<h3>Some text stays in English in Japanese mode</h3><p>Some tab titles and editor buttons are not translated yet.</p>'''),
+<h3>A feature seems to be missing</h3><p>See <a href="{manual}limitations/">current limitations</a>.</p>'''),
                 ('report', 'Report a problem', '''<ol>
 <li>Open <strong>About sdedit</strong> from the command palette and note the version, platform, and location of the error log <code>sdedit-errors.log</code>.</li>
 <li>File a <a href="{repo}/issues">GitHub issue</a> with your OS, app version, and steps to reproduce.</li>
@@ -415,33 +423,33 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
                 ('about', 'About this list', '''<p>Compiled by checking the {version} source. Absence from this list does not guarantee that a feature works.</p><p>Many items are proposals in the <a href="{repo}/blob/main/docs/roadmap.md">roadmap</a> (Japanese) with no set date. Send requests through <a href="{repo}/issues">GitHub Issues</a>.</p>'''),
                 ('editing', 'Editing', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
 <tr><td>Open files that are not UTF-8, such as Shift_JIS, EUC-JP, or UTF-16</td><td>Convert them to UTF-8 with another tool.</td></tr>
-<tr><td>Switch line endings or the language mode by hand</td><td>Set line endings in <code>.editorconfig</code>. Language comes from the file name and shebang.</td></tr>
 <tr><td>Edit files over 1 MiB</td><td>The first 1 MiB is shown read-only.</td></tr>
 <tr><td>Open a file outside the opened folder</td><td>Open the folder that contains it.</td></tr>
-<tr><td>Recover untitled files, or content over about 500,000 characters, after a forced quit</td><td>Save early.</td></tr>
+<tr><td>Persist custom extension-to-language or line-ending associations</td><td>Manual changes from the status bar apply only while that tab is open (use <code>.editorconfig</code> for persistent line endings).</td></tr>
+<tr><td>Recover unsaved content over about 512 KiB (or beyond the 20 most recent files) after a forced quit</td><td>A warning is shown in the editor. Save early.</td></tr>
 <tr><td>Share undo history between two views of one file</td><td>Undo in the view where you made the edit.</td></tr>
-<tr><td>Minimap, indent guides, custom snippets, Emmet, Vim keys, spell check</td><td>No substitute in the app.</td></tr>
+<tr><td>Minimap, custom snippets, Emmet, Vim keys, spell check</td><td>No substitute in the app.</td></tr>
 <tr><td>Rename matching opening and closing tags together</td><td>Only automatic closing tags, for example in HTML.</td></tr>
 </tbody></table>'''),
                 ('language', 'Language features and formatting', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
-<tr><td>Syntax highlighting for PHP, SCSS / Sass, Less, Vue, Svelte, C#, Swift, Kotlin, and others</td><td>These open as plain text.</td></tr>
+<tr><td>Syntax highlighting for some languages such as Less</td><td>These open as plain text.</td></tr>
 <tr><td>Type or semantic diagnostics, definitions, references, and rename outside TypeScript / JavaScript (no language server support)</td><td>Run compilers and linters in a terminal.</td></tr>
-<tr><td>TS / JS auto import, quick fixes, signature help, and import updates when files are renamed</td><td>Edit by hand and check Problems.</td></tr>
+<tr><td>Multi-file TS / JS quick fixes, organize-imports / fix-all on save, or automatic import updates on file rename</td><td>Single-file quick fixes work with <kbd>Cmd/Ctrl+.</kbd>. For other edits, adjust by hand and check Problems.</td></tr>
 <tr><td>Formatting other than TS / JS, or running Prettier, ESLint, <code>rustfmt</code>, <code>gofmt</code>, and similar</td><td>Run them in a terminal. Changed files reload.</td></tr>
 <tr><td>Workspace symbol search, breadcrumbs, outline view</td><td>Use text search. TS / JS files have a symbol list.</td></tr>
 <tr><td>JSON / YAML schema validation</td><td>No substitute in the app.</td></tr>
 </tbody></table>'''),
                 ('git', 'Diffs and Git', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
-<tr><td>Side-by-side diff, highlighting within a line, syntax highlighting in diffs</td><td>A single-column unified diff is shown.</td></tr>
-<tr><td>Change markers beside line numbers, or reverting individual changes</td><td>Review and discard per file in Git Changes.</td></tr>
+<tr><td>Direct editing inside diffs, syntax highlighting in diffs, or virtual scrolling for very large diffs</td><td>Unified and side-by-side diffs are read-only. Click a line number to jump to that line in the editor.</td></tr>
+<tr><td>Comparing against the index in the editor Git gutter, inline diff popups before reverting, or gutter markers on files over 4,000 lines</td><td>The gutter compares against <code>HEAD</code>. Clicking a marker reverts the hunk and can be undone with <kbd>Cmd/Ctrl+Z</kbd>.</td></tr>
 <tr><td>A view for resolving merge conflicts</td><td>Edit the conflict markers in the editor.</td></tr>
 <tr><td>Create or switch branches, fetch, pull, push, merge, stash</td><td>Use <a href="{manual}git-and-trust/#limits">git in a terminal</a>.</td></tr>
 <tr><td>Commit history, blame, file history</td><td>Use git in a terminal.</td></tr>
-<tr><td>Stage lines or ranges, or stage every file at once</td><td>Stage one file at a time, or use a terminal.</td></tr>
+<tr><td>Stage lines or ranges</td><td>Stage per file or all workspace changes, or use a terminal.</td></tr>
 </tbody></table>'''),
                 ('files', 'Files and workspaces', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
-<tr><td>Drag to move in Explorer, or cut, copy, and paste files</td><td>Duplicate and rename are available. Move files in a terminal.</td></tr>
-<tr><td>Delete or duplicate several items at once</td><td>Work on one item at a time.</td></tr>
+<tr><td><kbd>Cmd/Ctrl+X</kbd> / <kbd>Cmd/Ctrl+V</kbd> file move/paste in Explorer, pasting files with the OS file manager, or overwrite prompts on drag-move conflicts</td><td>Use Cut / Copy / Paste in the context menu or drag-and-drop (name collisions return an error instead of overwriting).</td></tr>
+<tr><td>Delete or duplicate several items at once</td><td>Work on one item at a time (drag move and cut/copy/paste support multiple selections).</td></tr>
 <tr><td>Add or open files and folders by dropping them from the OS</td><td>Dropping on a terminal types the path. Use Open Folder for folders.</td></tr>
 <tr><td>Several windows, or several folders open at once</td><td>Switch folders in the single window.</td></tr>
 <tr><td>Per-workspace settings</td><td><code>.editorconfig</code> is applied.</td></tr>
@@ -461,7 +469,8 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Save several shell or startup profiles and pick one</td><td>You can set one default shell.</td></tr>
 <tr><td>Restore running processes and scrollback after a restart</td><td>A new shell opens with the same directory, name, and color.</td></tr>
 <tr><td>Detect that a program is waiting when it sends no signal</td><td>Notify through <a href="{manual}terminals-and-agents/#hooks">hooks</a>.</td></tr>
-<tr><td>Read another terminal’s state or output, or wait for it, with <code>wsctl</code></td><td>Only sending and notifications are available.</td></tr>
+<tr><td>Read another terminal’s output or notification body (<code>reason</code>) with <code>wsctl</code></td><td>Excluded to protect secrets. State lookup and waiting (<code>status</code> / <code>wait</code>), sending, and notifications are available.</td></tr>
+<tr><td>Install the agent skill to custom paths, uninstall it from the app, or auto-edit agent hook configs</td><td>The skill installs to five fixed locations with confirmation; hook configs are copied from the preview and applied by hand.</td></tr>
 <tr><td>A timeline of agent changes, checkpoints to restore, or tracking of unreviewed changes</td><td>Use Git commits and diffs.</td></tr>
 <tr><td>Comment on diff or editor lines and send the comments to an agent</td><td>Paste into a terminal, or drop files on it.</td></tr>
 <tr><td>Open terminal search with a key on Windows / Linux</td><td>Use the terminal body context menu.</td></tr>
@@ -470,7 +479,6 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Extensions or external plugins</td><td>No substitute in the app.</td></tr>
 <tr><td>Automatic updates or new-version notices</td><td>Download from <a href="{release}">GitHub Releases</a>.</td></tr>
 <tr><td>A Windows installer or an Intel Mac build</td><td>On Windows, extract the ZIP.</td></tr>
-<tr><td>A fully Japanese interface</td><td>Some tab titles and editor buttons stay in English.</td></tr>
 </tbody></table>'''),
                 ('out-of-scope', 'Not planned', '''<p>These are out of scope under the current plan.</p><ul><li>Compatibility with VS Code extensions</li><li>Built-in AI completion or chat (agents in terminals do that)</li><li>A debugger, for the time being</li><li>Dev Containers and Docker management views</li><li>A REST client</li><li>Remote workspaces such as SSH</li></ul>'''),
             ],

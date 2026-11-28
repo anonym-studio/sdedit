@@ -286,6 +286,35 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .git-badge[data-status="?"] { color: #a9d9b3; }
 .git-badge[data-status="!"] { color: var(--danger); }
 .git-dir-badge { font-size: 9px; line-height: 1; }
+.diff-file-list { margin: 0; padding: 4px 6px; list-style: none; max-height: 160px; overflow-y: auto; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.diff-file-row { width: 100%; display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 0; border-radius: 4px; background: transparent; color: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.diff-file-row:hover { background: rgba(255, 255, 255, 0.06); }
+.diff-file-row[data-selected="true"] { background: var(--accent-soft, rgba(96, 165, 250, 0.18)); }
+.diff-file-row .git-badge { margin-left: 0; }
+.diff-file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-hunk-nav { display: inline-flex; align-items: center; gap: 2px; }
+.diff-hunk-counter { font-size: 11px; color: var(--muted); min-width: 28px; text-align: center; }
+.diff-side-by-side { flex: 1; min-height: 0; overflow: auto; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.diff-sbs-banner { padding: 2px 8px; color: var(--muted); background: rgba(148, 163, 184, 0.08); border-block: 1px solid var(--line); }
+.diff-sbs-banner[data-kind="hunk"] { color: var(--accent, #60a5fa); }
+.diff-sbs-banner code { white-space: pre; }
+.diff-sbs-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid rgba(148, 163, 184, 0.08); }
+.diff-sbs-cell { display: flex; min-width: 0; overflow-x: auto; border-right: 1px solid var(--line); }
+.diff-sbs-cell:last-child { border-right: 0; }
+.diff-sbs-cell[data-kind="added"] { background: rgba(74, 222, 128, 0.12); }
+.diff-sbs-cell[data-kind="removed"] { background: rgba(248, 113, 113, 0.12); }
+.diff-sbs-cell[data-kind="empty"] { background: rgba(148, 163, 184, 0.05); }
+.diff-sbs-cell button, .diff-sbs-cell .diff-line-number { position: static; width: 40px; flex: none; padding: 1px 4px; text-align: right; color: var(--muted); background: transparent; }
+.diff-sbs-cell code { white-space: pre; padding-inline: 4px; }
+.diff-sbs-cell[data-kind="added"] mark { background: rgba(74, 222, 128, 0.34); color: inherit; border-radius: 2px; }
+.diff-sbs-cell[data-kind="removed"] mark { background: rgba(248, 113, 113, 0.34); color: inherit; border-radius: 2px; }
+.cm-git-gutter { width: 6px; }
+.cm-git-gutter-marker { display: block; width: 3px; height: 100%; min-height: 1em; margin-inline: auto; border-radius: 1px; cursor: pointer; }
+.cm-git-gutter-marker[data-kind="added"] { background: #4ade80; }
+.cm-git-gutter-marker[data-kind="modified"] { background: #fbbf24; }
+.cm-git-gutter-marker[data-kind="deleted"] { background: #f87171; height: 4px; min-height: 4px; margin-top: 0.45em; }
+#explorer [data-drop-target="true"] { outline: 1px dashed var(--accent, #60a5fa); background: rgba(96, 165, 250, 0.14); }
+#explorer[data-drop-target="true"] { box-shadow: inset 0 0 0 1px var(--accent, #60a5fa); }
 @container (max-width: 310px) {
   .workspace-actions { flex-wrap: wrap; }
   .workspace-actions .toolbar-divider { display: none; }
@@ -347,6 +376,12 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .terminal-state-badge[data-state="error"] { background: rgba(248, 113, 113, 0.18); color: #f87171; }
 .agent-hooks-box { display: flex; flex-direction: column; gap: 8px; }
 .agent-hooks-diff { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); font-size: 11px; overflow-x: auto; max-height: 220px; white-space: pre; }
+.skill-install-dialog { width: min(680px, 92vw); }
+.skill-install-body { display: flex; flex-direction: column; gap: 10px; }
+.skill-install-body h2 { margin: 0; font-size: 15px; }
+.cm-indent-guide { box-shadow: inset 1px 0 0 rgba(148, 163, 184, 0.24); }
+.status-select { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 2px; cursor: pointer; }
+.status-select option { background: var(--sidebar); color: var(--ink); }
 .terminal-search { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--sidebar); }
 .terminal-search input { flex: 1; min-width: 100px; padding: 3px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--canvas); font-size: 12px; }
 .terminal-search-count { min-width: 44px; text-align: right; color: var(--muted); font-size: 11px; white-space: nowrap; }

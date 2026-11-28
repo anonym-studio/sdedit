@@ -130,6 +130,17 @@ pub(crate) async fn git_diff(
 }
 
 #[tauri::command]
+pub(crate) async fn git_head_content(
+    workspace: State<'_, Workspace>,
+    file_path: PathBuf,
+) -> Result<Option<String>, String> {
+    let root = trusted_root(&workspace)?;
+    tauri::async_runtime::spawn_blocking(move || git::head_content(&root, &file_path))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub(crate) async fn git_set_staged(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
@@ -146,6 +157,29 @@ pub(crate) async fn git_set_staged(
             }
         }
         git::set_staged(&root, &file_path, staged)?;
+        let _ = app.emit("git:changed", &root);
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn git_set_all_staged(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    staged: bool,
+) -> Result<(), String> {
+    let root = trusted_root(&workspace)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let workspace = app.state::<Workspace>();
+            let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+            if current_root.as_ref() != Some(&root) {
+                return Err("The workspace has changed.".into());
+            }
+        }
+        git::set_all_staged(&root, staged)?;
         let _ = app.emit("git:changed", &root);
         Ok(())
     })

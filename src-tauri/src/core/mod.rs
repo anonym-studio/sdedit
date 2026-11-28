@@ -1,3 +1,4 @@
+pub mod agent_skills;
 #[cfg(unix)]
 pub mod control_server;
 #[cfg(windows)]

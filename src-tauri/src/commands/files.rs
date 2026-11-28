@@ -78,6 +78,20 @@ pub(crate) async fn fs_copy(
 }
 
 #[tauri::command]
+pub(crate) async fn fs_copy_to(
+    workspace: State<'_, Workspace>,
+    source: PathBuf,
+    target_dir: PathBuf,
+) -> Result<PathBuf, String> {
+    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    files::copy_to_dir(
+        root.as_deref().ok_or("No workspace is open.")?,
+        &source,
+        &target_dir,
+    )
+}
+
+#[tauri::command]
 pub(crate) async fn fs_reveal_in_os(
     workspace: State<'_, Workspace>,
     path: PathBuf,

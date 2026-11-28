@@ -31,6 +31,7 @@ export type Settings = {
   editorFontFamily: string;
   editorWordWrap: boolean;
   editorRenderWhitespace: boolean;
+  editorIndentGuides: boolean;
   editorTrimTrailingWhitespace: boolean;
   editorInsertFinalNewline: boolean;
   editorFormatOnSave: boolean;
@@ -53,6 +54,7 @@ const defaults: Settings = {
   editorFontFamily: '',
   editorWordWrap: false,
   editorRenderWhitespace: false,
+  editorIndentGuides: true,
   editorTrimTrailingWhitespace: false,
   editorInsertFinalNewline: false,
   editorFormatOnSave: false,
@@ -116,6 +118,10 @@ export function checkedSettings(value: unknown): Settings {
   if (typeof editorRenderWhitespace !== 'boolean') {
     throw new Error('editorRenderWhitespace must be true or false.');
   }
+  const editorIndentGuides = 'editorIndentGuides' in record ? record.editorIndentGuides : defaults.editorIndentGuides;
+  if (typeof editorIndentGuides !== 'boolean') {
+    throw new Error('editorIndentGuides must be true or false.');
+  }
   const editorTrimTrailingWhitespace = 'editorTrimTrailingWhitespace' in record
     ? record.editorTrimTrailingWhitespace
     : defaults.editorTrimTrailingWhitespace;
@@ -168,6 +174,7 @@ export function checkedSettings(value: unknown): Settings {
     editorFontFamily,
     editorWordWrap,
     editorRenderWhitespace,
+    editorIndentGuides,
     editorTrimTrailingWhitespace,
     editorInsertFinalNewline,
     editorFormatOnSave,

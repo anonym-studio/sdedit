@@ -17,6 +17,12 @@ SITE = PRODUCT['site']
 BASE_PATH = urlsplit(SITE).path  # '/sdedit/'; only the 404 page needs absolute paths.
 SHARE_IMAGE = 'assets/img/img05.png'
 DEFAULT_LANG = 'en'
+GTM_HEAD = '''<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M8988N7C"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>'''
 
 
 def webp_size(path):
@@ -79,7 +85,8 @@ def head(lang, title, description, path, alternates, root):
 <meta property="og:image" content="{SITE}{SHARE_IMAGE}"><meta property="og:image:width" content="{image_width}"><meta property="og:image:height" content="{image_height}">
 <meta property="og:image:alt" content="{escape(COPY[lang]['hero_alt'])}"><meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d171c">
-<link rel="stylesheet" href="{root}assets/style.css"><link rel="icon" href="{root}assets/icon.svg" type="image/svg+xml">'''
+<link rel="stylesheet" href="{root}assets/style.css"><link rel="icon" href="{root}assets/icon.svg" type="image/svg+xml">
+{GTM_HEAD}'''
 
 
 def page(lang, title, description, body, suffix):
@@ -208,6 +215,7 @@ def not_found_page():
 <html lang="{DEFAULT_LANG}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>404 · {PRODUCT['name']}</title><meta name="robots" content="noindex"><meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="{BASE_PATH}assets/style.css"><link rel="icon" href="{BASE_PATH}assets/icon.svg" type="image/svg+xml">
+{GTM_HEAD}
 </head><body><main class="wrap manual-index"><h1>404</h1>{blocks}</main></body></html>'''
 
 

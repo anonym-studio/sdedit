@@ -228,6 +228,53 @@ pub(crate) fn set_staged(root: &Path, file: &Path, staged: bool) -> Result<(), S
     stdout(git(root, args)?).map(|_| ())
 }
 
+/// E1: ワークスペース配下（`.`）のみを一括ステージまたは一括解除する（外側のファイルは対象外）
+pub(crate) fn set_all_staged(root: &Path, staged: bool) -> Result<(), String> {
+    let args: &[&str] = if staged {
+        &["add", "-A", "--", "."]
+    } else if git(root, ["rev-parse", "--verify", "HEAD"])?
+        .status
+        .success()
+    {
+        &["reset", "--quiet", "HEAD", "--", "."]
+    } else {
+        &[
+            "rm",
+            "--cached",
+            "--force",
+            "-r",
+            "--ignore-unmatch",
+            "--",
+            ".",
+        ]
+    };
+    stdout(git(root, args)?).map(|_| ())
+}
+
+/// E7: HEAD 時点のファイル内容（UTF-8・1 MiB 以下）を返す。未追跡・初回コミット前・バイナリは None
+pub(crate) fn head_content(root: &Path, file: &Path) -> Result<Option<String>, String> {
+    let relative = workspace_file(root, file)?;
+    let prefix_bytes = match stdout(git(root, ["rev-parse", "--show-prefix"])?) {
+        Ok(bytes) => bytes,
+        Err(_) => return Ok(None),
+    };
+    let prefix = String::from_utf8_lossy(prefix_bytes.strip_suffix(b"\n").unwrap_or(&prefix_bytes));
+    let rel_posix = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    let spec = format!("HEAD:{prefix}{rel_posix}");
+    let output = git(root, ["show", &spec])?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    if output.stdout.len() > 1024 * 1024 || output.stdout.contains(&0) {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(output.stdout).ok())
+}
+
 pub(crate) fn commit(root: &Path, message: &str) -> Result<(), String> {
     let message = message.trim();
     if message.is_empty() {
@@ -514,5 +561,66 @@ mod tests {
         set_staged(&repo, &outside, false).unwrap();
         commit(&sub, "Inside only").unwrap();
         assert!(status(&sub).unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn set_all_staged_only_affects_files_inside_workspace() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = canonicalize(directory.path()).unwrap();
+        stdout(git(&repo, ["init", "-q"]).unwrap()).unwrap();
+        stdout(git(&repo, ["config", "user.name", "Test"]).unwrap()).unwrap();
+        stdout(git(&repo, ["config", "user.email", "test@example.invalid"]).unwrap()).unwrap();
+
+        let sub = repo.join("sub");
+        fs::create_dir(&sub).unwrap();
+        fs::write(repo.join("outside.txt"), "out\n").unwrap();
+        fs::write(sub.join("a.txt"), "a\n").unwrap();
+        fs::write(sub.join("b.txt"), "b\n").unwrap();
+
+        set_all_staged(&sub, true).unwrap();
+        let repo_files = status(&repo).unwrap().files;
+        assert!(repo_files
+            .iter()
+            .any(|f| f.relative_path == "outside.txt" && f.index == '?'));
+        assert!(repo_files
+            .iter()
+            .any(|f| f.relative_path == "sub/a.txt" && f.index == 'A'));
+        assert!(repo_files
+            .iter()
+            .any(|f| f.relative_path == "sub/b.txt" && f.index == 'A'));
+
+        set_all_staged(&sub, false).unwrap();
+        let after = status(&sub).unwrap().files;
+        assert!(after.iter().all(|f| f.index == '?'));
+    }
+
+    #[test]
+    fn head_content_returns_head_text_and_none_for_untracked() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = canonicalize(directory.path()).unwrap();
+        stdout(git(&repo, ["init", "-q"]).unwrap()).unwrap();
+        stdout(git(&repo, ["config", "user.name", "Test"]).unwrap()).unwrap();
+        stdout(git(&repo, ["config", "user.email", "test@example.invalid"]).unwrap()).unwrap();
+
+        let sub = repo.join("sub");
+        fs::create_dir(&sub).unwrap();
+        let tracked = sub.join("tracked.txt");
+        let untracked = sub.join("new.txt");
+        fs::write(&tracked, "line1\nline2\n").unwrap();
+        fs::write(&untracked, "fresh\n").unwrap();
+
+        // 初回コミット前は None
+        assert_eq!(head_content(&sub, &tracked).unwrap(), None);
+
+        set_staged(&sub, &tracked, true).unwrap();
+        commit(&sub, "Initial").unwrap();
+        fs::write(&tracked, "line1\nchanged\n").unwrap();
+
+        // サブディレクトリをワークスペースにしても正しく HEAD 内容が取れる
+        assert_eq!(
+            head_content(&sub, &tracked).unwrap().as_deref(),
+            Some("line1\nline2\n")
+        );
+        assert_eq!(head_content(&sub, &untracked).unwrap(), None);
     }
 }

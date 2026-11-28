@@ -25,6 +25,7 @@ import { WorkspaceLanguageService } from '../../services/languageService';
 import { clearActiveEditorStatus } from '../../services/statusBarStore';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
+import { readHotExitDraft } from '../../services/hotExit';
 import { isImageFile } from '../../services/editorMeta';
 
 const tabComponents = { workspace: FileTab };
@@ -125,24 +126,27 @@ function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: Ed
     api={api} containerApi={containerApi} closeActionOverride={() => void closePanel(api, containerApi, file)} />;
 }
 
-function deferredPanel<Props extends object>(load: () => Promise<ComponentType<Props>>, label: string) {
+function deferredPanel<Props extends object>(load: () => Promise<ComponentType<Props>>) {
   const Panel = lazy(async () => ({ default: await load() }));
-  return (props: Props) => (
-    <Suspense fallback={<p className="notice" role="status">Loading {label}…</p>}>
-      <Panel {...props} />
-    </Suspense>
-  );
+  return (props: Props) => {
+    const labels = useDisplayLanguage();
+    return (
+      <Suspense fallback={<p className="notice" role="status">{labels.loading}</p>}>
+        <Panel {...props} />
+      </Suspense>
+    );
+  };
 }
 
 const components = {
-  editor: deferredPanel(async () => (await import('./EditorTab')).EditorTab, 'editor'),
-  terminal: deferredPanel(async () => (await import('./TerminalTab')).TerminalTab, 'terminal'),
-  search: deferredPanel(async () => (await import('./SearchTab')).SearchTab, 'search'),
-  diff: deferredPanel(async () => (await import('./DiffTab')).DiffTab, 'Git Changes'),
-  problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab, 'Problems'),
-  output: deferredPanel(async () => (await import('./OutputTab')).OutputTab, 'Output'),
-  terminals: deferredPanel(async () => (await import('./TerminalStatusTab')).TerminalStatusTab, 'Terminal Status'),
-  settings: deferredPanel(async () => (await import('./SettingsTab')).SettingsTab, 'settings'),
+  editor: deferredPanel(async () => (await import('./EditorTab')).EditorTab),
+  terminal: deferredPanel(async () => (await import('./TerminalTab')).TerminalTab),
+  search: deferredPanel(async () => (await import('./SearchTab')).SearchTab),
+  diff: deferredPanel(async () => (await import('./DiffTab')).DiffTab),
+  problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab),
+  output: deferredPanel(async () => (await import('./OutputTab')).OutputTab),
+  terminals: deferredPanel(async () => (await import('./TerminalStatusTab')).TerminalStatusTab),
+  settings: deferredPanel(async () => (await import('./SettingsTab')).SettingsTab),
 };
 
 const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
@@ -256,7 +260,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             if (isImageFile(path)) {
               state.params = { path, name: tab.title, root };
             } else {
-              const document = documents.get(path) ?? new EditorDocument(path);
+              const untitled = tab.isUntitled === true || readHotExitDraft(path)?.untitled === true;
+              const document = documents.get(path) ?? new EditorDocument(path, untitled);
               documents.set(path, document);
               state.params = editorParams({ path, name: tab.title }, document);
             }
@@ -477,8 +482,20 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   useImperativeHandle(ref, () => ({
     async confirmClose() {
+      const discardedUntitled = new Set<EditorDocument>();
       for (const file of openDocuments()) {
         if (!await file.confirmClose()) return false;
+        // B1: 通常の終了で「破棄」された無題タブは、直後のレイアウト保存に残さない
+        if (file.isUntitled && !readHotExitDraft(file.path)) {
+          discardedUntitled.add(file);
+        }
+      }
+      if (api && discardedUntitled.size) {
+        for (const panel of [...api.panels]) {
+          if (panel.params?.file && discardedUntitled.has(panel.params.file)) {
+            panel.api.close();
+          }
+        }
       }
       return true;
     },

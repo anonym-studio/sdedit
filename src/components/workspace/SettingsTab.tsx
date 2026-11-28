@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import {
   agentHookTemplates,
-  formatLineDiffPreview,
-  mergeJsonHookPreview,
+  buildHookPreview,
   type AgentHookPresetId,
 } from '../../services/agentHooks';
 import {
@@ -26,6 +25,7 @@ import {
   type CommandShortcutId,
 } from '../../services/keybindingService';
 import { errorMessage, invoke } from '../../services/tauriBridge';
+import { InstallSkillDialog } from './InstallSkillDialog';
 
 export function SettingsTab() {
   const labels = useDisplayLanguage();
@@ -37,6 +37,7 @@ export function SettingsTab() {
   const [editorFontFamily, setEditorFontFamily] = useState(initial.editorFontFamily);
   const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
   const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
+  const [editorIndentGuides, setEditorIndentGuides] = useState(initial.editorIndentGuides);
   const [editorTrimTrailingWhitespace, setEditorTrimTrailingWhitespace] = useState(initial.editorTrimTrailingWhitespace);
   const [editorInsertFinalNewline, setEditorInsertFinalNewline] = useState(initial.editorInsertFinalNewline);
   const [editorFormatOnSave, setEditorFormatOnSave] = useState(initial.editorFormatOnSave);
@@ -60,6 +61,7 @@ export function SettingsTab() {
   const [hookPreset, setHookPreset] = useState<AgentHookPresetId>('claude-code');
   const [existingHookText, setExistingHookText] = useState('');
   const [hookCopied, setHookCopied] = useState(false);
+  const [skillDialogOpen, setSkillDialogOpen] = useState(false);
 
   useEffect(() => subscribeShortcuts(() => setShortcutVersion(v => v + 1)), []);
   useEffect(() => {
@@ -91,6 +93,7 @@ export function SettingsTab() {
     setEditorFontFamily(current.editorFontFamily);
     setEditorWordWrap(current.editorWordWrap);
     setEditorRenderWhitespace(current.editorRenderWhitespace);
+    setEditorIndentGuides(current.editorIndentGuides);
     setEditorTrimTrailingWhitespace(current.editorTrimTrailingWhitespace);
     setEditorInsertFinalNewline(current.editorInsertFinalNewline);
     setEditorFormatOnSave(current.editorFormatOnSave);
@@ -133,6 +136,7 @@ export function SettingsTab() {
                 editorFontFamily,
                 editorWordWrap,
                 editorRenderWhitespace,
+                editorIndentGuides,
                 editorTrimTrailingWhitespace,
                 editorInsertFinalNewline,
                 editorFormatOnSave,
@@ -252,6 +256,10 @@ export function SettingsTab() {
                   <span>{labels.editorRenderWhitespace}</span>
                 </label>
                 <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorIndentGuides} onChange={event => setEditorIndentGuides(event.target.checked)} />
+                  <span>{labels.editorIndentGuides}</span>
+                </label>
+                <label className="settings-checkbox">
                   <input type="checkbox" checked={editorTrimTrailingWhitespace} onChange={event => setEditorTrimTrailingWhitespace(event.target.checked)} />
                   <span>{labels.editorTrimTrailingWhitespace}</span>
                 </label>
@@ -357,14 +365,22 @@ export function SettingsTab() {
         )}
 
         <section className="settings-group" aria-label={labels.agentHooksSection}>
-          <h3>{labels.agentHooksSection}</h3>
+          <div className="settings-header">
+            <h3>{labels.agentHooksSection}</h3>
+            {window.__TAURI__ && (
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => setSkillDialogOpen(true)}
+              >
+                {labels['install-agent-skill']}
+              </button>
+            )}
+          </div>
           <p className="settings-status">{labels.agentHooksNotice}</p>
           {(() => {
             const template = agentHookTemplates.find(item => item.id === hookPreset) ?? agentHookTemplates[0];
-            const merged = template.format === 'json'
-              ? mergeJsonHookPreview(existingHookText, template.snippet)
-              : `${existingHookText ? `${existingHookText.trimEnd()}\n` : ''}${template.snippet}\n`;
-            const diff = formatLineDiffPreview(existingHookText, merged);
+            const preview = buildHookPreview(template, existingHookText);
             return (
               <div className="agent-hooks-box">
                 <div className="settings-grid">
@@ -400,22 +416,28 @@ export function SettingsTab() {
                     setHookCopied(false);
                   }}
                 />
-                <label className="settings-json-field">
-                  <span>{labels.agentHooksDiffPreview}</span>
-                  <pre className="agent-hooks-diff">{diff}</pre>
-                </label>
-                <div className="dialog-actions">
-                  {hookCopied && <span className="settings-status" role="status">{labels.agentHooksCopied}</span>}
-                  <button
-                    type="button"
-                    className="button-secondary"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(merged).then(() => setHookCopied(true)).catch(() => undefined);
-                    }}
-                  >
-                    {labels.agentHooksCopySnippet}
-                  </button>
-                </div>
+                {preview.ok ? (
+                  <>
+                    <label className="settings-json-field">
+                      <span>{labels.agentHooksDiffPreview}</span>
+                      <pre className="agent-hooks-diff">{preview.diff}</pre>
+                    </label>
+                    <div className="dialog-actions">
+                      {hookCopied && <span className="settings-status" role="status">{labels.agentHooksCopied}</span>}
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(preview.merged).then(() => setHookCopied(true)).catch(() => undefined);
+                        }}
+                      >
+                        {labels.agentHooksCopySnippet}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="settings-status" role="alert">{preview.error}</p>
+                )}
               </div>
             );
           })()}
@@ -475,6 +497,7 @@ export function SettingsTab() {
           </dl>
         </section>
       </div>
+      {skillDialogOpen && <InstallSkillDialog onClose={() => setSkillDialogOpen(false)} />}
     </section>
   );
 }

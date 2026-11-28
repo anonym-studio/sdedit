@@ -155,6 +155,15 @@ fn set_terminal_title(
 }
 
 #[tauri::command]
+fn set_terminal_status(
+    control: State<'_, core::terminal_control::TerminalControl>,
+    session_id: String,
+    state: String,
+) {
+    control.set_status(&session_id, &state);
+}
+
+#[tauri::command]
 async fn open_workspace(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
@@ -260,6 +269,30 @@ fn start_control(
                     error: None,
                     pane: None,
                     terminals: Some(terminals),
+                    status: None,
+                }
+            }
+            Request::Status { pane } => {
+                let sender = match verify_control_origin(&app, peer_pid) {
+                    Ok(sender) => sender,
+                    Err(error) => return Response::err(error),
+                };
+                let target_id = match pane.or(sender) {
+                    Some(id) => id,
+                    None => return Response::err("Specify a pane ID."),
+                };
+                let active = app.state::<PtyManager>().active_session_ids();
+                match app
+                    .state::<core::terminal_control::TerminalControl>()
+                    .get_status(&active, &target_id)
+                {
+                    Ok(summary) => Response {
+                        error: None,
+                        pane: None,
+                        terminals: None,
+                        status: Some(summary),
+                    },
+                    Err(error) => Response::err(error),
                 }
             }
             Request::Split {
@@ -308,6 +341,7 @@ fn start_control(
                             error: None,
                             pane: Some(new_pane),
                             terminals: None,
+                            status: None,
                         }
                     }
                     Err(error) => Response::err(error.to_string()),
@@ -634,6 +668,7 @@ fn main() {
             set_terminal_control_enabled,
             set_terminal_allow_enter,
             set_terminal_title,
+            set_terminal_status,
             take_initial_workspace,
             open_workspace,
             open_workspace_path,
@@ -646,10 +681,13 @@ fn main() {
             fs_create_dir,
             fs_rename,
             fs_copy,
+            fs_copy_to,
             fs_reveal_in_os,
             fs_remove,
             fs_find_files,
             commands::search::search_text,
+            commands::skills::agent_skill_status,
+            commands::skills::agent_skill_install,
             commands::language::language_project,
             commands::git::git_status,
             commands::git::git_enable,
@@ -657,7 +695,9 @@ fn main() {
             commands::git::git_list_trusted,
             commands::git::git_revoke_trust,
             commands::git::git_diff,
+            commands::git::git_head_content,
             commands::git::git_set_staged,
+            commands::git::git_set_all_staged,
             commands::git::git_commit,
             commands::git::git_discard,
             commands::git::git_pick_comparison_file,

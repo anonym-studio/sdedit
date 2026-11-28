@@ -59,8 +59,7 @@ COPY = {
     'limits_lead': 'プレリリースのため、一般的なエディタにある機能の一部はまだありません。主なものは次のとおりです。',
     'limits_main': [
         'TypeScript / JavaScript 以外の言語サーバー機能と整形',
-        '左右に並べた差分、競合解決の画面、ブランチ操作や push / pull',
-        'Explorer でのドラッグ移動と、ファイルのコピー・貼り付け',
+        'マージ競合解決の専用画面、ブランチ操作や push / pull',
         'UTF-8 以外の文字コードと、1 MiB を超えるファイルの編集',
         'タスク実行、テスト一覧、デバッガー',
         '拡張機能・プラグインの追加と、自動更新',
@@ -165,11 +164,13 @@ sdedit /path/to/project
                 ('editing', '編集の機能', '''<ul>
 <li>ファイル内検索 <kbd>Cmd/Ctrl+F</kbd>、行へ移動 <kbd>Ctrl+G</kbd>、行の複製 <kbd>Cmd/Ctrl+Shift+D</kbd>、折り返しの切り替え <kbd>Alt+Z</kbd></li>
 <li>文字の拡大・縮小・リセット <kbd>Cmd/Ctrl+=</kbd> / <kbd>Cmd/Ctrl+-</kbd> / <kbd>Cmd/Ctrl+0</kbd></li>
-<li><code>.editorconfig</code> の適用。ステータスバーでインデントを切り替え、文字コード、改行コード、言語を確認できます。混在した改行コードは保存時に統一します。</li>
-<li>主な言語の構文ハイライト、括弧の色分け</li>
+<li><code>.editorconfig</code> の適用。ステータスバーでインデント、改行コード（<code>LF</code> / <code>CRLF</code> / <code>CR</code>）、言語モードを手動で切り替えられます。混在した改行コードは保存時に統一します。</li>
+<li>主な言語（PHP、SCSS / Sass、Vue、Svelte、C#、Swift、Kotlin を含む）の構文ハイライト、括弧の色分け、インデントガイド（設定で切り替え可能）</li>
+<li>Explorer ではドラッグ＆ドロップによる移動や、右クリックメニューからの切り取り・コピー・貼り付けも利用できます（開いているタブも追従します）。</li>
 </ul>'''),
-                ('language-features', 'TypeScript / JavaScript の機能', '''<p>診断、補完、ホバー表示に加え、次の操作ができます。</p>
+                ('language-features', 'TypeScript / JavaScript の機能', '''<p>診断、自動 import 付きの補完、ホバー表示、関数引数のシグネチャヘルプに加え、次の操作ができます。</p>
 <table><thead><tr><th>操作</th><th>キー</th></tr></thead><tbody>
+<tr><td>クイックフィックス</td><td><kbd>Cmd/Ctrl+.</kbd></td></tr>
 <tr><td>定義へ移動</td><td><kbd>F12</kbd></td></tr>
 <tr><td>参照を一覧</td><td><kbd>Shift+F12</kbd></td></tr>
 <tr><td>シンボルの名前変更（変更内容を確認してから適用）</td><td><kbd>F2</kbd></td></tr>
@@ -185,16 +186,16 @@ sdedit /path/to/project
 <li>1 MiB を超える UTF-8 のテキストは、先頭 1 MiB を読み取り専用で表示します。</li>
 </ul>'''),
                 ('conflicts', '外部編集と競合', '''<p>エージェントなどがファイルを書き換えた場合、未保存の変更がなければ、カーソル位置を保って再読み込みします。</p>
-<p>未保存の変更がある場合は上書きせず、次のボタンを表示します（英語表示のままです）。</p>
+<p>未保存の変更がある場合は上書きせず、次のボタンを表示します。</p>
 <table><thead><tr><th>ボタン</th><th>動作</th></tr></thead><tbody>
-<tr><td>Compare with Disk</td><td>ディスクの内容と編集中の内容を並べて表示します。</td></tr>
-<tr><td>Save a Copy…</td><td>編集中の内容を別のファイルに保存します。タブの編集内容は残ります。</td></tr>
-<tr><td>Replace or Re-create File…</td><td>確認のうえ、編集中の内容で置き換えます。削除されたファイルは作り直します。</td></tr>
-<tr><td>Reload from Disk</td><td>確認のうえ、編集内容を破棄してディスクの内容を読み込みます。</td></tr>
+<tr><td>ディスクと比較</td><td>ディスクの内容と編集中の内容を並べて表示します。</td></tr>
+<tr><td>別名でコピーを保存…</td><td>編集中の内容を別のファイルに保存します。タブの編集内容は残ります。</td></tr>
+<tr><td>ファイルを置き換え／再作成…</td><td>確認のうえ、編集中の内容で置き換えます。削除されたファイルは作り直します。</td></tr>
+<tr><td>ディスクから再読み込み</td><td>確認のうえ、編集内容を破棄してディスクの内容を読み込みます。</td></tr>
 </tbody></table>'''),
                 ('hot-exit', '未保存内容の保護', '''<p>通常の操作でアプリを終了するときや、フォルダーを切り替えるときは、未保存のファイルを保存・破棄するかを確認します。</p>
-<p>強制終了や異常終了に備えて、編集中の内容を一時的に退避します（Hot Exit）。次にそのファイルを開くと復元し、ディスク側が変わっていれば競合として示します。</p>
-<p><strong>退避されないもの:</strong> 無題のファイル、約 50 万文字を超える内容は退避しません。保持するのは新しい順に 20 ファイルまでです。大切な内容は保存してください。</p>'''),
+<p>強制終了や異常終了に備えて、編集中の内容（無題のファイルを含む）を一時的に退避します（Hot Exit）。次に開くと復元し、ディスク側が変わっていれば競合として示します。</p>
+<p><strong>退避されないもの:</strong> 約 512 KiB を超える内容は退避せず、エディタ上に警告を表示します。保持するのは新しい順に 20 ファイルまでです。大切な内容は保存してください。</p>'''),
             ],
         },
         'git-and-trust': {
@@ -206,16 +207,17 @@ sdedit /path/to/project
 <ol><li>内容を確認できるフォルダーであることを確かめます。</li><li>Explorer の <strong>信頼…</strong> か、ステータスバーの <strong>Git: 未信頼</strong> を押します。</li><li>確認ダイアログの内容を読んで承認します。</li></ol>
 <p>信頼は保存されます。<strong>Settings</strong> の <strong>信頼済みフォルダー</strong> で一覧を確認し、取り消せます。信頼したフォルダーでも、<code>core.fsmonitor</code> は無効にして実行します。</p>'''),
                 ('changes', '変更を確認する', '''<p>Explorer は変更したファイルに状態の印を表示します。その上位のフォルダーにも <strong>●</strong> を表示するため、折りたたんだままでも場所がわかります。</p>
-<p><strong>Git Changes</strong> タブはツールバーかステータスバーのブランチ名から開きます。<strong>作業ツリー</strong>と<strong>ステージ済み</strong>の差分を切り替えて確認できます。<strong>ファイルを比較</strong> では 2 つのファイルを比べられます。</p>'''),
+<p><strong>Git Changes</strong> タブはツールバーかステータスバーのブランチ名から開きます。状態バッジ付きのファイル一覧から対象を選び、<strong>作業ツリー</strong>と<strong>ステージ済み</strong>の差分を <strong>Unified</strong>／<strong>左右比較</strong> で切り替え、行内の変更強調や前後の変更箇所への移動ができます。<strong>ファイルを比較</strong> では 2 つのファイルを比べられます。</p>
+<p>エディタの行番号の横にも追加・変更・削除のマーカーを表示し、マーカーをクリックするとその変更箇所を元に戻せます（<kbd>Cmd/Ctrl+Z</kbd> で取り消し可能）。</p>'''),
                 ('commit', 'ステージ・コミット・破棄', '''<ul>
-<li>ファイル単位で <strong>ステージ</strong> と <strong>ステージ解除</strong> をします。</li>
+<li>ファイル単位の <strong>ステージ</strong>／<strong>ステージ解除</strong> に加え、ワークスペース配下を対象とした <strong>すべてステージ</strong>／<strong>すべて解除</strong> ができます。</li>
 <li>コミットメッセージを入力して <strong>コミット</strong> します。ステージ済みの変更がコミットされます。開いたフォルダーの外にステージ済みの変更がある場合は、コミットを中止します。</li>
 <li><strong>破棄</strong> は未ステージの変更を取り消します。<strong>未追跡ファイルの破棄は完全な削除</strong>で、ごみ箱には入りません。確認ダイアログの対象を確かめてください。</li>
 </ul>'''),
                 ('limits', 'Git の制限', '''<ul>
 <li>プッシュ、プル、ブランチの切り替え、マージなどは、端末で <code>git</code> を実行してください。</li>
 <li>コミットは 30 秒で打ち切ります。時間のかかるフックや、端末での入力が必要な操作がある場合は、端末で実行してください。</li>
-<li>左右に並べた差分表示、行単位のステージ、競合解決の画面は未対応です。</li>
+<li>行単位のステージと、マージ競合解決の専用画面は未対応です。</li>
 </ul>
 <p>まだないその他の機能は<a href="{manual}limitations/#git">現在できないこと</a>を参照してください。</p>'''),
             ],
@@ -247,28 +249,29 @@ sdedit /path/to/project
 <li>アプリのウィンドウが非アクティブのときは、OS の通知を送ります。同じ種類の通知は、端末ごとに 3 秒以内にくり返し送りません。</li>
 <li>コマンドパレットの <strong>端末の状態一覧</strong> は、入力待ち、異常、実行中、完了の順に、同じ状態では時間が長い順に表示します。選ぶとその端末へ移動します。</li>
 </ul>'''),
-                ('hooks', 'エージェントのフック設定', '''<p>エージェントのフックから <code>wsctl notify</code> を呼ぶと、入力待ちや完了を端末の状態に反映できます。</p>
+                ('hooks', 'エージェントのフック設定とスキル', '''<p>エージェントのフックから <code>wsctl hook</code> を呼ぶと、入力待ちや完了を端末の状態に反映できます。sdedit の外でエージェントを動かした場合は何もせず終了コード 0 で終了するため、利用者共通の設定にも安全に入れられます。</p>
 <table><thead><tr><th>テンプレート</th><th>設定ファイル</th><th>使うイベント</th></tr></thead><tbody>
 <tr><td>Claude Code</td><td><code>.claude/settings.local.json</code></td><td>Notification、Stop</td></tr>
 <tr><td>Gemini CLI</td><td><code>.gemini/settings.json</code></td><td>Notification、AfterAgent</td></tr>
 <tr><td>Codex CLI</td><td><code>~/.codex/config.toml</code></td><td><code>notify</code></td></tr>
 </tbody></table>
 <ol>
-<li><strong>Settings</strong> の <strong>エージェント用フック設定テンプレート（wsctl notify）</strong> で対象を選びます。</li>
-<li>必要に応じて現在の設定を貼り付け、差分を確認します。</li>
+<li><strong>Settings</strong> の <strong>エージェント用フック設定テンプレート（wsctl hook）</strong> で対象を選びます。</li>
+<li>必要に応じて現在の設定を貼り付け、差分を確認します。JSON は既存イベントのフックを消さずに末尾へ追記し、TOML は先頭テーブルより前に配置します（不正 JSON や既存 <code>notify</code> 競合時はエラーを表示します）。</li>
 <li>内容をコピーし、設定ファイルへ手動で反映します。アプリが設定ファイルを書き換えることはありません。</li>
 </ol>
-<p><strong>注意:</strong> 同じイベントに既存のフックがある場合、プレビューではテンプレートの内容に置き換わります。既存のフックは残して、手動で追記してください。各ツールの設定形式は変わることがあるため、ツールの公式文書も確認してください。</p>
+<p><strong>移行の案内:</strong> <code>v0.1.1</code> の <code>wsctl notify</code> テンプレートを適用済みの場合は、新しい <code>wsctl hook &lt;agent&gt; &lt;event&gt;</code> テンプレートへ置き換えてください。</p>
+<p><strong>エージェント用スキルのインストール:</strong> 同梱の <code>wsctl-terminals</code> スキルを、コマンドパレット・Terminal メニュー・Settings の <strong>エージェント用スキルをインストール…</strong> から、ワークスペースやユーザー全体のスキルディレクトリへ確認付きで配置できます。</p>
 <p>Claude Code の例です。</p>
 <pre><code>{
   "hooks": {
     "Notification": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "wsctl notify notice \\"Claude Code needs input\\"" } ] }
+        { "type": "command", "command": "wsctl hook claude waiting" } ] }
     ],
     "Stop": [
       { "matcher": "", "hooks": [
-        { "type": "command", "command": "wsctl notify completed \\"Claude Code finished\\"" } ] }
+        { "type": "command", "command": "wsctl hook claude completed" } ] }
     ]
   }
 }</code></pre>'''),
@@ -280,11 +283,15 @@ sdedit /path/to/project
             'sections': [
                 ('basics', '基本', '''<p><code>wsctl</code> はアプリに同梱する制御 CLI です。<strong>sdedit の端末の中で実行します。</strong>端末では自動で <code>PATH</code> に追加され、その端末の ID が環境変数 <code>APP_PANE_ID</code> に入ります。</p>
 <table><thead><tr><th>コマンド</th><th>動作</th></tr></thead><tbody>
+<tr><td><code>wsctl --help</code> / <code>--version</code></td><td>使い方とバージョンを表示します。</td></tr>
 <tr><td><code>wsctl ping</code></td><td>アプリとの接続を確認します。</td></tr>
-<tr><td><code>wsctl list</code></td><td>端末の ID、タブ名、Enter の許可状態を一覧します。</td></tr>
+<tr><td><code>wsctl list</code></td><td>端末の ID、タブ名、Enter の許可状態、末尾に状態（<code>state=…</code>）を一覧します。</td></tr>
+<tr><td><code>wsctl status [PANE]</code></td><td>端末の状態と経過時間を返します（省略時は現在の端末）。</td></tr>
+<tr><td><code>wsctl wait PANE [--state S] [--timeout SEC]</code></td><td>指定した端末が目的の状態になるまで待機します。</td></tr>
 <tr><td><code>wsctl open FILE [LINE [COLUMN]]</code></td><td>呼び出した端末の隣でファイルを開きます。ファイルはワークスペース内に限ります。</td></tr>
 <tr><td><code>wsctl notify KIND MESSAGE [PANE]</code></td><td><code>notice</code>、<code>completed</code>、<code>error</code> の通知を送ります。メッセージは 300 文字までです。</td></tr>
-<tr><td><code>wsctl split DIRECTION [PROGRAM [ARGS...]]</code></td><td><code>left</code>、<code>right</code>、<code>up</code>、<code>down</code> に端末を分割し、新しい端末の ID を出力します。作業ディレクトリはワークスペース内に限ります。</td></tr>
+<tr><td><code>wsctl hook AGENT EVENT</code></td><td>フック用の通知を送ります（<code>claude</code> / <code>gemini</code> / <code>codex</code>、<code>waiting</code> / <code>completed</code> / <code>error</code>）。sdedit 外では何もせず終了 0。</td></tr>
+<tr><td><code>wsctl split DIRECTION [PROGRAM [ARGS...]]</code></td><td><code>left</code>、<code>right</code>、<code>up</code>、<code>down</code> に端末を分割し、登録完了を待ってから新しい端末の ID を出力します。作業ディレクトリはワークスペース内に限ります。</td></tr>
 <tr><td><code>wsctl send [--enter] PANE TEXT</code></td><td>ID で指定した端末に文字列を送ります。</td></tr>
 <tr><td><code>wsctl send [--enter] --to TITLE TEXT</code></td><td>タブ名で指定した端末に文字列を送ります。</td></tr>
 </tbody></table>
@@ -306,8 +313,8 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <p><code>--to</code> のタブ名は大文字と小文字を区別しません。一致する端末が複数ある場合は、<code>wsctl list</code> で調べた ID を指定します。Enter の許可は端末ごとで、端末を開き直すと無効に戻ります。</p>
 <p><strong>注意:</strong> <code>--enter</code> を許可すると、他の端末のプロセスがその端末でコマンドを実行できます。必要な端末だけで許可してください。</p>'''),
                 ('permissions', '権限と安全性', '''<table><thead><tr><th>コマンド</th><th>設定の「端末間操作」</th><th>接続元の確認（macOS / Linux）</th></tr></thead><tbody>
-<tr><td><code>ping</code>、<code>open</code>、<code>notify</code></td><td>影響しない</td><td>なし</td></tr>
-<tr><td><code>list</code>、<code>split</code>、<code>send</code></td><td>有効が必要</td><td>sdedit の端末から起動したプロセスのみ</td></tr>
+<tr><td><code>ping</code>、<code>open</code>、<code>notify</code>、<code>hook</code></td><td>影響しない</td><td>なし</td></tr>
+<tr><td><code>list</code>、<code>status</code>、<code>wait</code>、<code>split</code>、<code>send</code></td><td>有効が必要</td><td>sdedit の端末から起動したプロセスのみ</td></tr>
 </tbody></table>
 <p>Windows では、現在のユーザーに限定したローカルの名前付きパイプを使い、接続元プロセスの確認はしません。</p>
 <p>設定の <strong>wsctl による端末間操作（list / split / send）を許可する</strong> を無効にすると、3 つのコマンドをまとめて止められます。<code>split</code> と <code>send</code> の実行は、<strong>Output</strong> タブの <strong>Terminal Control</strong> に記録します。</p>'''),
@@ -355,6 +362,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td>行の複製</td><td><kbd>Cmd/Ctrl+Shift+D</kbd></td></tr>
 <tr><td>折り返しの切り替え</td><td><kbd>Alt+Z</kbd></td></tr>
 <tr><td>文字の拡大・縮小・リセット</td><td><kbd>Cmd/Ctrl+=</kbd> / <kbd>Cmd/Ctrl+-</kbd> / <kbd>Cmd/Ctrl+0</kbd></td></tr>
+<tr><td>クイックフィックス（TS / JS）</td><td><kbd>Cmd/Ctrl+.</kbd></td></tr>
 <tr><td>定義へ移動・参照を一覧（TS / JS）</td><td><kbd>F12</kbd> / <kbd>Shift+F12</kbd></td></tr>
 <tr><td>名前変更・整形（TS / JS）</td><td><kbd>F2</kbd> / <kbd>Alt+Shift+F</kbd></td></tr>
 </tbody></table>'''),
@@ -381,6 +389,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td><code>editorFontFamily</code></td><td>空ならシステムの等幅フォント</td><td>空</td></tr>
 <tr><td><code>editorWordWrap</code></td><td>行の折り返し</td><td><code>false</code></td></tr>
 <tr><td><code>editorRenderWhitespace</code></td><td>空白文字の表示</td><td><code>false</code></td></tr>
+<tr><td><code>editorIndentGuides</code></td><td>インデントガイドの表示</td><td><code>true</code></td></tr>
 <tr><td><code>editorAutoSave</code></td><td><code>off</code> / <code>onFocusChange</code> / <code>afterDelay</code></td><td><code>off</code></td></tr>
 <tr><td><code>editorTrimTrailingWhitespace</code></td><td>保存時に行末の空白を削除</td><td><code>false</code></td></tr>
 <tr><td><code>editorInsertFinalNewline</code></td><td>保存時に末尾へ改行を挿入</td><td><code>false</code></td></tr>
@@ -399,8 +408,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <h3>Windows / Linux の端末で Ctrl+F が検索にならない</h3><p>端末の本文を右クリックし、<strong>ターミナル内を検索</strong> を選んでください。</p>
 <h3>Problems に「一部の結果のみ」と表示される</h3><p>大きいファイルや、解析に読み込む量の上限を超えた分は含まれません。</p>
 <h3>ファイルを編集できない</h3><p>1 MiB を超えるテキストは読み取り専用です。</p>
-<h3>探している機能がない</h3><p><a href="{manual}limitations/">現在できないこと</a>を確認してください。</p>
-<h3>日本語にしても英語が残る</h3><p>一部のタブ名とエディタのボタンは、まだ英語です。</p>'''),
+<h3>探している機能がない</h3><p><a href="{manual}limitations/">現在できないこと</a>を確認してください。</p>'''),
                 ('report', '不具合を報告する', '''<ol>
 <li>コマンドパレットで <strong>sdedit について</strong> を開き、版、環境、エラーログ <code>sdedit-errors.log</code> の場所を確認します。</li>
 <li><a href="{repo}/issues">GitHub Issues</a> に、OS、アプリの版、再現手順を書いて起票します。</li>
@@ -415,33 +423,33 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
                 ('about', 'この一覧について', '''<p>{version} のソースを確認して作成しました。ここにない機能が使えることを保証するものではありません。</p><p>多くは<a href="{repo}/blob/main/docs/roadmap.md">ロードマップ</a>で提案している段階で、対応の時期は決まっていません。要望は <a href="{repo}/issues">GitHub Issues</a> に寄せてください。</p>'''),
                 ('editing', '編集', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
 <tr><td>UTF-8 以外の文字コード（Shift_JIS、EUC-JP、UTF-16 など）のファイルを開く</td><td>別のツールで UTF-8 に変換します。</td></tr>
-<tr><td>改行コードと言語モードを手動で切り替える</td><td>改行コードは <code>.editorconfig</code> で指定できます。言語はファイル名と shebang から判定します。</td></tr>
 <tr><td>1 MiB を超えるファイルを編集する</td><td>先頭 1 MiB を読み取り専用で表示します。</td></tr>
 <tr><td>開いたフォルダーの外にあるファイルを開く</td><td>ファイルを含むフォルダーを開きます。</td></tr>
-<tr><td>無題のファイルや約 50 万文字を超える内容を、強制終了後に復元する</td><td>早めに保存してください。</td></tr>
+<tr><td>拡張子と言語モード・改行コードを恒久的に関連付ける</td><td>ステータスバーでの手動切替はそのタブを開いている間のみ有効です（改行コードは <code>.editorconfig</code> で指定できます）。</td></tr>
+<tr><td>約 512 KiB を超える未保存内容（または新しい順に 20 件を超えた分）を、強制終了後に復元する</td><td>退避対象外の警告が表示されます。早めに保存してください。</td></tr>
 <tr><td>分割表示した同じファイルで、元に戻す履歴を共有する</td><td>元に戻す操作は、編集した側の表示で行います。</td></tr>
-<tr><td>ミニマップ、インデントガイド、独自のスニペット、Emmet、Vim のキー操作、スペルチェック</td><td>代わりの機能はありません。</td></tr>
+<tr><td>ミニマップ、独自のスニペット、Emmet、Vim のキー操作、スペルチェック</td><td>代わりの機能はありません。</td></tr>
 <tr><td>対になる開始タグと終了タグを同時に書き換える</td><td>HTML などの終了タグの自動入力だけ利用できます。</td></tr>
 </tbody></table>'''),
                 ('language', '言語機能と整形', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
-<tr><td>PHP、SCSS / Sass、Less、Vue、Svelte、C#、Swift、Kotlin などの構文ハイライト</td><td>色分けなしのテキストとして編集できます。</td></tr>
+<tr><td>Less など一部言語の構文ハイライト</td><td>色分けなしのテキストとして編集できます。</td></tr>
 <tr><td>TypeScript / JavaScript 以外の型や意味の診断、定義への移動、参照、名前変更（言語サーバー未対応）</td><td>端末でコンパイラーや検査ツールを実行します。</td></tr>
-<tr><td>TS / JS の自動 import、クイックフィックス、引数のヒント、ファイル名変更に合わせた import の更新</td><td>手動で修正し、Problems で確認します。</td></tr>
+<tr><td>TS / JS の複数ファイルにまたがるクイックフィックス、保存時の import 自動整理・一括修正、ファイル名変更時の import 自動更新</td><td>単一ファイル内のクイックフィックスは <kbd>Cmd/Ctrl+.</kbd> で利用できます。それ以外は手動で修正し Problems で確認します。</td></tr>
 <tr><td>TS / JS 以外の整形と、Prettier、ESLint、<code>rustfmt</code>、<code>gofmt</code> などの呼び出し</td><td>端末で実行します。変更は自動で再読み込みします。</td></tr>
 <tr><td>ワークスペース全体のシンボル検索、パンくず、アウトライン表示</td><td>全文検索を使います。TS / JS はファイル内のシンボル一覧があります。</td></tr>
 <tr><td>JSON / YAML のスキーマによる検証</td><td>代わりの機能はありません。</td></tr>
 </tbody></table>'''),
                 ('git', '差分と Git', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
-<tr><td>左右に並べた差分表示、行内の変更の強調、差分の構文ハイライト</td><td>1 列の差分（unified 形式）を表示します。</td></tr>
-<tr><td>行番号の横の変更表示と、変更箇所ごとの取り消し</td><td>Git Changes でファイル単位に確認・破棄します。</td></tr>
+<tr><td>差分画面での直接編集、差分の構文ハイライト、極端に大きい差分の仮想スクロール</td><td>左右比較・Unified 表示は閲覧専用です。行番号をクリックするとエディタで該当行を開けます。</td></tr>
+<tr><td>Git 変更ガターでの Index 比較、戻す前の差分ポップアップ、4,000 行超ファイルでのガター表示</td><td>ガターは <code>HEAD</code> と比較します。クリックで戻した変更は <kbd>Cmd/Ctrl+Z</kbd> で取り消せます。</td></tr>
 <tr><td>マージ競合を解決する専用の画面</td><td>競合の記号をエディタで直接編集します。</td></tr>
 <tr><td>ブランチの作成と切り替え、fetch、pull、push、マージ、stash</td><td>git の操作は<a href="{manual}git-and-trust/#limits">端末</a>で実行します。</td></tr>
 <tr><td>コミット履歴、blame、ファイルの履歴の表示</td><td>git の操作は<a href="{manual}git-and-trust/#limits">端末</a>で実行します。</td></tr>
-<tr><td>行や範囲単位のステージ、すべてのファイルの一括ステージ</td><td>ファイルを 1 つずつステージするか、端末で実行します。</td></tr>
+<tr><td>行や範囲単位のステージ</td><td>ファイル単位またはワークスペース配下の一括ステージ、または端末を使います。</td></tr>
 </tbody></table>'''),
                 ('files', 'ファイルとワークスペース', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
-<tr><td>Explorer でのドラッグによる移動、ファイルの切り取り・コピー・貼り付け</td><td>複製と名前の変更は使えます。移動は端末で実行します。</td></tr>
-<tr><td>複数の項目をまとめて削除・複製する</td><td>1 項目ずつ操作します。</td></tr>
+<tr><td>Explorer での <kbd>Cmd/Ctrl+X</kbd> / <kbd>Cmd/Ctrl+V</kbd> による移動・貼り付け、OS ファイルマネージャーとのファイル貼り付け、ドラッグ移動時の上書き確認</td><td>右クリックメニューの切り取り・コピー・貼り付けとドラッグ移動を使います（同名衝突時は上書きせずエラーになります）。</td></tr>
+<tr><td>複数の項目をまとめて削除・複製する</td><td>1 項目ずつ操作します（ドラッグ移動・切り取り・コピー・貼り付けは複数選択に対応）。</td></tr>
 <tr><td>OS からファイルやフォルダーをドロップして、追加したり開いたりする</td><td>端末へのドロップはパスの入力になります。フォルダーは「フォルダーを開く」で開きます。</td></tr>
 <tr><td>複数のウィンドウや、複数のフォルダーを同時に開く</td><td>1 つのウィンドウで、フォルダーを切り替えます。</td></tr>
 <tr><td>ワークスペースごとの設定</td><td><code>.editorconfig</code> は適用します。</td></tr>
@@ -461,7 +469,8 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td>シェルや起動するコマンドを複数登録して選ぶ</td><td>既定のシェルを 1 つ指定できます。</td></tr>
 <tr><td>再起動後に、実行中のプロセスと画面の履歴を復元する</td><td>作業ディレクトリ、タブ名、色を引き継いで新しいシェルを開きます。</td></tr>
 <tr><td>合図を出さないプログラムの入力待ちを検出する</td><td><a href="{manual}terminals-and-agents/#hooks">フック</a>で通知します。</td></tr>
-<tr><td><code>wsctl</code> で別の端末の状態取得、完了待ち、出力の受け取りをする</td><td>送信と通知だけを利用できます。</td></tr>
+<tr><td><code>wsctl</code> で別の端末の出力内容や通知本文（<code>reason</code>）を読み取る</td><td>秘密情報保護のため対象外です。状態取得・完了待ち（<code>status</code> / <code>wait</code>）、送信、通知を利用できます。</td></tr>
+<tr><td>エージェント用スキルの任意パスへの配置・アプリからのアンインストール、フック設定の自動書き換え</td><td>スキルは固定の 5 箇所へ確認付きで配置します。フックはプレビューをコピーして手動反映します。</td></tr>
 <tr><td>エージェントによる変更の時系列表示、チェックポイントからの復元、未確認の変更の管理</td><td>Git でコミットや差分を使います。</td></tr>
 <tr><td>差分や行にコメントを付けて、エージェントへ送る</td><td>内容を端末に貼り付けるか、ファイルを端末へドロップします。</td></tr>
 <tr><td>Windows / Linux で、キー操作により端末内検索を開く</td><td>端末の本文の右クリックメニューを使います。</td></tr>
@@ -470,7 +479,6 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td>拡張機能や外部プラグインを追加する</td><td>代わりの機能はありません。</td></tr>
 <tr><td>自動更新と、新しい版の通知</td><td><a href="{release}">GitHub Releases</a> から取得します。</td></tr>
 <tr><td>Windows のインストーラー、Intel Mac 向けの配布</td><td>Windows は ZIP を展開して使います。</td></tr>
-<tr><td>画面全体の日本語化</td><td>一部のタブ名やエディタのボタンは英語です。</td></tr>
 </tbody></table>'''),
                 ('out-of-scope', '対応を予定していないもの', '''<p>次の機能は、現在の方針では対象外です。</p><ul><li>VS Code 拡張機能との互換</li><li>アプリ内の AI 補完とチャット（端末のエージェントが担います）</li><li>デバッガー（当面）</li><li>Dev Containers と Docker の管理画面</li><li>REST クライアント</li><li>SSH などのリモートワークスペース</li></ul>'''),
             ],

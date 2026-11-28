@@ -195,15 +195,22 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       }
     }
 
-    function notify(kind: Attention['kind'], message: string) {
-      const nextState: TerminalLifecycleState = kind === 'notice' ? 'waiting' : kind === 'completed' ? 'completed' : 'error';
+    function reportTerminalState(state: TerminalLifecycleState, reason: string) {
       params.statuses?.upsert({
         panelId: api.id,
         sessionId,
         title: api.title || 'Terminal',
-        state: nextState,
-        reason: message,
+        state,
+        reason,
       });
+      if (window.__TAURI__) {
+        void invoke('set_terminal_status', { sessionId, state }).catch(() => undefined);
+      }
+    }
+
+    function notify(kind: Attention['kind'], message: string) {
+      const nextState: TerminalLifecycleState = kind === 'notice' ? 'waiting' : kind === 'completed' ? 'completed' : 'error';
+      reportTerminalState(nextState, message);
       const focused = document.hasFocus();
       if (api.isActive && api.isGroupActive && focused) return;
       params.attention?.set(api.id, { kind, message });
@@ -262,13 +269,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     const metadataTimer = window.setInterval(() => { void refreshMetadata(); }, 1000);
     updateTitle();
-    params.statuses?.upsert({
-      panelId: api.id,
-      sessionId,
-      title: api.title || 'Terminal',
-      state: 'running',
-      reason: params.launch ? `Launched ${params.launch.program}` : 'Terminal started',
-    });
+    reportTerminalState('running', params.launch ? `Launched ${params.launch.program}` : 'Terminal started');
     
     const enqueue = (command: string, args: object) => {
       operations = operations.then(async () => {
@@ -516,13 +517,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (ready) {
           enqueue('pty_write', { data });
           if (data.includes('\r')) {
-            params.statuses?.upsert({
-              panelId: api.id,
-              sessionId,
-              title: api.title || 'Terminal',
-              state: 'running',
-              reason: 'Input submitted',
-            });
+            reportTerminalState('running', 'Input submitted');
           }
         } else if (!exited && !disposed && !startupFailed && startupInputLength + data.length <= 65536) {
           startupInput.push(data);

@@ -181,6 +181,32 @@ pub fn confirm_git_discard(ja: bool, untracked: bool, path: &Path) -> String {
     }
 }
 
+pub fn confirm_skill_install(ja: bool, path: &Path, modified: bool) -> String {
+    if ja {
+        if modified {
+            format!(
+                "既存のスキルファイルは利用者によって変更されています。内容を上書きしてインストールしますか？\n\n{}",
+                path.display()
+            )
+        } else {
+            format!(
+                "エージェント用スキル（wsctl-terminals）を次の場所へインストールしますか？他の設定ファイルは変更しません。\n\n{}",
+                path.display()
+            )
+        }
+    } else if modified {
+        format!(
+            "The existing skill file has local modifications. Overwrite it with the bundled version?\n\n{}",
+            path.display()
+        )
+    } else {
+        format!(
+            "Install the sdedit agent skill (wsctl-terminals) to this location? No other settings will be modified.\n\n{}",
+            path.display()
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
