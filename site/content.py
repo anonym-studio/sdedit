@@ -15,7 +15,7 @@ COPY = {
   'availability': '対応環境と現状', 'roadmap': 'これから', 'language': 'English',
   'chapters': ['導入と初回起動', 'ワークスペースとタブ', 'エディタとファイル', 'Git とフォルダーの信頼', '端末とエージェント', '設定・ショートカット・FAQ'],
   'cards': [
-   ('自由なタブ配置', 'ファイルツリー以外のツールをタブで開き、ドラッグで分割・移動・最大化できます。'),
+   ('自由なタブ配置', 'ファイルツリー以外のツールをタブで開き、ドラッグで分割・移動し、操作ボタンやショートカットで最大化できます。'),
    ('ローカルで軽快', 'Tauri v2、Rust、CodeMirror 6 を使い、編集作業は手元で完結します。'),
    ('複数エージェントを見渡す', '複数端末の状態、入力待ち時間、通知を一覧し、wsctl でアプリを操作できます。'),
    ('外部編集に強い', '外部変更の同期、未保存内容の復元、Git のディレクトリ単位の変更表示に対応します。')],
@@ -38,10 +38,10 @@ COPY = {
    'git-and-trust': [
     ('フォルダーの信頼', '<p>初めて開くフォルダーでは、信頼を許可するまで Git コマンドを実行しません。Explorer の <strong>Trust…</strong> から許可できます。設定の <strong>Trusted Folders</strong> で一覧の確認と信頼の取り消しができます。</p>'),
     ('変更を見る', '<p>Explorer は変更ファイルと、そのファイルを含む祖先ディレクトリに状態の印を表示します。<strong>Git Changes</strong> タブで作業ツリーとステージの差分を確認し、2 ファイルを比較できます。</p>'),
-    ('ステージ・コミット・破棄', '<p>Git Changes ではファイル単位のステージと解除、コミット、未ステージ変更の破棄ができます。破棄前に対象と内容を確認してください。コミット対象は Git のステージにある変更です。</p>')],
+    ('ステージ・コミット・破棄', '<p>Git Changes ではファイル単位のステージと解除、コミット、未ステージ変更の破棄ができます。破棄前に対象と内容を確認してください。コミットにはステージ済みの変更が含まれます。ワークスペース外の変更がステージされている場合、コミットは拒否されます。</p>')],
    'terminals-and-agents': [
     ('複数端末と状態', '<p><strong>New Terminal</strong> で端末を追加します。タブ名の変更と 6 色の色分けが可能です。Terminal Status では実行中・入力待ち・完了・異常の状態と判定根拠を表示し、待ち時間順に端末へ移動できます。端末内検索は <kbd>Cmd/Ctrl+F</kbd> です。</p>'),
-    ('wsctl', '<p>同梱の <code>wsctl</code> はアプリ内端末の PATH に追加され、端末 ID は <code>APP_PANE_ID</code> で渡されます。<code>ping</code> は接続確認、<code>list</code> は端末一覧、<code>open README.md 12 3</code> はファイル表示、<code>split right</code> は端末分割、<code>notify completed "Done"</code> は通知です。</p><pre><code>wsctl list\nwsctl split right npm test\nwsctl send "$APP_PANE_ID" "echo hello"\nwsctl send --enter --to agent "npm test"</code></pre><p><code>list</code>、<code>split</code>、<code>send</code> はアプリ内端末配下のプロセスに限られます。<code>send</code> は通常貼り付けのみで、<code>--enter</code> は受け側タブの右クリックメニューで個別に許可した場合だけ実行します。設定で端末間制御を一括無効化できます。</p>'),
+    ('wsctl', '<p>同梱の <code>wsctl</code> はアプリ内端末の PATH に追加され、端末 ID は <code>APP_PANE_ID</code> で渡されます。<code>ping</code> は接続確認、<code>list</code> は端末一覧、<code>open README.md 12 3</code> はファイル表示、<code>split right</code> は端末分割、<code>notify completed "Done"</code> は通知です。</p><pre><code>wsctl list\nwsctl split right npm test\nwsctl send "$APP_PANE_ID" "echo hello"\nwsctl send --enter --to agent "npm test"</code></pre><p>macOS と Linux では、<code>list</code>、<code>split</code>、<code>send</code> の接続元がアプリ内端末のプロセスであることを確認します。Windows は現在のユーザーに限定したローカルの名前付きパイプを使用します。<code>send</code> は通常貼り付けのみで、<code>--enter</code> は受け側の端末本文の右クリックメニューで個別に許可した場合だけ実行します。設定で端末間制御を一括無効化できます。</p>'),
     ('Agent Hooks', '<p>設定の <strong>Agent Hook Templates (wsctl notify)</strong> で Claude Code、Gemini CLI、Codex CLI 向けテンプレートを選びます。対象ファイルとスニペットを確認し、既存設定を貼り付けてマージ差分をプレビューしてからコピーし、各ツールの設定ファイルへ手動で適用します。アプリは設定ファイルを自動変更しません。</p>')],
    'settings-and-faq': [
     ('設定と言語', '<p>Settings タブでは UI テーマ（System / Dark / Light / Midnight）、エディタ・端末テーマ、フォント、シェル、English / 日本語、保存、端末間制御などを変更できます。フォームと JSON の両方で設定できます。</p>'),
@@ -56,7 +56,7 @@ COPY = {
   'availability': 'Platforms and current status', 'roadmap': 'What comes next', 'language': '日本語',
   'chapters': ['Getting started', 'Workspace and tabs', 'Editor and files', 'Git and folder trust', 'Terminals and agents', 'Settings, shortcuts, and FAQ'],
   'cards': [
-   ('Arrange tabs freely', 'Open tools other than the file tree as tabs. Drag to split, move, or maximize panes.'),
+   ('Arrange tabs freely', 'Open tools other than the file tree as tabs. Drag tabs to split or move them, and maximize panes with the toolbar or a shortcut.'),
    ('Lightweight and local', 'Built with Tauri v2, Rust, and CodeMirror 6 for work on your own machine.'),
    ('Keep agents in view', 'See terminal states, waiting time, and notifications, and control the app with wsctl.'),
    ('Handle external edits', 'Sync external changes, restore unsaved work, and see Git changes on parent folders.')],
@@ -79,10 +79,10 @@ COPY = {
    'git-and-trust': [
     ('Trust a folder', '<p>Git commands do not run in a newly opened folder until you trust it. Use <strong>Trust…</strong> in Explorer to allow them. Settings → <strong>Trusted Folders</strong> lists trusted folders and lets you revoke trust.</p>'),
     ('Inspect changes', '<p>Explorer marks changed files and ancestor folders containing changed files. The <strong>Git Changes</strong> tab shows working-tree and staged diffs and supports comparing two files.</p>'),
-    ('Stage, commit, discard', '<p>In Git Changes, stage or unstage individual files, commit, or discard unstaged changes. Check the target and contents before discarding. A commit includes changes currently staged in Git.</p>')],
+    ('Stage, commit, discard', '<p>In Git Changes, stage or unstage individual files, commit, or discard unstaged changes. Check the target and contents before discarding. A commit includes staged changes. If a staged file is outside the workspace, sdedit refuses the commit.</p>')],
    'terminals-and-agents': [
     ('Multiple terminals and state', '<p>Use <strong>New Terminal</strong> to add terminals. Rename tabs and choose from six colors. Terminal Status shows running, waiting, completed, or error states with the evidence behind each state; you can jump to terminals in waiting-time order. Search scrollback with <kbd>Cmd/Ctrl+F</kbd>.</p>'),
-    ('wsctl', '<p>The bundled <code>wsctl</code> is added to PATH inside app terminals, and <code>APP_PANE_ID</code> identifies the current terminal. <code>ping</code> checks connectivity, <code>list</code> lists terminals, <code>open README.md 12 3</code> opens a file, <code>split right</code> opens a shell pane, and <code>notify completed "Done"</code> reports completion.</p><pre><code>wsctl list\nwsctl split right npm test\nwsctl send "$APP_PANE_ID" "echo hello"\nwsctl send --enter --to agent "npm test"</code></pre><p><code>list</code>, <code>split</code>, and <code>send</code> only work from a process under an app terminal. Normally <code>send</code> pastes text; <code>--enter</code> executes only if the receiving tab explicitly allows it in its context menu. Settings can disable terminal control globally.</p>'),
+    ('wsctl', '<p>The bundled <code>wsctl</code> is added to PATH inside app terminals, and <code>APP_PANE_ID</code> identifies the current terminal. <code>ping</code> checks connectivity, <code>list</code> lists terminals, <code>open README.md 12 3</code> opens a file, <code>split right</code> opens a shell pane, and <code>notify completed "Done"</code> reports completion.</p><pre><code>wsctl list\nwsctl split right npm test\nwsctl send "$APP_PANE_ID" "echo hello"\nwsctl send --enter --to agent "npm test"</code></pre><p>On macOS and Linux, sdedit verifies that <code>list</code>, <code>split</code>, and <code>send</code> come from a process launched by an app terminal. Windows uses a local named pipe restricted to the current user. Normally <code>send</code> pastes text; <code>--enter</code> executes only if the receiving terminal explicitly allows it in its context menu. Settings can disable terminal control globally.</p>'),
     ('Agent Hooks', '<p>In Settings, open <strong>Agent Hook Templates (wsctl notify)</strong> and choose a template for Claude Code, Gemini CLI, or Codex CLI. Review the target file and snippet, optionally paste your existing config to preview the merged diff, then copy and apply it manually. The app never edits those files automatically.</p>')],
    'settings-and-faq': [
     ('Settings and language', '<p>The Settings tab controls System / Dark / Light / Midnight UI themes, editor and terminal themes, fonts, shell, English / Japanese, saving, and terminal control. Settings can be edited through a form or JSON.</p>'),
