@@ -4,11 +4,14 @@ export type HotExitDraft = {
   content: string;
   baseRevision: string;
   updatedAt: number;
+  untitled?: boolean;
 };
 
+export type SaveHotExitResult = 'saved' | 'too_large' | 'evicted' | 'storage_error';
+
 const STORAGE_KEY = 'sdedit.hotExit.v1';
-const MAX_DRAFT_BYTES = 512 * 1024;
-const MAX_DRAFTS = 20;
+export const MAX_HOT_EXIT_BYTES = 512 * 1024;
+export const MAX_HOT_EXIT_DRAFTS = 20;
 
 function readStore(): Record<string, HotExitDraft> {
   try {
@@ -23,17 +26,19 @@ function readStore(): Record<string, HotExitDraft> {
   }
 }
 
-function writeStore(store: Record<string, HotExitDraft>) {
+function writeStore(store: Record<string, HotExitDraft>): boolean {
   try {
-    if (typeof localStorage === 'undefined') return;
+    if (typeof localStorage === 'undefined') return false;
     const keys = Object.keys(store);
     if (!keys.length) {
       localStorage.removeItem(STORAGE_KEY);
-      return;
+      return true;
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    return true;
   } catch {
     // ストレージ容量超過時は既存の保存を壊さず無視する
+    return false;
   }
 }
 
@@ -45,18 +50,24 @@ export function readHotExitDraft(filePath: string): HotExitDraft | undefined {
   return entry;
 }
 
-export function saveHotExitDraft(filePath: string, content: string, baseRevision: string) {
-  if (content.length > MAX_DRAFT_BYTES) return;
+export function saveHotExitDraft(
+  filePath: string,
+  content: string,
+  baseRevision: string,
+  untitled = false,
+): SaveHotExitResult {
+  if (content.length > MAX_HOT_EXIT_BYTES) return 'too_large';
   const store = readStore();
-  store[filePath] = { content, baseRevision, updatedAt: Date.now() };
+  store[filePath] = untitled
+    ? { content, baseRevision, updatedAt: Date.now(), untitled: true }
+    : { content, baseRevision, updatedAt: Date.now() };
   const entries = Object.entries(store);
-  if (entries.length > MAX_DRAFTS) {
+  if (entries.length > MAX_HOT_EXIT_DRAFTS) {
     entries.sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0));
-    const trimmed = Object.fromEntries(entries.slice(0, MAX_DRAFTS));
-    writeStore(trimmed);
-    return;
+    const trimmed = Object.fromEntries(entries.slice(0, MAX_HOT_EXIT_DRAFTS));
+    return writeStore(trimmed) ? 'evicted' : 'storage_error';
   }
-  writeStore(store);
+  return writeStore(store) ? 'saved' : 'storage_error';
 }
 
 export function clearHotExitDraft(filePath: string) {

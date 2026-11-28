@@ -25,6 +25,7 @@ import { WorkspaceLanguageService } from '../../services/languageService';
 import { clearActiveEditorStatus } from '../../services/statusBarStore';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
+import { readHotExitDraft } from '../../services/hotExit';
 import { isImageFile } from '../../services/editorMeta';
 
 const tabComponents = { workspace: FileTab };
@@ -256,7 +257,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             if (isImageFile(path)) {
               state.params = { path, name: tab.title, root };
             } else {
-              const document = documents.get(path) ?? new EditorDocument(path);
+              const untitled = tab.isUntitled === true || readHotExitDraft(path)?.untitled === true;
+              const document = documents.get(path) ?? new EditorDocument(path, untitled);
               documents.set(path, document);
               state.params = editorParams({ path, name: tab.title }, document);
             }
@@ -477,8 +479,20 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   useImperativeHandle(ref, () => ({
     async confirmClose() {
+      const discardedUntitled = new Set<EditorDocument>();
       for (const file of openDocuments()) {
         if (!await file.confirmClose()) return false;
+        // B1: 通常の終了で「破棄」された無題タブは、直後のレイアウト保存に残さない
+        if (file.isUntitled && !readHotExitDraft(file.path)) {
+          discardedUntitled.add(file);
+        }
+      }
+      if (api && discardedUntitled.size) {
+        for (const panel of [...api.panels]) {
+          if (panel.params?.file && discardedUntitled.has(panel.params.file)) {
+            panel.api.close();
+          }
+        }
       }
       return true;
     },

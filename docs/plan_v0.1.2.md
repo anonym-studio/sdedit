@@ -284,6 +284,10 @@ Run `wsctl ping`. If `APP_PANE_ID` is empty or the command fails, do not use thi
 | 実装した項目 | 直す場所 |
 | --- | --- |
 | （例）E6 | 「現在できないこと」の左右比較（`site/content_*.py` の `limitations`、`limits_main`、`README.md`）、Git の章の制限 |
+| B1 | 無題タブの退避・復元（Hot Exit）、512 KiB 上限警告の記載（`site/content_*.py` のエディタの章） |
+| B2 | フック設定の章を `wsctl hook <agent> <event>` 形式へ更新、既存イベント追記と TOML トップレベル配置、旧テンプレートからの移行案内（`site/content_*.py`、`CHANGELOG.md`） |
+| B3 | `wsctl split` が起動完了まで待機してから新 ID を出力する旨の追記（`site/content_*.py` の `wsctl` の章） |
+| A2 / A3 | エージェント用スキル（`wsctl-terminals`）の概要と、アプリ（コマンドパレット／Terminal メニュー／設定画面）からのインストール手順の追加（`site/content_*.py`、`README.md`） |
 
 ## 9. 利用者が判断すること
 

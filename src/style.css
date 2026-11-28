@@ -347,6 +347,9 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .terminal-state-badge[data-state="error"] { background: rgba(248, 113, 113, 0.18); color: #f87171; }
 .agent-hooks-box { display: flex; flex-direction: column; gap: 8px; }
 .agent-hooks-diff { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); font-size: 11px; overflow-x: auto; max-height: 220px; white-space: pre; }
+.skill-install-dialog { width: min(680px, 92vw); }
+.skill-install-body { display: flex; flex-direction: column; gap: 10px; }
+.skill-install-body h2 { margin: 0; font-size: 15px; }
 .terminal-search { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--sidebar); }
 .terminal-search input { flex: 1; min-width: 100px; padding: 3px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--canvas); font-size: 12px; }
 .terminal-search-count { min-width: 44px; text-align: right; color: var(--muted); font-size: 11px; white-space: nowrap; }

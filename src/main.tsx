@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
 import { ErrorBoundary, reportClientError } from './components/ErrorBoundary';
 import { AboutDialog } from './components/workspace/AboutDialog';
+import { InstallSkillDialog } from './components/workspace/InstallSkillDialog';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
@@ -108,6 +109,7 @@ const globalCommands = [
   'zoom-in',
   'zoom-out',
   'zoom-reset',
+  'install-agent-skill',
   'about',
 ] as const;
 
@@ -157,6 +159,7 @@ function App() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [goToLineOpen, setGoToLineOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [skillDialogOpen, setSkillDialogOpen] = useState(false);
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
@@ -425,6 +428,7 @@ function App() {
     } else if (id === 'zoom-reset') {
       updateSettings({ editorFontSize: 13 });
     } else if (id === 'about') { setAboutOpen(true); }
+    else if (id === 'install-agent-skill') { setSkillDialogOpen(true); }
     else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
       if (!handled) workspace.current?.runMenuAction(id);
@@ -617,6 +621,7 @@ function App() {
       />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+      {skillDialogOpen && <InstallSkillDialog onClose={() => setSkillDialogOpen(false)} />}
       {goToLineOpen && getStatusBarSnapshot().editor && (
         <GoToLineDialog
           maxLines={getStatusBarSnapshot().editor!.lineCount}

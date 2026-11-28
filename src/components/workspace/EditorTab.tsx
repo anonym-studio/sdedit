@@ -380,6 +380,9 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     {snapshot.readOnly && <p className="notice" role="status">
       {labels.largeFileReadOnly} ({(snapshot.totalBytes / (1024 * 1024)).toFixed(2)} MiB)
     </p>}
+    {snapshot.hotExitSkipped && !snapshot.readOnly && <p className="notice" role="status">
+      {labels.hotExitSkippedWarning}
+    </p>}
     {snapshot.mixedLineEndings && !snapshot.readOnly && <p className="notice">Mixed line endings will be normalized on save.</p>}
     {snapshot.loaded && <>
       <div className="editor-toolbar">

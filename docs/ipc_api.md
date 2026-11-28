@@ -107,6 +107,8 @@ type SavedWorkspace = {
 | `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリをごみ箱へ移動する（ネイティブダイアログで確認、未保存タブがある場合は `dirtyFiles` を警告表示）。ごみ箱へ移動できない環境では確認のうえ完全削除にフォールバックする。取り消し時は false |
 | `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB（各ファイル1 MiBまで）。ワークスペース内の `node_modules` にある型定義（`.d.ts` / `.d.mts` / `.d.cts`）は各ファイル4 MiBまで、設定は1 MiBまで、別枠で最大8,000件・合計32 MiB |
 | `search_text` | `{ query, isRegex, caseSensitive, wholeWord?, include?, exclude?, replacement? }` | `{ matches: SearchMatch[], truncated: boolean, replacements: WorkspaceEditFile[] }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定および任意の単語単位・対象/除外 glob パターンに従って検索。最大500件。置換プレビューの編集データは最大8 MiB |
+| `agent_skill_status` | `{}` | `SkillTargetInfo[]` | 同梱スキル（`wsctl-terminals`）のインストール先候補（ワークスペース 2 種・利用者全体 3 種）の状態（`not_installed` / `up_to_date` / `outdated` / `modified`）・既存内容・反映案内を返す（A3） |
+| `agent_skill_install` | `{ targetId }` | `SkillTargetInfo \| null` | 指定識別子の固定パスへ同梱スキルをインストールする。ネイティブ確認ダイアログで確認し（利用者変更済み時は上書き警告）、途中・対象のシンボリックリンクを拒否したうえで一時ファイルから原子置換する。取り消し時は `null`（A3） |
 | `git_is_enabled` | `{}` | `boolean` | アクティブなフォルダーで Git が許可されているかを返す（永続化された信頼済みフォルダーと照合） |
 | `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認し、承認時に永続化する |
 | `git_list_trusted` | `{}` | `string[]` | 永続化されている信頼済みフォルダーの一覧を返す |

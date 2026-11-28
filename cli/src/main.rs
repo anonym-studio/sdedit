@@ -1,9 +1,126 @@
 #[cfg(any(unix, windows))]
+const USAGE: &str = "Usage:
+  wsctl ping
+  wsctl list
+  wsctl open FILE [LINE [COLUMN]]
+  wsctl notify KIND MESSAGE [PANE]
+  wsctl hook AGENT EVENT [ARGS...]
+  wsctl send [--enter] [--to TITLE | PANE] TEXT
+  wsctl split DIRECTION [PROGRAM [ARGS...]]
+  wsctl --help | --version";
+
+#[cfg(any(unix, windows))]
+fn parse_hook_args(
+    agent: &str,
+    event: &str,
+) -> Result<(sdedit_control::NoticeKind, &'static str, bool), &'static str> {
+    let agent_label = match agent {
+        "claude" => "Claude Code",
+        "gemini" => "Gemini CLI",
+        "codex" => "Codex CLI",
+        _ => return Err("Expected agent: claude, gemini, or codex."),
+    };
+    let (kind, message) = match (agent_label, event) {
+        ("Claude Code", "waiting") => (
+            sdedit_control::NoticeKind::Notice,
+            "Claude Code needs input",
+        ),
+        ("Claude Code", "completed") => (
+            sdedit_control::NoticeKind::Completed,
+            "Claude Code finished",
+        ),
+        ("Claude Code", "error") => (
+            sdedit_control::NoticeKind::Error,
+            "Claude Code reported an error",
+        ),
+        ("Gemini CLI", "waiting") => (sdedit_control::NoticeKind::Notice, "Gemini CLI needs input"),
+        ("Gemini CLI", "completed") => {
+            (sdedit_control::NoticeKind::Completed, "Gemini CLI finished")
+        }
+        ("Gemini CLI", "error") => (
+            sdedit_control::NoticeKind::Error,
+            "Gemini CLI reported an error",
+        ),
+        ("Codex CLI", "waiting") => (sdedit_control::NoticeKind::Notice, "Codex CLI needs input"),
+        ("Codex CLI", "completed") => (sdedit_control::NoticeKind::Completed, "Codex CLI finished"),
+        ("Codex CLI", "error") => (
+            sdedit_control::NoticeKind::Error,
+            "Codex CLI reported an error",
+        ),
+        _ => return Err("Expected event: waiting, completed, or error."),
+    };
+    Ok((kind, message, agent == "gemini"))
+}
+
+#[cfg(any(unix, windows))]
+fn wait_for_pane(
+    target_id: &str,
+    timeout: std::time::Duration,
+    interval: std::time::Duration,
+    mut list_fn: impl FnMut() -> Result<Vec<sdedit_control::TerminalSummary>, String>,
+) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let terminals = list_fn()?;
+        if terminals.iter().any(|t| t.id == target_id) {
+            return Ok(());
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(format!(
+                "Timed out waiting for split terminal \"{target_id}\" to start."
+            ));
+        }
+        std::thread::sleep(interval);
+    }
+}
+
+#[cfg(any(unix, windows))]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     use sdedit_control::{Direction, Launch, NoticeKind, Request, PANE_ENV, SOCKET_ENV};
 
     let mut args = std::env::args_os().skip(1);
     let command = args.next();
+    match command.as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("--help" | "-h" | "help") => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        Some("--version" | "-V") => {
+            println!("wsctl {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("hook") => {
+            let agent = args
+                .next()
+                .ok_or("Expected agent name (claude, gemini, or codex).")?
+                .into_string()
+                .map_err(|_| "Expected UTF-8 agent name.")?;
+            let event = args
+                .next()
+                .ok_or("Expected event name (waiting, completed, or error).")?
+                .into_string()
+                .map_err(|_| "Expected UTF-8 event name.")?;
+            // B2: Codex などが末尾に渡す追加引数（JSON 等）は受け入れて無視する
+            let (kind, message, emit_empty_json) = parse_hook_args(&agent, &event)?;
+            if let (Some(socket), Ok(pane)) =
+                (std::env::var_os(SOCKET_ENV), std::env::var(PANE_ENV))
+            {
+                if !pane.is_empty() {
+                    let request = Request::Notify {
+                        pane,
+                        kind,
+                        message: message.into(),
+                    };
+                    let _ = send_request(&socket, &request);
+                }
+            }
+            if emit_empty_json {
+                println!("{{}}");
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
     let request = match command.as_deref().and_then(std::ffi::OsStr::to_str) {
         Some("ping") => Request::Ping,
         Some("list") => Request::List,
@@ -141,6 +258,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}\t{}\tenter={}", terminal.id, terminal.title, enter_flag);
         }
     } else if let Some(pane) = response.pane {
+        // B3: split で返された新 ID が実際に起動して list に現れるまで待機してから出力する
+        wait_for_pane(
+            &pane,
+            std::time::Duration::from_secs(5),
+            std::time::Duration::from_millis(50),
+            || {
+                let res = send_request(&path, &Request::List).map_err(|e| e.to_string())?;
+                if let Some(error) = res.error {
+                    return Err(error);
+                }
+                Ok(res.terminals.unwrap_or_default())
+            },
+        )?;
         println!("{pane}");
     } else {
         println!("ok");
@@ -176,5 +306,61 @@ fn main() -> std::process::ExitCode {
             eprintln!("wsctl: {error}");
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(all(test, any(unix, windows)))]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn parses_hook_agents_and_events_with_expected_json_output_flag() {
+        let (_, msg, json) = parse_hook_args("claude", "waiting").unwrap();
+        assert!(msg.contains("Claude Code"));
+        assert!(!json);
+
+        let (_, msg, json) = parse_hook_args("gemini", "completed").unwrap();
+        assert!(msg.contains("Gemini CLI"));
+        assert!(json);
+
+        let (_, msg, json) = parse_hook_args("codex", "completed").unwrap();
+        assert!(msg.contains("Codex CLI"));
+        assert!(!json);
+
+        assert!(parse_hook_args("unknown", "completed").is_err());
+        assert!(parse_hook_args("claude", "unknown").is_err());
+    }
+
+    #[test]
+    fn wait_for_pane_polls_until_split_terminal_registers_or_times_out() {
+        let mut attempts = 0usize;
+        let ok = wait_for_pane(
+            "pane-new",
+            Duration::from_millis(200),
+            Duration::from_millis(5),
+            || {
+                attempts += 1;
+                if attempts < 3 {
+                    Ok(vec![])
+                } else {
+                    Ok(vec![sdedit_control::TerminalSummary {
+                        id: "pane-new".into(),
+                        title: "Terminal".into(),
+                        allow_enter: false,
+                    }])
+                }
+            },
+        );
+        assert!(ok.is_ok());
+        assert_eq!(attempts, 3);
+
+        let timed_out = wait_for_pane(
+            "never",
+            Duration::from_millis(20),
+            Duration::from_millis(5),
+            || Ok(vec![]),
+        );
+        assert!(timed_out.is_err());
     }
 }

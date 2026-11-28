@@ -37,6 +37,7 @@ type Snapshot = {
   totalBytes: number;
   mixedLineEndings: boolean;
   error?: string;
+  hotExitSkipped?: boolean;
   diskChanged?: boolean;
   diskMissing?: boolean;
 };
@@ -64,8 +65,11 @@ export class EditorDocument {
     this.currentPath = path;
     this.untitled = untitled;
     if (untitled) {
+      // B1: 強制終了等で退避された無題バッファの内容があれば復元する
+      const draft = readHotExitDraft(path);
       this.snapshot = {
         ...this.snapshot,
+        content: draft?.content ?? '',
         loading: false,
         loaded: true,
         dirty: true,
@@ -251,11 +255,14 @@ export class EditorDocument {
   edit(changes: ChangeSet, content: string, source: object | undefined) {
     if (this.snapshot.readOnly) return;
     const dirty = this.untitled ? true : content !== this.savedContent;
-    this.update({ content, dirty });
-    if (!this.untitled) {
-      if (dirty) saveHotExitDraft(this.path, content, this.revision);
-      else clearHotExitDraft(this.path);
+    let hotExitSkipped = false;
+    if (dirty) {
+      const result = saveHotExitDraft(this.path, content, this.untitled ? '' : this.revision, this.untitled);
+      hotExitSkipped = result === 'too_large' || result === 'storage_error';
+    } else {
+      clearHotExitDraft(this.path);
     }
+    this.update({ content, dirty, hotExitSkipped });
     for (const listener of this.viewListeners) listener(changes, source);
   }
 
@@ -275,11 +282,12 @@ export class EditorDocument {
         expectedRevision: null,
       });
       if (this.untitled) {
+        clearHotExitDraft(this.currentPath);
         this.untitled = false;
         this.currentPath = target;
         this.revision = revision;
         this.savedContent = content;
-        this.update({ dirty: false, error: undefined });
+        this.update({ dirty: false, hotExitSkipped: false, error: undefined });
       }
       return target;
     } catch (error) {

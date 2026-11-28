@@ -93,6 +93,14 @@ pub fn build_for_language(app: &AppHandle, ja: bool) -> tauri::Result<Menu<Wry>>
             "next-attention",
             t("Next Terminal Notification", "次の端末通知"),
         )
+        .separator()
+        .text(
+            "install-agent-skill",
+            t(
+                "Install Agent Skill…",
+                "エージェント用スキルをインストール…",
+            ),
+        )
         .build()?;
     let window = SubmenuBuilder::new(app, t("Window", "ウィンドウ"))
         .minimize()
@@ -120,12 +128,38 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         "exit" => {
             let _ = app.emit("workspace:close-requested", ());
         }
-        "open-folder" | "new-file" | "quick-open" | "command-palette" | "save" | "save-as"
-        | "save-all" | "close-tab" | "toggle-explorer" | "toggle-status-bar"
-        | "toggle-word-wrap" | "toggle-whitespace" | "go-to-line" | "zoom-in" | "zoom-out"
-        | "zoom-reset" | "navigate-back" | "navigate-forward" | "search" | "diff" | "problems"
-        | "output" | "terminal" | "terminal-status" | "next-attention" | "split-right"
-        | "split-below" | "previous-pane" | "next-pane" | "zoom-pane" | "about" => {
+        "open-folder"
+        | "new-file"
+        | "quick-open"
+        | "command-palette"
+        | "save"
+        | "save-as"
+        | "save-all"
+        | "close-tab"
+        | "toggle-explorer"
+        | "toggle-status-bar"
+        | "toggle-word-wrap"
+        | "toggle-whitespace"
+        | "go-to-line"
+        | "zoom-in"
+        | "zoom-out"
+        | "zoom-reset"
+        | "navigate-back"
+        | "navigate-forward"
+        | "search"
+        | "diff"
+        | "problems"
+        | "output"
+        | "terminal"
+        | "terminal-status"
+        | "next-attention"
+        | "install-agent-skill"
+        | "split-right"
+        | "split-below"
+        | "previous-pane"
+        | "next-pane"
+        | "zoom-pane"
+        | "about" => {
             let _ = app.emit("desktop:menu-action", id);
         }
         _ => {}

@@ -650,6 +650,8 @@ fn main() {
             fs_remove,
             fs_find_files,
             commands::search::search_text,
+            commands::skills::agent_skill_status,
+            commands::skills::agent_skill_install,
             commands::language::language_project,
             commands::git::git_status,
             commands::git::git_enable,

@@ -9,6 +9,7 @@ export type SavedTab = {
   title: string;
   isPinned: boolean;
   filePath?: string;
+  isUntitled?: boolean;
   initialCwd?: string;
   customTitle?: string;
   terminalColor?: TerminalColor;
@@ -54,6 +55,9 @@ export function writeWorkspaceState(api: DockviewApi, root: string, sidebarVisib
     if (kind === 'editor' && typeof panel.params?.path === 'string') {
       tab.filePath = panel.params.path;
       tab.title = panel.params.name ?? panel.title ?? 'Editor';
+      if (panel.params?.file?.isUntitled === true) {
+        tab.isUntitled = true;
+      }
     }
     if (kind === 'terminal') {
       const params = panel.api.getParameters() ?? panel.params;
