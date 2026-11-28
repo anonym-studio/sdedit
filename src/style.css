@@ -285,6 +285,7 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .git-badge { flex: none; margin-left: auto; padding-inline: 3px; color: #efcb96; font: 11px/1.4 ui-monospace, monospace; }
 .git-badge[data-status="?"] { color: #a9d9b3; }
 .git-badge[data-status="!"] { color: var(--danger); }
+.git-dir-badge { font-size: 9px; line-height: 1; }
 @container (max-width: 310px) {
   .workspace-actions { flex-wrap: wrap; }
   .workspace-actions .toolbar-divider { display: none; }

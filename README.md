@@ -5,7 +5,7 @@
 
 CLI ベースの AI エージェントを複数のターミナルで動かしながら、コードの閲覧・編集とプレビューを軽快に行うためのデスクトップ開発ワークスペースです。Tauri v2、React、TypeScript、Rust で実装しています。
 
-> **ステータス**: オープンソース（MIT License）として公開中のプレリリース版（`v0.1.0`）です。自動テスト・3 OS のビルドは通過していますが、デスクトップ実機での網羅的な手動検証および性能計測は一部未実施です。詳細は [現状](docs/status.md) を参照してください。
+> **ステータス**: オープンソース（MIT License）として公開中のプレリリース版（`v0.1.0`）です。なお、アプリ名「sdedit」は暫定名称であり、正式名称の決定は今後のフェーズで行います。自動テスト・3 OS のビルドは通過していますが、デスクトップ実機での網羅的な手動検証および性能計測は一部未実施です。詳細は [現状](docs/status.md) を参照してください。
 
 ![ファイルツリーの右に、3 つの端末ペインと、エディタと端末のタブをまとめたペインを並べた sdedit の画面](assets/img/img05.png)
 
@@ -85,7 +85,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
   - 1 MiB を超える UTF-8 ファイルは先頭 1 MiB を読み取り専用プレビューとして安全に閲覧できます。
 - **Markdown / 画像プレビュー**: Markdown ファイルは **Source / Split / Preview** の 3 モード切替、画像ファイル（PNG / JPEG / GIF / WebP / BMP / ICO / AVIF）はタブ内ズームプレビューに対応しています。
 - **ツールのタブ**: `Problems`、`Search`、`Git Changes`、`Output` もエディタや端末と同じタブで、自由に分割して配置できます。
-  - `Problems` は TypeScript / JavaScript の診断を一覧し、項目を選ぶと該当箇所を開きます。エラーと警告で絞り込めます。1 MiB を超えるファイル（型定義を含む）は解析に読み込まないため、`Partial results` と表示され、そのパッケージを解決できないエラーが出ることがあります。
+  - `Problems` は TypeScript / JavaScript の診断を一覧し、項目を選ぶと該当箇所を開きます。エラーと警告で絞り込めます。ソースファイルは 1 MiB、依存パッケージの型定義（`.d.ts` 等）は 4 MiB を超えるファイルは解析に読み込まないため、超過時は `Partial results` と表示されます。
   - `Output` はチャンネルの切り替え、文字列での絞り込み、末尾への追従に対応します。`Capture Terminal Output` を有効にすると、タブの表示中は端末の出力を取り込みます。
 
 ![上段に端末、下段に Problems タブと Output タブを並べた画面](assets/img/img06.png)
@@ -97,14 +97,17 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 - 端末の上部には、取得できた場合に作業ディレクトリのブランチ、Worktree、待ち受けポートなどを表示します（ブランチなどの Git の情報は信頼したフォルダーのみ）。
 - ターミナル内では **`Cmd/Ctrl+F` でスクロールバック検索**、タブメニューから**名前変更・6 色のタブ色分け**が可能です。
 - 出力内の HTTP(S) URL や `src/main.ts:12:3` 形式のファイルパスは `Cmd/Ctrl+クリック` で開けます。
-- 同梱の **`wsctl`** を使うと、ターミナル内のスクリプトや AI エージェントからワークスペースを直接操作できます（アプリ内端末では自動で `PATH` に追加され、`APP_PANE_ID` に端末 ID が設定されます）。
+- 端末ごとに状態（実行中／入力待ち／完了／異常）と判定根拠を保持し、**端末の状態一覧（Terminal Status）**タブから待ち時間順に移動できます。設定画面には Claude Code / Gemini CLI / Codex CLI 向けの `wsctl notify` フック設定テンプレートと差分プレビューがあります。
+- 同梱の **`wsctl`** を使うと、ターミナル内のスクリプトや AI エージェントからワークスペースを直接操作できます（アプリ内端末では自動で `PATH` に追加され、`APP_PANE_ID` に端末 ID が設定されます）。`list` / `split` / `send` は sdedit 端末配下のプロセスからのみ許可され、設定画面から一括無効化できます。`send --enter` は受け側の端末タブの右クリックメニューから個別に許可した場合のみ実行できます。
   ```sh
   wsctl ping                                  # 接続確認
+  wsctl list                                  # 稼働中の端末一覧（ID・タブ名・Enter 許可状態）
   wsctl open README.md 12 3                   # 呼び出し元端末の隣で指定行・列を開く
-  wsctl split right                           # 右に新しいシェルペインを分割
+  wsctl split right                           # 右に新しいシェルペインを分割（新しい端末 ID を返却）
   wsctl split right npm test                  # 右に分割して指定コマンドを実行
   wsctl notify completed "Build done"         # 現在の端末に完了通知を送信
-  wsctl send "$APP_PANE_ID" "echo hello"      # 指定端末へ 1 行の文字列を送信
+  wsctl send "$APP_PANE_ID" "echo hello"      # 指定端末へ 1 行の文字列を送信（貼り付けのみ）
+  wsctl send --enter --to agent "npm test"    # 許可済み端末へタブ名指定で送信し Enter 実行
   ```
 
 ### 4. Git 統合（信頼モデル）
