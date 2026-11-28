@@ -72,6 +72,7 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protoc
   - ※ `release` ラベル付き PR マージによる自動起動は、GitHub Actions の仕様上 PR 元ブランチの ref として評価されるため、Environment `release-signing` のブランチ制限（`main` / `v*`）で `sign-macos` が拒否されます。
 - 3 OS（macOS arm64 / Windows x64 / Linux x64）すべてでバージョン同期・`npm run check`・パッケージングが成功し、macOS の署名と公証が成功した後にのみ、タグ作成と GitHub Releases への公開が行われます。
 - 版の番号はタグから同期するため、リポジトリ内の版を事前に上げる必要はありません。
+- 公開する前に、[CHANGELOG.md](CHANGELOG.md) の `Unreleased` を版の見出しと日付にまとめます。公開した後は、サイトの対象の版と「現在できないこと」を更新します（[公開方針](docs/product_site_plan.md)）。
 - macOS の署名ジョブは、Environment `release-signing` の承認を待ちます。設定と、公開せずに確認する方法は [macOS の署名と公証](docs/release_signing.md) を参照してください。
 
 ---
