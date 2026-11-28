@@ -1,7 +1,7 @@
 # 現状
 
 - 更新日: 2026-11-28
-- 対象: `main`（`v0.1.0` 公開済み・MIT License）
+- 対象: `main`（`v0.1.1` 公開済み・MIT License）
 - 今後の計画は [ロードマップ](roadmap.md)、合格条件は [受け入れ条件](acceptance_criteria.md) と [テスト計画](test_plan.md) を参照します。
 
 実装の区切りごとに、この文書を現在の状態に書き換えます。経過は Git の履歴と [検証記録](test_results/) に残します。「実装済み」は画面で合格したことを意味しません。
@@ -10,23 +10,19 @@
 
 | 確認 | 状況 |
 | --- | --- |
-| macOS の `npm run check` | 成功（2026-11-28、`feat/v0.1.1`）。テスト 99 件（フロントエンド 46、CLI 2、デスクトップ 51） |
-| 3 OS の CI・リリースビルド | `v0.1.0` リリース（Run `46095116588`）で macOS arm64 / Windows x64 / Linux x64 の全チェック・ビルド・公開が成功 |
+| macOS の `npm run check` | 成功（2026-11-28、`main`）。テスト 99 件（フロントエンド 46、CLI 2、デスクトップ 51） |
+| 3 OS の CI・リリースビルド | `v0.1.1` リリース（Run `46141711971`）で macOS arm64（Developer ID 署名・公証済み） / Windows x64 / Linux x64 の全チェック・ビルド・公開が成功 |
 | デスクトップの画面操作 | 大半が未確認（`RL-04`）。確認済みの項目は検証記録を参照 |
 | README の画面例 | macOS のスクリーンショット 5 枚（`assets/img/`）。表示の例であり、受け入れ条件の確認ではない |
 | 起動時間、メモリ、CPU | PF09 計測済み（`sdedit` 9.8 MB、`wsctl` 377 KB、`dist/` 8.9 MB）。PF01・PF02 は実機 GUI 計測待ち（`RL-05`） |
-| macOS の署名と公証 | ローカルと CI で Developer ID 署名・公証・ステープルに成功（2026-11-28）。CI は Environment `release-signing`（承認者あり、`main` と `v*` に限定）を使い、`main` の `ed407ea` の `dry_run` で確認した。利用者がその成果物をダウンロードして起動し、問題がないことを確認した。署名した版は未公開で、公開中の `v0.1.0` はアドホック署名（[手順](release_signing.md)） |
+| macOS の署名と公証 | `v0.1.1`（Run `46141711971`）で Developer ID 署名・公証・ステープル済み成果物を初公開（2026-11-28）。Environment `release-signing`（`main` と `v*` に限定）を使用（[手順](release_signing.md)） |
 | 配布バイナリの別環境起動 | 未確認 |
 
-### 次の版（`v0.1.1`）
+### 次の取り組み
 
-追加の開発を取り込んでから公開する予定です。macOS の署名と公証を適用する最初の版になります。署名の準備は完了していて、鍵の追加の設定は不要です。公開は利用者の指示を受けてから行います。
-
-1. 追加の開発を `main` に取り込む。この間の PR にはリリースのラベルを付けない。
-2. `npm run check` と、変更した機能の実機確認を記録する。
-3. 公開する。最後の PR に `release` ラベルを付けてマージするか、`main` で `release.yml` を手動実行する（`bump` は `patch`、`dry_run` はオフ）。
-4. 利用者が `release-signing` を承認する（[手順](release_signing.md)）。
-5. 公開した成果物の起動を確認し、この文書、`README.md` の版の表記、ロードマップを更新する。
+1. **ドキュメント整備**: GitHub Pages による製品ページ・オンラインマニュアル（日英）の公開方針を [product_site_plan.md](product_site_plan.md) に整理し、整備を進める。
+2. **次期開発（別ブランチ）**: `v0.1.1` 公開物の実機確認（`RL-04`）と性能計測（PF01/PF02）、M2（エディタ機能拡充）および正式名称・アイコン（`RL-07`）の検討。
+3. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](release_signing.md)）。
 
 ## 2. 実装済みの機能
 

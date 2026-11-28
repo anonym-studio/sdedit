@@ -2,7 +2,7 @@
 
 リリース用ワークフロー（[release.yml](../.github/workflows/release.yml)）の `sign-macos` ジョブが、macOS のアプリを Developer ID で署名し、Apple の公証を受けてから公開します。ローカルのビルドは [README](../README.md) を参照してください。
 
-**このリポジトリの状態（2026-11-28）:** 2章の設定は完了し、`dry_run` で署名と公証を確認しました。署名した版はまだ公開していません。通常のリリースでは 4章の操作だけが必要です。2章は、鍵の入れ替えや別のリポジトリで設定する場合に使います。
+**このリポジトリの状態（2026-11-28）:** 2章の設定は完了し、`v0.1.1`（Run `46141711971`）で Developer ID 署名・公証済みの初回リリースを公開しました。通常のリリースでは 4章の操作だけが必要です。2章は、鍵の入れ替えや別のリポジトリで設定する場合に使います。
 
 ## 1. 仕組み
 
@@ -120,7 +120,15 @@ gh workflow run release.yml --repo anonym-studio/sdedit --ref main -f dry_run=tr
 
 ## 4. リリース時の操作
 
-起動の方法は [CONTRIBUTING.md](../CONTRIBUTING.md) の「リリース運用」と同じです。ビルドの後に承認待ちになるので、対象のコミットとワークフローの変更内容を確認してから承認します。
+Environment `release-signing` は `main` ブランチと `v*` タグのみ許可しているため、PR に `release` ラベルを付けてマージする経路（`pull_request` イベントは PR 元ブランチの ref で実行される）では `sign-macos` ジョブがブランチ制限で拒否されます。
+
+署名付きリリースは、変更を `main` へマージした後に **`main` ブランチで `release.yml` を手動実行（`workflow_dispatch`）** して行います。
+
+```sh
+gh workflow run release.yml --repo anonym-studio/sdedit --ref main -f bump=patch -f dry_run=false
+```
+
+ビルドの後に承認待ちになるので、対象のコミットとワークフローの変更内容を確認してから `release-signing` を承認します。
 
 ## 5. 鍵の管理
 
