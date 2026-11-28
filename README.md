@@ -174,7 +174,12 @@ npm run build:desktop  # リリースビルド（sdedit + wsctl）
 ```
 
 - **開発モード**: `npm run build` 後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` で起動します（フロントエンドのみの確認は `npm run dev`）。
-- **macOS ローカル `.app` バンドル**: `npm run bundle:macos` で `src-tauri/target/release/bundle/macos/sdedit.app` を生成します。
+- **macOS ローカル `.app` バンドル**: `npm run bundle:macos` で `src-tauri/target/release/bundle/macos/sdedit.app` を生成します。環境変数がなければアドホック署名です。
+  - **署名と公証**: キーチェーンに「Developer ID Application」の証明書を用意し、`APPLE_SIGNING_IDENTITY` を設定して実行します。公証には `APPLE_API_ISSUER`、`APPLE_API_KEY`、`APPLE_API_KEY_PATH`（または `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`）も必要で、アプリを Apple の公証サービスへ送信します。値はリポジトリの外のファイルで管理し、コミットしないでください。
+
+    ```sh
+    source <署名用の環境変数ファイル> && npm run bundle:macos
+    ```
 - **`wsctl` 単独インストール**: `cargo install --locked --path cli`
 
 > **Windows の端末 CWD 通知**: 既定の PowerShell は `OSC 9;9` で作業ディレクトリを自動通知します。手動通知は `[Console]::Write(([string][char]27 + ']9;9;' + (Get-Location).ProviderPath + [char]7))` で行えます。
