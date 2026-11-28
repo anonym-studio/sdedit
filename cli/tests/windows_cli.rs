@@ -2,7 +2,7 @@
 
 use sdedit_control::{
     windows_pipe::{serve, PipeSecurity, PIPE_PREFIX},
-    Request, PANE_ENV, SOCKET_ENV,
+    Request, Response, PANE_ENV, SOCKET_ENV,
 };
 use std::{path::PathBuf, process::Command, time::Duration};
 
@@ -31,7 +31,7 @@ fn wsctl_open_forwards_the_current_pane_and_position() {
                 .await
                 .unwrap()
                 .unwrap();
-            serve(pipe, &|message| match message {
+            serve(pipe, &|message, _| match message {
                 Request::Open {
                     pane,
                     path,
@@ -40,9 +40,9 @@ fn wsctl_open_forwards_the_current_pane_and_position() {
                 } if pane.as_deref() == Some("test-terminal")
                     && path == cwd.join(PathBuf::from("test file.md")) =>
                 {
-                    Ok(())
+                    Response::ok()
                 }
-                _ => Err("Unexpected wsctl request.".into()),
+                _ => Response::err("Unexpected wsctl request."),
             })
             .await
             .unwrap();
