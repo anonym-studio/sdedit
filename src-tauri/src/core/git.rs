@@ -461,6 +461,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = canonicalize(directory.path()).unwrap();
         stdout(git(&root, ["init", "-q"]).unwrap()).unwrap();
+        stdout(git(&root, ["config", "core.autocrlf", "false"]).unwrap()).unwrap();
         stdout(git(&root, ["config", "user.name", "Test"]).unwrap()).unwrap();
         stdout(git(&root, ["config", "user.email", "test@example.invalid"]).unwrap()).unwrap();
 
