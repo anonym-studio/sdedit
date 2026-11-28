@@ -20,7 +20,7 @@
 
 ### 次の取り組み
 
-1. **ドキュメント整備**: [日英の製品サイトとマニュアル各6章](https://anonym-studio.github.io/sdedit/) を GitHub Pages に公開済み。マニュアルの拡充（9章。「現在できないこと」の一覧を含み、`README.md` にも掲載）、誤りの修正、サイトの改善はローカルで確認済みで未公開（[公開計画](product_site_plan.md) の9章）。リリース後は同4章の運用ルールに従ってサイトを更新する。
+1. **ドキュメント整備**: [日英の製品サイトとマニュアル各9章](https://anonym-studio.github.io/sdedit/) を公開済み。「現在できないこと」の一覧は、サイトと `README.md` に掲載した。公開先の全ファイルと表示を確認した（[公開計画](product_site_plan.md)）。リリース後は同4章の運用ルールに従ってサイトと `CHANGELOG.md` を更新する。
 2. **次期開発（別ブランチ）**: `v0.1.1` 公開物の実機確認（`RL-04`）と性能計測（PF01/PF02）、M2（エディタ機能拡充）および正式名称・アイコン（`RL-07`）の検討。
 3. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](release_signing.md)）。
 

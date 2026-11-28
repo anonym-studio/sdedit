@@ -25,3 +25,12 @@
 - エディタの拡張、キー操作、言語の対応表、TS／JS ワーカー、Git と IPC のコマンド一覧、差分、Markdown プレビュー、ファイル読み込み、ウィンドウ設定を読み、ロードマップの「なし」「一部」と照合して一覧にした。ないことの判断はソースの確認によるもので、デスクトップアプリでは試していない。
 - マニュアルに `limitations` 章（日英）、トップページに要約、`README.md` に一覧を追加した。
 - 画面: [日本語トップ](site-ja-home-2.png)、[現在できないこと（幅360）](site-ja-limitations-mobile.png)
+
+## PR #11 の公開後の確認
+
+- PR [#11](https://github.com/anonym-studio/sdedit/pull/11) を `374bb46` としてマージした。ラベルはなく、リリースの実行はスキップされた。最新のリリースは `v0.1.1` のまま。
+- `main` の [デプロイ](https://github.com/anonym-studio/sdedit/actions/runs/46151589561)、[Windows の検査](https://github.com/anonym-studio/sdedit/actions/runs/46151589541)、[Ubuntu の検査](https://github.com/anonym-studio/sdedit/actions/runs/46151589516) が成功した。
+- 公開先の31ファイル（24ページ、画像、CSS、アイコン、`sitemap.xml`）がすべて HTTP 200 で、マージした内容からのローカル生成と一致した（`sitemap.xml` は更新日を除いて比較）。
+- 存在しない URL は HTTP 404 で独自の404ページを返し、削除した `img01.png` は 404 になった。サイトからの GitHub へのリンク5件は 200 だった。
+- 公開先をヘッドレス Chrome で115通り表示し、ローカルと同じ検査で問題はなかった。ブラウザーの言語による振り分けも確認した。
+- 未実施: Safari、Firefox、実機のスマートフォン、読み上げソフト、Lighthouse、検索サービスへの `sitemap.xml` の登録。

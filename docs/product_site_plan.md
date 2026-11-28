@@ -1,7 +1,7 @@
 # 製品ページ・オンラインマニュアル公開方針（GitHub Pages）
 
 - 作成日: 2026-11-28
-- 状態: **公開済み（GitHub Pages）**。9章の改善はローカルで確認済みで、未公開
+- 状態: **公開済み（GitHub Pages）**
 - 対象: ユーザー向け製品紹介ページおよびオンラインマニュアルの整備・公開
 
 ## 1. 目的
@@ -105,8 +105,9 @@ GitHub Pages を使って **製品トップページ＋オンラインマニュ�
 - GitHub Pages の公開元を GitHub Actions に設定し、PR #10 を squash merge した。[初回デプロイ](https://github.com/anonym-studio/sdedit/actions/runs/46147629712) は成功した。
 - [公開サイト](https://anonym-studio.github.io/sdedit/) の全15ページと画像・CSS・アイコン4点が HTTP 200 を返すことを確認した。日英切り替えと最新リリースへのリンクも確認した。
 
-## 9. 2026-11-28 サイトとマニュアルの改善（未公開）
+## 9. 2026-11-28 サイトとマニュアルの改善（公開済み）
 
+- PR [#11](https://github.com/anonym-studio/sdedit/pull/11) をマージし、[デプロイ](https://github.com/anonym-studio/sdedit/actions/runs/46151589561) が成功した。公開先の確認は [検証記録](test_results/2026-11-28_site_macOS.md) を参照する。
 - 「現在できないこと」を `v0.1.1` のソースで確認し、マニュアルの章、トップページの要約、`README.md` に追加した。
 - マニュアル: 9章と目次ページにした。実装と照合して、手順、キー、制限値、状態の判定、`wsctl` の権限とエラー、設定の初期値を追加した。
 - 誤りの修正: 端末内検索の `Cmd/Ctrl+F` は macOS だけ。未保存内容の退避には対象外がある。端末の名前と色の変更は、タブではなく本文の右クリックメニュー。
