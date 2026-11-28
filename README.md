@@ -19,7 +19,7 @@ CLI ベースの AI エージェントを複数のターミナルで動かしな
 
 | OS | 成果物 | 動作要件・同梱物 |
 | --- | --- | --- |
-| **macOS (Apple Silicon)** | `sdedit-<tag>-macos-arm64.zip` | `sdedit.app`（`wsctl` 同梱、アドホック署名） |
+| **macOS (Apple Silicon)** | `sdedit-<tag>-macos-arm64.zip` | `sdedit.app`（`wsctl` 同梱。署名の状態は下の手順を参照） |
 | **Windows (x64)** | `sdedit-<tag>-windows-x64.zip` | `sdedit.exe` + `wsctl.exe`（Microsoft Edge WebView2 Runtime が必要） |
 | **Linux (x64)** | `sdedit-<tag>-linux-x64.tar.gz` | `sdedit` + `wsctl`（WebKitGTK 4.1 ランタイムが必要） |
 | **チェックサム** | `SHA256SUMS.txt` | 各アーカイブの SHA-256 ハッシュ値 |
@@ -28,10 +28,12 @@ CLI ベースの AI エージェントを複数のターミナルで動かしな
 
 #### macOS (Apple Silicon)
 1. `sdedit-<tag>-macos-arm64.zip` を展開し、`sdedit.app` を `/Applications` に移動します。
-2. 未公証（アドホック署名）のため、初回起動時に Gatekeeper でブロックされた場合は、`sdedit.app` を右クリック→「開く」とするか、ターミナルで次を実行してください。
-   ```sh
-   xattr -cr /Applications/sdedit.app
-   ```
+2. 署名の状態は版で異なります。
+   - **`v0.1.0` より後の版**: Developer ID で署名し、Apple の公証を受けています。初回起動の確認画面で「開く」を選びます。
+   - **`v0.1.0`**: アドホック署名（未公証）です。Gatekeeper でブロックされた場合は、「システム設定」→「プライバシーとセキュリティ」で「このまま開く」を選ぶか、ターミナルで次を実行してください。
+     ```sh
+     xattr -cr /Applications/sdedit.app
+     ```
 
 #### Windows (x64)
 1. `sdedit-<tag>-windows-x64.zip` を展開し、`sdedit.exe` と `wsctl.exe` を**同じフォルダー**に配置します。
