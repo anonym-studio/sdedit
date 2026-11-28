@@ -79,6 +79,14 @@ fn app_log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_log_dir().map_err(|error| error.to_string())
 }
 
+#[derive(Default)]
+struct InitialWorkspace(Mutex<Option<PathBuf>>);
+
+#[tauri::command]
+fn take_initial_workspace(initial: State<'_, InitialWorkspace>) -> Result<Option<PathBuf>, String> {
+    Ok(initial.0.lock().map_err(|error| error.to_string())?.take())
+}
+
 #[tauri::command]
 fn get_app_info(app: tauri::AppHandle) -> Result<AppInfo, String> {
     let log_dir = app_log_dir(&app)?;
@@ -321,12 +329,18 @@ async fn open_http_url(url: String) -> Result<(), String> {
 }
 
 fn main() {
+    // RL-12: コマンドライン引数に既存ディレクトリが渡された場合は初期ワークスペースとして記録する
+    let initial_dir = std::env::args_os().skip(1).find_map(|arg| {
+        let candidate = PathBuf::from(arg);
+        canonicalize(candidate).ok().filter(|path| path.is_dir())
+    });
     tauri::Builder::default()
         .menu(desktop_menu::build)
         .on_menu_event(|app, event| desktop_menu::dispatch(app, event.id().as_ref()))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(Workspace::default())
+        .manage(InitialWorkspace(Mutex::new(initial_dir)))
         .manage(PtyManager::default())
         .manage(OutputFlows::default())
         .on_window_event(|window, event| {
@@ -338,6 +352,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             log_client_error,
+            take_initial_workspace,
             open_workspace,
             open_workspace_path,
             exit_workspace,

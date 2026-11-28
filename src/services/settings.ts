@@ -6,8 +6,13 @@ export const terminalSettingLimits = {
   editorFontSize: [8, 48],
 } as const;
 
-export const uiThemes = ['dark', 'light', 'midnight'] as const;
+export const uiThemes = ['system', 'dark', 'light', 'midnight'] as const;
 export type UiTheme = (typeof uiThemes)[number];
+
+export function resolveUiTheme(theme: UiTheme, prefersDark: boolean): 'dark' | 'light' | 'midnight' {
+  if (theme === 'system') return prefersDark ? 'dark' : 'light';
+  return theme;
+}
 
 export const codeThemes = ['abyss', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
 export type CodeTheme = (typeof codeThemes)[number];

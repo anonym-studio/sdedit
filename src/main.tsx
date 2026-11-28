@@ -18,7 +18,7 @@ import { clearEditorConfigCache } from './services/editorConfig';
 import { canHandleKey, matchesCommandShortcut, matchZoomShortcut } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
-import { getSettings, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
+import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
@@ -156,11 +156,25 @@ function App() {
   const generation = useRef(0);
 
   useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     const applyTheme = () => {
-      document.documentElement.dataset.theme = getSettings().uiTheme;
+      document.documentElement.dataset.theme = resolveUiTheme(getSettings().uiTheme, media ? media.matches : true);
     };
     applyTheme();
-    return subscribeSettings(applyTheme);
+    const unsubscribe = subscribeSettings(applyTheme);
+    media?.addEventListener?.('change', applyTheme);
+    return () => {
+      unsubscribe();
+      media?.removeEventListener?.('change', applyTheme);
+    };
+  }, []);
+
+  // RL-12: コマンドライン引数でディレクトリが渡されて起動した場合は自動で開く
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    void invoke<string | null>('take_initial_workspace')
+      .then(path => { if (path) void openFolder(path); })
+      .catch(() => undefined);
   }, []);
 
   // Tauri / WebView 標準の右クリックメニュー（Reload 等）を抑止し、入力欄の編集メニューだけ許可する

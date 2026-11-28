@@ -1,6 +1,9 @@
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { getSettings, subscribeSettings } from '../../services/settings';
 import { terminalThemes } from '../../services/editorThemes';
+import { findTerminalMatches, stepMatchIndex } from '../../services/terminalSearch';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
+import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Terminal } from '@xterm/xterm';
@@ -30,11 +33,42 @@ const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
 export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; launch?: TerminalLaunch; attention?: TerminalAttention; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+  const labels = useDisplayLanguage();
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
   const host = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<Terminal | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchStatus, setSearchStatus] = useState<{ index: number; total: number }>({ index: -1, total: 0 });
   const [error, setError] = useState<string>();
   const [details, setDetails] = useState<Pick<PtyMetadata, 'gitBranch' | 'gitWorktree' | 'ports'>>();
+
+  function runTerminalSearch(query: string, backwards: boolean, resetIndex = false) {
+    const term = terminalRef.current;
+    if (!term || !query) {
+      setSearchStatus({ index: -1, total: 0 });
+      term?.clearSelection();
+      return;
+    }
+    const buffer = term.buffer.active;
+    const lines: string[] = [];
+    for (let i = 0; i < buffer.length; i += 1) {
+      lines.push(buffer.getLine(i)?.translateToString(true) ?? '');
+    }
+    const matches = findTerminalMatches(lines, query, false);
+    if (!matches.length) {
+      setSearchStatus({ index: -1, total: 0 });
+      term.clearSelection();
+      return;
+    }
+    const nextIndex = stepMatchIndex(matches.length, resetIndex ? -1 : searchStatus.index, backwards);
+    const match = matches[nextIndex];
+    setSearchStatus({ index: nextIndex, total: matches.length });
+    term.scrollToLine(Math.max(0, match.row - Math.floor(term.rows / 3)));
+    term.select(match.column, match.row, match.length);
+  }
   const attention = useSyncExternalStore(
     params.attention?.subscribe ?? noSubscription, params.attention?.getSnapshot ?? noAttention,
   ).get(api.id);
@@ -61,6 +95,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
+    terminalRef.current = terminal;
     let webglRenderer: WebglAddon | undefined;
     function updateRenderer(visible: boolean) {
       terminal.options.cursorBlink = visible;
@@ -272,6 +307,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
 
     contextActions.current = () => [
+      { label: labels.findInTerminal, run: () => {
+        setSearchOpen(true);
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      } },
       { label: 'Copy Selection', disabled: !terminal.hasSelection(),
         run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
       { label: 'Paste', disabled: !ready || exited,
@@ -459,13 +498,68 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       void nativeDrop?.then(unlisten => unlisten?.());
       if (controlNotice) void controlNotice.then(unlisten => unlisten?.());
       if (controlSend) void controlSend.then(unlisten => unlisten?.());
+      terminalRef.current = null;
       terminal.dispose();
       void creation?.then(() => invoke('pty_kill', { sessionId })).catch(() => undefined);
     };
   }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout, params.openSource, params.attention, params.launch]);
 
-  return <div className="terminal-panel" data-attention={attention?.kind}>
+  return <div className="terminal-panel" data-attention={attention?.kind} onKeyDown={event => {
+    const mac = /Mac/.test(navigator.platform);
+    if (mac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.code === 'KeyF') {
+      event.preventDefault();
+      event.stopPropagation();
+      setSearchOpen(true);
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
+  }}>
     {error && <p className="notice" role="alert">{error}</p>}
+    {searchOpen && (
+      <div className="terminal-search" role="search" aria-label={labels.findInTerminal}>
+        <input
+          ref={searchInputRef}
+          type="search"
+          aria-label={labels.findInTerminal}
+          placeholder={labels.findInTerminal}
+          value={searchQuery}
+          onChange={event => {
+            const next = event.target.value;
+            setSearchQuery(next);
+            runTerminalSearch(next, true, true);
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              runTerminalSearch(searchQuery, event.shiftKey, false);
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              setSearchOpen(false);
+              terminalRef.current?.clearSelection();
+              terminalRef.current?.focus();
+            }
+          }}
+        />
+        <span className="terminal-search-count">
+          {searchStatus.total > 0 ? `${searchStatus.index + 1} / ${searchStatus.total}` : searchQuery ? '0 / 0' : ''}
+        </span>
+        <button type="button" className="icon-button" title={labels.previousMatch} aria-label={labels.previousMatch}
+          disabled={!searchQuery} onClick={() => runTerminalSearch(searchQuery, true, false)}>
+          <ChevronUp aria-hidden="true" />
+        </button>
+        <button type="button" className="icon-button" title={labels.nextMatch} aria-label={labels.nextMatch}
+          disabled={!searchQuery} onClick={() => runTerminalSearch(searchQuery, false, false)}>
+          <ChevronDown aria-hidden="true" />
+        </button>
+        <button type="button" className="icon-button" title={labels.close} aria-label={labels.close}
+          onClick={() => {
+            setSearchOpen(false);
+            terminalRef.current?.clearSelection();
+            terminalRef.current?.focus();
+          }}>
+          <X aria-hidden="true" />
+        </button>
+      </div>
+    )}
     {(details?.gitWorktree || details?.gitBranch || Boolean(details?.ports?.length)) &&
       <div className="terminal-details" aria-label="Terminal details">
         {details?.gitBranch && <span title={`Git branch: ${details.gitBranch}`}>{details.gitBranch}</span>}

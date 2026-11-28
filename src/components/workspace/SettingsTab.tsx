@@ -157,6 +157,7 @@ export function SettingsTab() {
                   <label>
                     <span>{labels.uiTheme}</span>
                     <select value={uiTheme} onChange={event => setUiTheme(event.target.value as UiTheme)}>
+                      <option value="system">{labels.systemTheme}</option>
                       <option value="dark">{labels.dark}</option>
                       <option value="light">{labels.light}</option>
                       <option value="midnight">{labels.midnight}</option>

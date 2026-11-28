@@ -332,6 +332,9 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .terminal-details { display: flex; flex: none; align-items: center; gap: 8px; overflow-x: auto; padding: 4px 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .terminal-details span { white-space: nowrap; }
 .terminal-details span + span { border-left: 1px solid var(--line); padding-left: 8px; }
+.terminal-search { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--sidebar); }
+.terminal-search input { flex: 1; min-width: 100px; padding: 3px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--canvas); font-size: 12px; }
+.terminal-search-count { min-width: 44px; text-align: right; color: var(--muted); font-size: 11px; white-space: nowrap; }
 
 .app-bar-macos { padding-left: 12px; padding-right: 12px; }
 .app-bar-macos .app-identity { padding-left: 72px; }
