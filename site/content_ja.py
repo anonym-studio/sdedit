@@ -44,7 +44,7 @@ COPY = {
         ('Linux（x64）', 'sdedit-{version}-linux-x64.tar.gz', 'WebKitGTK 4.1。自動テストは通過していますが、実機検証は継続中です。'),
     ],
     'manual_title': 'マニュアル',
-    'manual_lead': '{version} の操作を説明します。画面の表示は初期状態では英語です。このマニュアルは、表示言語を日本語にした場合の名称で説明し、英語のままの項目は英語で書きます。',
+    'manual_lead': '{version} の操作を説明します。画面の表示は初期状態では英語です。このマニュアルは、表示言語を日本語にした場合の名称で説明します（エラーメッセージなど一部は英語で表示されます）。',
     'tasks_title': '目的から探す',
     'tasks': [
         ('画面を日本語にする', 'getting-started/#language'),
@@ -110,7 +110,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <p>Git の機能を使うには、<code>git</code> コマンドも必要です。</p>'''),
                 ('language', '表示言語を切り替える', '''<p>初期状態の表示は英語です。日本語にするには次の操作をします。</p>
 <ol><li>ツールバー右端の設定ボタン（Settings）を押します。</li><li><strong>Language</strong> で <strong>日本語</strong> を選びます。</li><li><strong>Save Settings</strong> を押します。</li></ol>
-<p>メニュー、確認ダイアログ、主な画面が日本語になります。一部のタブ名やエディタのボタンは英語のままです。</p>'''),
+<p>メニュー、確認ダイアログ、タブやボタンを含む画面全体が日本語になります（一部のエラーメッセージは英語のままです）。</p>'''),
                 ('open-folder', 'フォルダーを開く', '''<p>スタート画面の <strong>フォルダーを開く…</strong>（Open Folder…）で作業フォルダーを選びます。最近開いたフォルダー（最大 8 件）からも再開できます。</p>
 <figure><img src="{assets}/img/img01.webp" alt="Open Folder ボタンと最近のフォルダー欄があるスタート画面" loading="lazy"><figcaption>macOS のスタート画面（英語表示）</figcaption></figure>
 <p>コマンドラインからフォルダーを指定して起動することもできます。sdedit が起動中の場合は、そのウィンドウでフォルダーを開いて前面に出します。実行中の端末がある場合は、切り替える前に確認します。</p>
