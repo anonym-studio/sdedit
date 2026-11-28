@@ -12,4 +12,5 @@ pub mod paths;
 pub mod pty_manager;
 pub mod pty_metadata;
 pub mod search;
+pub mod trusted_folders;
 pub mod window_state;

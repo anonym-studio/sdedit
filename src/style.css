@@ -509,6 +509,41 @@ html, body { overflow: hidden; }
   margin: 0;
 }
 
+.shortcut-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcut-conflict {
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.settings-trusted-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.settings-trusted-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settings-trusted-list code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
 .dv-default-tab[data-pinned="true"] .dv-default-tab-content::before {
   content: '◆';
   margin-inline-end: 0.35em;

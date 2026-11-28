@@ -232,6 +232,14 @@ pub(crate) fn read_image(root: &Path, path: &Path) -> Result<ImageFile, String> 
     })
 }
 
+// NV-12: ワークスペース内のファイル・ディレクトリを OS のごみ箱へ移動する
+pub(crate) fn move_to_trash(root: &Path, path: &Path) -> Result<(), String> {
+    let path = mutation_target(root, path)?;
+    trash::delete(&path).map_err(|error| error.to_string())?;
+    invalidate_index(root);
+    Ok(())
+}
+
 pub(crate) fn remove(root: &Path, path: &Path) -> Result<(), String> {
     let path = mutation_target(root, path)?;
     let result = if path.is_dir() {

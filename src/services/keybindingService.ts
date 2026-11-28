@@ -65,7 +65,7 @@ export function matchPaneShortcut(
   return { action: event.key === 'PageUp' ? 'previous-pane' : 'next-pane' };
 }
 
-const shortcuts = {
+const defaultShortcuts = {
   'quick-open': 'P',
   palette: 'Shift+P',
   search: 'Shift+F',
@@ -77,12 +77,107 @@ const shortcuts = {
   'save-all': 'Alt+S',
 } as const;
 
+export type CommandShortcutId = keyof typeof defaultShortcuts;
+const SHORTCUTS_KEY = 'sdedit.shortcuts.v1';
+const shortcutListeners = new Set<() => void>();
+
+// エディタ・OS の標準操作と衝突する組み合わせ（ST-02）
+const reservedCombos: Record<string, string> = {
+  S: 'Save',
+  C: 'Copy',
+  V: 'Paste',
+  X: 'Cut',
+  Z: 'Undo',
+  'Shift+Z': 'Redo',
+  A: 'Select All',
+  F: 'Find in File',
+  Q: 'Quit App',
+};
+
+function readShortcutOverrides(): Partial<Record<CommandShortcutId, string>> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(SHORTCUTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Partial<Record<CommandShortcutId, string>> = {};
+    for (const id of Object.keys(defaultShortcuts) as CommandShortcutId[]) {
+      const value = (parsed as Record<string, unknown>)[id];
+      if (typeof value === 'string' && /^(?:Alt\+)?(?:Shift\+)?[A-Z]$/.test(value)) {
+        result[id] = value;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function getCommandShortcuts(): Record<CommandShortcutId, string> {
+  return { ...defaultShortcuts, ...readShortcutOverrides() };
+}
+
+export function subscribeShortcuts(listener: () => void) {
+  shortcutListeners.add(listener);
+  return () => { shortcutListeners.delete(listener); };
+}
+
+export function setCommandShortcut(id: CommandShortcutId, combo: string) {
+  if (!/^(?:Alt\+)?(?:Shift\+)?[A-Z]$/.test(combo)) return;
+  const overrides = readShortcutOverrides();
+  if (combo === defaultShortcuts[id]) delete overrides[id];
+  else overrides[id] = combo;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (Object.keys(overrides).length) localStorage.setItem(SHORTCUTS_KEY, JSON.stringify(overrides));
+      else localStorage.removeItem(SHORTCUTS_KEY);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  for (const listener of shortcutListeners) listener();
+}
+
+export function resetCommandShortcut(id: CommandShortcutId) {
+  setCommandShortcut(id, defaultShortcuts[id]);
+}
+
+export function captureCommandCombo(
+  event: Pick<KeyboardEvent, 'altKey' | 'shiftKey' | 'code'>,
+): string | undefined {
+  if (!/^Key[A-Z]$/.test(event.code)) return undefined;
+  const letter = event.code.slice(3);
+  return `${event.altKey ? 'Alt+' : ''}${event.shiftKey ? 'Shift+' : ''}${letter}`;
+}
+
+export function detectShortcutConflicts(
+  current: Record<CommandShortcutId, string> = getCommandShortcuts(),
+): Partial<Record<CommandShortcutId, string[]>> {
+  const conflicts: Partial<Record<CommandShortcutId, string[]>> = {};
+  const ids = Object.keys(defaultShortcuts) as CommandShortcutId[];
+  for (const id of ids) {
+    const combo = current[id];
+    const reasons: string[] = [];
+    if (reservedCombos[combo]) {
+      reasons.push(reservedCombos[combo]);
+    }
+    for (const other of ids) {
+      if (other !== id && current[other] === combo) {
+        reasons.push(other);
+      }
+    }
+    if (reasons.length) conflicts[id] = reasons;
+  }
+  return conflicts;
+}
+
 export function matchesCommandShortcut(
   event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'code'>,
-  id: keyof typeof shortcuts,
+  id: CommandShortcutId,
   mac: boolean,
 ) {
-  const shortcut = shortcuts[id];
+  const shortcut = getCommandShortcuts()[id];
   const needsShift = shortcut.includes('Shift+');
   const needsAlt = shortcut.includes('Alt+');
   return (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
@@ -141,8 +236,11 @@ export function matchNavigationShortcut(
 }
 
 export function platformShortcuts(mac: boolean) {
-  return (Object.keys(shortcuts) as Array<keyof typeof shortcuts>).map(id => ({
+  const current = getCommandShortcuts();
+  return (Object.keys(defaultShortcuts) as CommandShortcutId[]).map(id => ({
     id,
-    shortcut: (mac ? 'Cmd+' : 'Ctrl+') + shortcuts[id],
+    combo: current[id],
+    isDefault: current[id] === defaultShortcuts[id],
+    shortcut: (mac ? 'Cmd+' : 'Ctrl+') + current[id],
   }));
 }

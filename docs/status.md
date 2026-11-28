@@ -10,7 +10,7 @@
 
 | 確認 | 状況 |
 | --- | --- |
-| macOS の `npm run check` | 成功（2026-11-28）。テスト84件（フロントエンド39、CLI 1、デスクトップ44） |
+| macOS の `npm run check` | 成功（2026-11-28）。テスト86件（フロントエンド40、CLI 1、デスクトップ45） |
 | 3 OS の CI | PR #1（`2d3eb36`）は3 OS 成功。PR #2（`b05c7c9`）は Ubuntu（2m15s）・Windows（8m51s、fmt・clippy・テスト込み）ともに成功。`feat/m1-core-features` はプッシュ済み |
 | macOS／Linux の CI | 修正済み（`matrix.os` 動的切り替え、Ubuntu 実行成功を確認） |
 | デスクトップの画面操作 | 大半が未確認。確認済みの項目は検証記録を参照 |

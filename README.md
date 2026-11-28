@@ -168,4 +168,4 @@ wsctl send "$APP_PANE_ID" "echo hello"      # 指定端末へ 1 行の文字列�
 
 ## ライセンス
 
-オープンソース公開時にライセンスファイルを確定・追加する予定です。
+[MIT License](LICENSE) の下で提供します。

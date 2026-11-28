@@ -37,6 +37,7 @@ export function AboutDialog({ onClose }: { onClose(): void }) {
       {info && (
         <dl className="about-info">
           <div><dt>{labels.aboutVersion}</dt><dd>{info.version}</dd></div>
+          <div><dt>{labels.aboutLicense}</dt><dd>MIT License</dd></div>
           <div><dt>{labels.aboutPlatform}</dt><dd>{info.os} ({info.arch})</dd></div>
           <div><dt>{labels.aboutLogPath}</dt><dd><code>{info.logPath}</code></dd></div>
         </dl>

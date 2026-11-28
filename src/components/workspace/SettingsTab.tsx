@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import {
   getSettings,
@@ -10,8 +10,16 @@ import {
   type TerminalThemeName,
   type UiTheme,
 } from '../../services/settings';
-import { platformShortcuts } from '../../services/keybindingService';
-import { errorMessage } from '../../services/tauriBridge';
+import {
+  captureCommandCombo,
+  detectShortcutConflicts,
+  platformShortcuts,
+  resetCommandShortcut,
+  setCommandShortcut,
+  subscribeShortcuts,
+  type CommandShortcutId,
+} from '../../services/keybindingService';
+import { errorMessage, invoke } from '../../services/tauriBridge';
 
 export function SettingsTab() {
   const labels = useDisplayLanguage();
@@ -39,6 +47,15 @@ export function SettingsTab() {
   const [filter, setFilter] = useState('');
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+  const [trustedFolders, setTrustedFolders] = useState<string[]>([]);
+  const [capturingShortcut, setCapturingShortcut] = useState<CommandShortcutId>();
+  const [, setShortcutVersion] = useState(0);
+
+  useEffect(() => subscribeShortcuts(() => setShortcutVersion(v => v + 1)), []);
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    void invoke<string[]>('git_list_trusted').then(setTrustedFolders).catch(() => undefined);
+  }, []);
 
   const query = filter.trim().toLowerCase();
   const matches = (...terms: string[]) => !query || terms.some(term => term.toLowerCase().includes(query));
@@ -298,15 +315,82 @@ export function SettingsTab() {
           )}
         </form>
 
+        {window.__TAURI__ && (
+          <section className="settings-group" aria-label={labels.trustedFoldersSection}>
+            <h3>{labels.trustedFoldersSection}</h3>
+            {trustedFolders.length === 0 ? (
+              <p className="settings-status">{labels.noTrustedFolders}</p>
+            ) : (
+              <ul className="settings-trusted-list">
+                {trustedFolders.map(folder => (
+                  <li key={folder}>
+                    <code title={folder}>{folder}</code>
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      onClick={() => void invoke<string[]>('git_revoke_trust', { path: folder })
+                        .then(setTrustedFolders, err => setError(errorMessage(err)))}
+                    >
+                      {labels.revokeTrust}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
         <section className="settings-group" aria-label={labels.shortcuts}>
           <h3>{labels.shortcuts}</h3>
           <dl className="settings-shortcuts">
-            {platformShortcuts(/Mac/.test(navigator.platform)).map(({ id, shortcut }) => (
-              <div key={id}>
-                <dt>{labels[id]}</dt>
-                <dd><kbd>{shortcut}</kbd></dd>
-              </div>
-            ))}
+            {(() => {
+              const conflicts = detectShortcutConflicts();
+              return platformShortcuts(/Mac/.test(navigator.platform)).map(({ id, shortcut, isDefault }) => {
+                const isCapturing = capturingShortcut === id;
+                const conflictList = conflicts[id];
+                return (
+                  <div key={id}>
+                    <dt>
+                      {labels[id]}
+                      {conflictList && (
+                        <span className="shortcut-conflict" role="alert">
+                          {' '}({labels.shortcutConflict}: {conflictList.join(', ')})
+                        </span>
+                      )}
+                    </dt>
+                    <dd className="shortcut-row-actions">
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        aria-pressed={isCapturing}
+                        onClick={() => setCapturingShortcut(isCapturing ? undefined : id)}
+                        onKeyDown={event => {
+                          if (!isCapturing) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          if (event.key === 'Escape') {
+                            setCapturingShortcut(undefined);
+                            return;
+                          }
+                          const combo = captureCommandCombo(event);
+                          if (combo) {
+                            setCommandShortcut(id, combo);
+                            setCapturingShortcut(undefined);
+                          }
+                        }}
+                      >
+                        {isCapturing ? labels.pressShortcut : <kbd>{shortcut}</kbd>}
+                      </button>
+                      {!isDefault && (
+                        <button type="button" onClick={() => resetCommandShortcut(id)}>
+                          {labels.resetShortcut}
+                        </button>
+                      )}
+                    </dd>
+                  </div>
+                );
+              });
+            })()}
           </dl>
         </section>
       </div>

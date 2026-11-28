@@ -91,11 +91,13 @@ type SavedWorkspace = {
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
 | `fs_copy` | `{ path }` | `string` | ワークスペース内のファイルまたはディレクトリを同階層へ重複しない名前（`<name> copy` 等）で複製し、新しいパスを返す |
 | `fs_reveal_in_os` | `{ path }` | `void` | ワークスペース内の実在するファイルまたはディレクトリを OS のファイルマネージャー（macOS: `open -R`、Windows: `explorer.exe /select,`、Linux: 親ディレクトリを開く）で表示する |
-| `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリの完全削除をネイティブダイアログで確認する。未保存タブがある場合は `dirtyFiles` を確認文へ表示する。取り消し時は false |
+| `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリをごみ箱へ移動する（ネイティブダイアログで確認、未保存タブがある場合は `dirtyFiles` を警告表示）。ごみ箱へ移動できない環境では確認のうえ完全削除にフォールバックする。取り消し時は false |
 | `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB。ワークスペース内の `node_modules` にある型定義と設定は別枠で最大8,000件・合計32 MiB。各ファイル1 MiBまで |
 | `search_text` | `{ query, isRegex, caseSensitive, wholeWord?, include?, exclude?, replacement? }` | `{ matches: SearchMatch[], truncated: boolean, replacements: WorkspaceEditFile[] }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定および任意の単語単位・対象/除外 glob パターンに従って検索。最大500件。置換プレビューの編集データは最大8 MiB |
-| `git_is_enabled` | `{}` | `boolean` | アクティブなフォルダーで Git が許可されているかを返す |
-| `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認する。許可はフォルダーを開き直すまで有効 |
+| `git_is_enabled` | `{}` | `boolean` | アクティブなフォルダーで Git が許可されているかを返す（永続化された信頼済みフォルダーと照合） |
+| `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認し、承認時に永続化する |
+| `git_list_trusted` | `{}` | `string[]` | 永続化されている信頼済みフォルダーの一覧を返す |
+| `git_revoke_trust` | `{ path }` | `string[]` | 指定フォルダーの信頼を取り消し、残りの信頼済みフォルダー一覧を返す |
 | `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |

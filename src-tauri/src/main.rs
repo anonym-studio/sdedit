@@ -418,6 +418,8 @@ fn main() {
             commands::git::git_status,
             commands::git::git_enable,
             commands::git::git_is_enabled,
+            commands::git::git_list_trusted,
+            commands::git::git_revoke_trust,
             commands::git::git_diff,
             commands::git::git_set_staged,
             commands::git::git_commit,
