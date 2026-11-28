@@ -137,6 +137,7 @@ jobs:
             cli
       - run: npm ci
       - name: Sync version with release tag
+        shell: bash
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: node scripts/sync-version.mjs "$TAG"
