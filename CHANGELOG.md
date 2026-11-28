@@ -1,0 +1,60 @@
+# 変更履歴
+
+sdedit の利用者に影響する変更を記録します。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に倣います。版の番号はリリースのタグに対応します。
+
+現在できないことは [README の一覧](README.md#現在できないこと) を参照してください。
+
+## [Unreleased]
+
+アプリのコードは `v0.1.1` から変わっていません。次の変更は製品サイトと文書です。
+
+### 追加
+
+- 日本語と英語の製品サイトとオンラインマニュアル（[公開サイト](https://anonym-studio.github.io/sdedit/)）。
+- マニュアルに `wsctl` リファレンス、キーボードショートカット、現在できないこと、目次ページを追加。
+- README に「現在できないこと」の一覧と、この変更履歴を追加。
+- サイトのダークモード、ページ内目次、404 ページ、`sitemap.xml`、共有用の情報、ブラウザーの言語による振り分け。
+
+### 修正
+
+- 端末内検索を `Cmd/Ctrl+F` で開けるのは macOS だけであること、未保存内容の退避に対象外があること、端末の名前と色は本文の右クリックメニューで変えることを、説明に反映。
+
+## [0.1.1] - 2026-11-28
+
+### 追加
+
+- 起動中の sdedit に、コマンドラインからフォルダーを渡して開く操作。
+- 端末ごとの状態（実行中、入力待ち、完了、異常）と判定根拠の表示、待ち時間順の状態一覧。
+- Claude Code、Gemini CLI、Codex CLI 向けの `wsctl notify` フック設定テンプレートと差分プレビュー。
+- `wsctl list`、`wsctl send` の `--to` と `--enter`、`wsctl split` が返す新しい端末の ID。
+- `--enter` の端末ごとの許可、端末間操作を一括で無効にする設定、`split` と `send` の実行記録。
+- Explorer で、変更したファイルを含むフォルダーにも Git の印を表示。
+
+### 変更
+
+- macOS 版を Developer ID で署名し、Apple の公証を受けて配布。
+- `wsctl` の `list`、`split`、`send` を設定で止められるようにし、macOS と Linux では sdedit の端末から起動したプロセスに限定。
+- 日本語表示の範囲を、メニュー、確認ダイアログなどに拡大（一部は英語のまま）。
+
+### 修正
+
+- 1 MiB を超える依存パッケージの型定義を読み込めず、モジュールが見つからないと診断される場合がある不具合。上限を 4 MiB にしました。
+
+## [0.1.0] - 2026-11-28
+
+最初の公開版です。macOS（Apple Silicon、アドホック署名）、Windows（x64）、Linux（x64）向けに配布しました。
+
+### 追加
+
+- タブを分割・移動・最大化できるワークスペース、コマンドパレット、クイックオープン、フォルダーごとの配置の復元。
+- 複数の端末、端末内検索、名前変更と色分け、通知、`wsctl`（`ping`、`open`、`notify`、`send`、`split`）。
+- CodeMirror 6 のエディタ、TypeScript / JavaScript の診断・補完・定義移動・参照・名前変更・整形、`.editorconfig`、自動保存、Markdown と画像のプレビュー。
+- 無題のファイル、名前を付けて保存、未保存内容の退避と復元、外部編集の再読み込みと競合の解決、大きいファイルの読み取り専用表示。
+- Explorer のファイル操作とごみ箱への移動、ワークスペース全体の検索と置換。
+- フォルダーの信頼にもとづく Git の差分、ステージ、コミット、破棄。
+- 設定画面、テーマ、主な操作のキー割り当て変更、About ダイアログ、エラーログ。
+- MIT License。
+
+[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/anonym-studio/sdedit/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/anonym-studio/sdedit/releases/tag/v0.1.0
