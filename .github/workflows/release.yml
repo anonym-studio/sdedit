@@ -21,6 +21,10 @@ on:
         description: 'Explicit tag name (e.g. v0.2.0). Overrides bump.'
         required: false
         type: string
+      dry_run:
+        description: 'Build and sign only. Do not create a tag or a release.'
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ github.ref }}
@@ -108,11 +112,11 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            artifact: macos-arm64
+            upload_name: unsigned-macos
           - os: windows-2025
-            artifact: windows-x64
+            upload_name: release-windows-x64
           - os: ubuntu-24.04
-            artifact: linux-x64
+            upload_name: release-linux-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -183,12 +187,98 @@ jobs:
       - name: Upload release asset
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.artifact }}
+          name: ${{ matrix.upload_name }}
+          path: dist-release/*
+          if-no-files-found: error
+
+  # Signing secrets live in the release-signing environment. This job runs only
+  # Xcode tools and scripts/sign-macos.sh, never npm or cargo dependencies.
+  sign-macos:
+    needs: [prepare, build]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: unsigned-macos
+          path: unsigned
+      - name: Check signing secrets
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+            APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in the release-signing environment:$missing"
+            exit 1
+          fi
+      - name: Import signing certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 24)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/api-key.p8"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          if ! security find-identity -v -p codesigning "$keychain" | grep -F -- "$APPLE_SIGNING_IDENTITY" > /dev/null; then
+            echo "::error::APPLE_SIGNING_IDENTITY does not match a valid identity in APPLE_CERTIFICATE."
+            exit 1
+          fi
+      - name: Sign, notarize and package
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          REQUIRE_NOTARIZATION: '1'
+        run: |
+          set -euo pipefail
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/api-key.p8"
+          archive="sdedit-${TAG}-macos-arm64.zip"
+          ditto -x -k "unsigned/$archive" app
+          sh scripts/sign-macos.sh app/sdedit.app
+          mkdir -p dist-release
+          ditto -c -k --keepParent app/sdedit.app "dist-release/$archive"
+      - name: Remove signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/api-key.p8"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-arm64
           path: dist-release/*
           if-no-files-found: error
 
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, sign-macos]
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -225,7 +315,7 @@ jobs:
           notes_file=$(mktemp)
           cat <<'EOF' > "$notes_file"
           ### Downloads
-          - **macOS (Apple Silicon)**: `sdedit-*-macos-arm64.zip` (`sdedit.app` with bundled `wsctl`, ad-hoc signed; on first launch use Right-click → Open or `xattr -cr sdedit.app` if Gatekeeper blocks it)
+          - **macOS (Apple Silicon)**: `sdedit-*-macos-arm64.zip` (`sdedit.app` with bundled `wsctl`, signed with Developer ID and notarized by Apple)
           - **Windows (x64)**: `sdedit-*-windows-x64.zip` (`sdedit.exe` and `wsctl.exe`)
           - **Linux (x64)**: `sdedit-*-linux-x64.tar.gz` (`sdedit` and `wsctl`)
           - **Checksums**: `SHA256SUMS.txt`

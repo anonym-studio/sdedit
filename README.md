@@ -175,7 +175,7 @@ npm run build:desktop  # リリースビルド（sdedit + wsctl）
 
 - **開発モード**: `npm run build` 後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` で起動します（フロントエンドのみの確認は `npm run dev`）。
 - **macOS ローカル `.app` バンドル**: `npm run bundle:macos` で `src-tauri/target/release/bundle/macos/sdedit.app` を生成します。環境変数がなければアドホック署名です。
-  - **署名と公証**: キーチェーンに「Developer ID Application」の証明書を用意し、`APPLE_SIGNING_IDENTITY` を設定して実行します。公証には `APPLE_API_ISSUER`、`APPLE_API_KEY`、`APPLE_API_KEY_PATH`（または `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`）も必要で、アプリを Apple の公証サービスへ送信します。値はリポジトリの外のファイルで管理し、コミットしないでください。
+  - **署名と公証**: キーチェーンに「Developer ID Application」の証明書を用意し、`APPLE_SIGNING_IDENTITY` を設定して実行します。公証には `APPLE_API_ISSUER`、`APPLE_API_KEY`、`APPLE_API_KEY_PATH` の3つも必要で、アプリを Apple の公証サービスへ送信します。値はリポジトリの外のファイルで管理し、コミットしないでください。リリースでの署名は [macOS の署名と公証](docs/release_signing.md) を参照してください。
 
     ```sh
     source <署名用の環境変数ファイル> && npm run bundle:macos
