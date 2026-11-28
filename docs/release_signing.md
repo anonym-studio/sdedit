@@ -41,6 +41,15 @@ gh api -X POST "repos/$repo/environments/release-signing/deployment-branch-polic
 3. 他で使っていないパスワードを設定する。
 4. 書き出し先はリポジトリの外にする。
 
+証明書が「証明書」にはあるのに「自分の証明書」に出ない場合は、証明書と秘密鍵が別のキーチェーンにある可能性があります。証明書がシステムキーチェーン、秘密鍵がログインキーチェーンにあるときは、次で証明書をログインキーチェーンにも追加し、キーチェーンアクセスを開き直します。
+
+```sh
+tmp=$(mktemp -d)
+security find-certificate -c "Developer ID Application" -p /Library/Keychains/System.keychain > "$tmp/developer-id.pem"
+security add-certificates -k ~/Library/Keychains/login.keychain-db "$tmp/developer-id.pem"
+rm -rf "$tmp"
+```
+
 ### 2.3 シークレットの登録
 
 Environment のシークレットとして登録します。リポジトリ全体のシークレットにはしません。
@@ -56,22 +65,43 @@ Environment のシークレットとして登録します。リポジトリ全�
 
 値がシェルの履歴に残らないように、標準入力で渡します。自分の端末で実行してください。
 
+`gh secret set` は、空の入力でも登録に成功します。名前の一覧では空かどうか分からないため、次の関数で空の値とないファイルを除きます。
+
 ```sh
 source <署名用の環境変数ファイル>
-repo=anonym-studio/sdedit
-set_secret() { gh secret set "$1" --env release-signing --repo "$repo"; }
+export GH_REPO=anonym-studio/sdedit
+set_secret() { gh secret set "$1" -e release-signing; }
+set_value() { if [ -n "$2" ]; then printf '%s' "$2" | set_secret "$1"; else echo "$1: 値が空のため登録しません"; fi; }
+set_file() { if [ -s "$2" ]; then set_secret "$1" < "$2"; else echo "$1: ファイルがないため登録しません"; fi; }
 
-base64 -i <書き出した.p12> | set_secret APPLE_CERTIFICATE
-set_secret APPLE_CERTIFICATE_PASSWORD            # 入力を求められる
-printf '%s' "$APPLE_SIGNING_IDENTITY" | set_secret APPLE_SIGNING_IDENTITY
-printf '%s' "$APPLE_API_KEY" | set_secret APPLE_API_KEY
-printf '%s' "$APPLE_API_ISSUER" | set_secret APPLE_API_ISSUER
-set_secret APPLE_API_KEY_P8 < "$APPLE_API_KEY_PATH"
-
-gh secret list --env release-signing --repo "$repo"   # 名前だけが表示される
+set_value APPLE_SIGNING_IDENTITY "$APPLE_SIGNING_IDENTITY"
+set_value APPLE_API_KEY "$APPLE_API_KEY"
+set_value APPLE_API_ISSUER "$APPLE_API_ISSUER"
+set_file APPLE_API_KEY_P8 "$APPLE_API_KEY_PATH"
 ```
 
-登録後、書き出した `.p12` は削除するか、安全な場所に保管します。
+次に `.p12` を指定します。`p12=` と入力した後にファイルを端末へドラッグすると、パスが正確に入ります。確認のコマンドはパスワードの入力を求め、`1`（証明書が1つ）を表示します。
+
+```sh
+p12=<書き出した.p12>
+/usr/bin/openssl pkcs12 -in "$p12" -nokeys | grep -c 'BEGIN CERTIFICATE'
+```
+
+```sh
+[ -s "$p12" ] && base64 -i "$p12" | set_secret APPLE_CERTIFICATE
+```
+
+最後にパスワードを登録します。入力を求められるので、このコマンドは単独で実行します。
+
+```sh
+set_secret APPLE_CERTIFICATE_PASSWORD
+```
+
+```sh
+gh secret list -e release-signing   # 名前だけが表示される
+```
+
+登録後、`dry_run` が成功したら、書き出した `.p12` は削除するか、安全な場所に保管します。
 
 ## 3. 公開せずに確認する
 
