@@ -1,40 +1,109 @@
 # sdedit
 
+[![Release](https://img.shields.io/github/v/release/anonym-studio/sdedit)](https://github.com/anonym-studio/sdedit/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 CLI ベースの AI エージェントを複数のターミナルで動かしながら、コードの閲覧・編集とプレビューを軽快に行うためのデスクトップ開発ワークスペースです。Tauri v2、React、TypeScript、Rust で実装しています。
 
-> **ステータス**: プレリリース段階（クローズド開発中）です。画面の実機確認は多くが未実施で、Git のコミットと破棄などに未解決の不具合があります。詳しくは [現状](docs/status.md) を参照してください。基盤が整った段階でオープンソースプロジェクトとして公開する予定です。
+> **ステータス**: オープンソース（MIT License）として公開中のプレリリース版（`v0.1.0`）です。自動テスト・3 OS のビルドは通過していますが、デスクトップ実機での網羅的な手動検証および性能計測は一部未実施です。詳細は [現状](docs/status.md) を参照してください。
 
 ---
 
-## 主な機能
+## インストール（ビルド済みバイナリ）
 
-### ワークスペース・UI
-- **柔軟なペインレイアウト**: ドラッグ＆ドロップでのタブ並べ替え・上下左右への分割、ペイン最大化・復元、タブのピン留め・一括クローズ・閉じたタブの復元、フォルダーごとのレイアウト復元。
-- **テーマとカスタマイズ**: 3 種類の UI テーマ（Dark / Light / Midnight）、5 種類のエディタテーマ・ターミナルテーマ、フォントサイズ・フォントファミリーの個別設定、設定画面の検索フィルター。
-- **ステータスバーと多言語 UI**: 画面最下部に VS Code 準拠のステータスバー（Git ブランチ・行/列・選択文字数・インデント・改行コード・文字コード・言語・折り返し状態）を表示（表示切替可）。English / 日本語の UI 切替に対応。
-- **最近のフォルダー**: 未オープン時のスタート画面から最近開いたワークスペースをワンクリックで再開。
+最新のビルド済みバイナリは [GitHub Releases](https://github.com/anonym-studio/sdedit/releases/latest) からダウンロードできます。
 
-### エディタ・プレビュー
-- **多言語シンタックスと JSONC**: TypeScript / JavaScript / Rust / Python / Go / HTML / CSS / JSON / JSONC（`tsconfig*.json` 等） / YAML / Markdown に加え、`Dockerfile`・`Makefile`・`.env`・C/C++・Java・SQL・XML・Diff・INI・PowerShell・Ruby・Lua を遅延読み込みでサポート。
-- **TypeScript / JavaScript 言語機能**: 同梱ワーカーによる型診断・補完・ホバー・定義へ移動（`F12`）・参照一覧（`Shift+F12`）・シンボル移動・リネーム（`F2`、変更プレビュー付き）・ドキュメント整形（`Alt+Shift+F`）・ワークスペース全体の `Problems` パネル。
-- **編集と保存の支援**: `.editorconfig` の自動解析・適用、インデント自動検出＆手動切替、フォーカス移動時の自動保存、保存時の行末空白削除・最終改行挿入、行の折り返し、空白文字の表示、フォントの拡大・縮小・リセット。
-- **ファイル同期と競合解決**: 外部編集を未編集バッファへ自動反映（カーソル位置保持）。未保存変更がある場合はディスク版との比較・別名保存・上書き・再作成・ディスクからの再読み込みを選択可能。
-- **Markdown 分割プレビュー & 画像プレビュー**: Markdown は **Source / Split / Preview** の 3 モード切替に対応。画像ファイル（PNG / JPEG / GIF / WebP / BMP / ICO / AVIF。SVG はテキストとして開きます）はタブ内で解像度・ファイルサイズ表示およびズーム付きでプレビュー可能。
+| OS | 成果物 | 動作要件・同梱物 |
+| --- | --- | --- |
+| **macOS (Apple Silicon)** | `sdedit-<tag>-macos-arm64.zip` | `sdedit.app`（`wsctl` 同梱、アドホック署名） |
+| **Windows (x64)** | `sdedit-<tag>-windows-x64.zip` | `sdedit.exe` + `wsctl.exe`（Microsoft Edge WebView2 Runtime が必要） |
+| **Linux (x64)** | `sdedit-<tag>-linux-x64.tar.gz` | `sdedit` + `wsctl`（WebKitGTK 4.1 ランタイムが必要） |
+| **チェックサム** | `SHA256SUMS.txt` | 各アーカイブの SHA-256 ハッシュ値 |
 
-### ナビゲーション・検索・Explorer
-- **クイックオープン**: `Cmd/Ctrl+P` でファイル名・相対パスを高速検索。空検索時は最近開いたファイルを上位表示し、`file:line` / `file:line:col` で直接行・列へジャンプ可能。
-- **移動履歴**: ファイルや定義ジャンプの履歴を戻る・進むで往復。
-- **ワークスペース全文検索・置換**: 正規表現・大文字小文字区別・単語単位（Whole word）・対象/除外 glob フィルター（`src/**`, `*.min.js` 等）に対応。置換はプレビュー後に未保存バッファへ安全に適用。
-- **Explorer**: 仮開き（シングルクリック）と通常開き（ダブルクリック）、隠しファイル切替、新規作成・複製（Duplicate）・名前変更・削除（完全削除。未保存タブの警告付き）、OS のファイルマネージャー（Finder / エクスプローラー等）で表示。
+### OS 別の導入・初回起動手順
 
-### マルチターミナル・外部制御 CLI (`wsctl`)
-- **並列ターミナル**: ワークスペースを作業ディレクトリとするシェル（macOS / Linux はログインシェル）を複数ペインで起動・分割可能。macOS / Linux ではヘッダーに Git ブランチ・Worktree・待ち受け TCP ポートを表示。
-- **リンク・D&D・通知**: ターミナル内の HTTP(S) URL や `src/main.ts:12:3` 形式のファイルパスを `Cmd/Ctrl+クリック` でオープン。Explorer や OS からのファイル D&D で安全にクオートされたパスを入力。非アクティブ時の通知・プロセス終了は OS 通知でも知らせます。
-- **ローカル制御 CLI (`wsctl`)**: 端末内のエージェントやスクリプトから、ローカルソケット（macOS / Linux）またはユーザー限定の名前付きパイプ（Windows）経由でファイル表示・ペイン分割・通知・1 行入力送信が可能。
+#### macOS (Apple Silicon)
+1. `sdedit-<tag>-macos-arm64.zip` を展開し、`sdedit.app` を `/Applications` に移動します。
+2. 未公証（アドホック署名）のため、初回起動時に Gatekeeper でブロックされた場合は、`sdedit.app` を右クリック→「開く」とするか、ターミナルで次を実行してください。
+   ```sh
+   xattr -cr /Applications/sdedit.app
+   ```
 
-### Git 統合
-- **信頼モデル**: フォルダーを開くたびに `Trust Folder…` で許可するまで Git コマンドを実行しません（`core.fsmonitor=false` を強制）。
-- **Diff / ステージ / コミット / 破棄**: `Git Changes` タブで Working Tree・Staged・任意 2 ファイル比較を確認し、ファイル単位のステージ／解除、ステージ済み変更のコミット、確認ダイアログ付きの未ステージ変更破棄が可能。
+#### Windows (x64)
+1. `sdedit-<tag>-windows-x64.zip` を展開し、`sdedit.exe` と `wsctl.exe` を**同じフォルダー**に配置します。
+2. `sdedit.exe` を起動します（SmartScreen の警告が出た場合は「詳細情報」→「実行」を選択）。
+
+#### Linux (x64)
+1. WebKitGTK 4.1 ランタイム（Debian / Ubuntu なら `libwebkit2gtk-4.1-0`）が入っていることを確認します。
+2. アーカイブを展開し、`sdedit` と `wsctl` を同じディレクトリに置いて起動します。
+   ```sh
+   tar -xzf sdedit-<tag>-linux-x64.tar.gz
+   ./sdedit
+   ```
+
+#### チェックサムの検証（任意）
+```sh
+# macOS
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+
+# Linux
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+---
+
+## 基本的な使い方
+
+### 1. ワークスペースを開く
+- 起動後のスタート画面から **Open Folder** を選ぶか、**最近のフォルダー**一覧からワンクリックで再開できます。
+- コマンドライン引数でディレクトリを指定して直接開くこともできます。
+  ```sh
+  sdedit /path/to/project
+  ```
+- ウィンドウの位置・サイズやフォルダーごとのタブ配置は自動で保存・復元されます。
+
+### 2. ペインレイアウトとエディタ操作
+- **ペイン分割と移動**: タブのドラッグ＆ドロップで上下左右に分割・並べ替えできます。`Cmd/Ctrl+Shift+M` でアクティブペインの最大化／復元ができます。
+- **ファイルを開く・作る**:
+  - `Cmd/Ctrl+P` でクイックオープン（空検索時は最近のファイルを表示、`path/to/file.ts:42:5` で行・列へ直接ジャンプ）。
+  - `Cmd/Ctrl+N` で無題の新規ファイルを作成し、`Cmd/Ctrl+S` / `Cmd/Ctrl+Shift+S` で保存先を指定して保存できます。
+- **未保存内容の保護（Hot Exit）と外部編集同期**:
+  - 未保存の変更は自動的に退避され、再起動時に復元されます。
+  - エディタ外（AI エージェント等）でファイルが編集された場合、未編集バッファはカーソル位置を保ったまま自動再読み込みされ、未保存変更がある場合は比較・別名保存・上書き・再読み込みを選択できます。
+  - 1 MiB を超える UTF-8 ファイルは先頭 1 MiB を読み取り専用プレビューとして安全に閲覧できます。
+- **Markdown / 画像プレビュー**: Markdown ファイルは **Source / Split / Preview** の 3 モード切替、画像ファイル（PNG / JPEG / GIF / WebP / BMP / ICO / AVIF）はタブ内ズームプレビューに対応しています。
+
+### 3. マルチターミナルと外部制御 CLI (`wsctl`)
+- メニューまたはコマンドパレットから複数のターミナルを起動し、Claude Code / Codex / Gemini CLI などのエージェントを並列実行できます。
+- ターミナル内では **`Cmd/Ctrl+F` でスクロールバック検索**、タブメニューから**名前変更・6 色のタブ色分け**が可能です。
+- 出力内の HTTP(S) URL や `src/main.ts:12:3` 形式のファイルパスは `Cmd/Ctrl+クリック` で開けます。
+- 同梱の **`wsctl`** を使うと、ターミナル内のスクリプトや AI エージェントからワークスペースを直接操作できます（アプリ内端末では自動で `PATH` に追加され、`APP_PANE_ID` に端末 ID が設定されます）。
+  ```sh
+  wsctl ping                                  # 接続確認
+  wsctl open README.md 12 3                   # 呼び出し元端末の隣で指定行・列を開く
+  wsctl split right                           # 右に新しいシェルペインを分割
+  wsctl split right npm test                  # 右に分割して指定コマンドを実行
+  wsctl notify completed "Build done"         # 現在の端末に完了通知を送信
+  wsctl send "$APP_PANE_ID" "echo hello"      # 指定端末へ 1 行の文字列を送信
+  ```
+
+### 4. Git 統合（信頼モデル）
+- セキュリティのため、初めて開くフォルダーでは `Trust Folder…` で承認するまで Git コマンドを実行しません（実行時も `core.fsmonitor=false` を強制）。
+- 承認したフォルダーは永続化され、**設定画面の Trusted Folders** からいつでも一覧確認・取り消しができます。
+- `Git Changes` タブで差分確認・2 ファイル比較・ファイル単位のステージ／解除・コミット・未ステージ変更の破棄が行えます。
+
+### 5. カスタマイズと設定
+- **外観**: `System`（OS 外観追従）/ `Dark` / `Light` / `Midnight` の UI テーマ、5 種類のエディタ／ターミナルテーマ、フォント設定、English / 日本語の UI 切替に対応。
+- **保存・編集**: 自動保存（フォーカス移動時 / 一定時間後）、保存時の整形（行末空白削除・最終改行・TS/JS フォーマット）、`.editorconfig` 適用、括弧の色分け（Rainbow Brackets）。
+- **ショートカット**: 設定画面から主要コマンドのショートカットを編集・リセットでき、標準操作や重複との衝突を自動検出します。
+
+---
+
+## 主な機能一覧
+
+- **エディタ・言語機能**: CodeMirror 6、多言語シンタックス（TypeScript / JavaScript / Rust / Python / Go / HTML / CSS / JSON / JSONC / YAML / Markdown / Dockerfile / Makefile / C/C++ / Java / SQL / XML / Diff / INI / PowerShell / Ruby / Lua、shebang 判定対応）、同梱ワーカーによる TS/JS 型診断・補完・ホバー・定義移動（`F12`）・参照一覧（`Shift+F12`）・リネーム（`F2`）・整形（`Alt+Shift+F`）・`Problems` パネル。
+- **検索・Explorer**: 正規表現・大文字小文字・単語単位・glob フィルター対応のワークスペース全文検索（ファイル別グループ表示）と置換プレビュー。Explorer からの新規作成・複製・名前変更・ごみ箱へ移動（非対応環境では確認後に完全削除）・OS ファイルマネージャー表示。
+- **信頼性**: React `ErrorBoundary` と未捕捉例外のサニタイズ済みログ保存（`sdedit-errors.log`、1 MiB ローテーション）、About ダイアログ（バージョン・環境・ログパス・OSS ライセンス一覧）。
 
 ---
 
@@ -44,12 +113,13 @@ CLI ベースの AI エージェントを複数のターミナルで動かしな
 | --- | --- |
 | コマンドパレット | `Cmd/Ctrl+Shift+P` |
 | クイックオープン（`file:line:col` 対応） | `Cmd/Ctrl+P` |
-| 保存 / すべて保存 | `Cmd/Ctrl+S` / `Cmd/Ctrl+Alt+S` |
+| 新規ファイル（無題） | `Cmd/Ctrl+N` |
+| 保存 / 名前を付けて保存 / すべて保存 | `Cmd/Ctrl+S` / `Cmd/Ctrl+Shift+S` / `Cmd/Ctrl+Alt+S` |
 | タブを閉じる（端末外） | `Cmd/Ctrl+W` |
-| 次 / 前のペインへ移動（同じペイン内のタブ切り替えは未対応） | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
+| 同一ペイン内の次 / 前のタブへ移動 | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | 移動履歴を戻る / 進む | macOS: `Ctrl+-` / `Ctrl+Shift+-`<br>Win / Linux: `Alt+Left` / `Alt+Right` |
 | ワークスペース全文検索 | `Cmd/Ctrl+Shift+F` |
-| ファイル内検索 | `Cmd/Ctrl+F` |
+| ファイル内検索 / 端末スクロールバック検索 | `Cmd/Ctrl+F` |
 | 行へ移動 / 行の複製 | `Ctrl+G` / `Cmd/Ctrl+Shift+D` |
 | 行の折り返しを切り替え | `Alt+Z` |
 | エディタフォント拡大 / 縮小 / リセット | `Cmd/Ctrl+=` / `Cmd/Ctrl+-` / `Cmd/Ctrl+0` |
@@ -63,30 +133,7 @@ CLI ベースの AI エージェントを複数のターミナルで動かしな
 
 ---
 
-## リリースと CI 仕様
-
-### 配布成果物（GitHub Releases）
-リリースのワークフローは、3 OS すべてで `npm run check` とバージョン同期を通過した上で、以下のバイナリとチェックサムを公開する構成です（初回リリースは未実行）。
-
-| OS | 成果物 | 内容・備考 |
-| --- | --- | --- |
-| **macOS (Apple Silicon)** | `sdedit-<tag>-macos-arm64.zip` | `sdedit.app`（`wsctl` 同梱、アドホック署名）。初回起動で Gatekeeper にブロックされた場合は右クリック→「開く」または `xattr -cr sdedit.app` を実行してください。 |
-| **Windows (x64)** | `sdedit-<tag>-windows-x64.zip` | `sdedit.exe` + `wsctl.exe`。同じフォルダーに展開して実行（WebView2 Runtime が必要）。 |
-| **Linux (x64)** | `sdedit-<tag>-linux-x64.tar.gz` | `sdedit` + `wsctl`。WebKitGTK 4.1 ランタイムが必要。 |
-| **検証用** | `SHA256SUMS.txt` | 各アーカイブの SHA-256 チェックサム。 |
-
-### 自動チェック・自動リリース運用
-- **通常 CI（[.github/workflows/unix.yml](.github/workflows/unix.yml)・[.github/workflows/windows.yml](.github/workflows/windows.yml)）**:
-  - `main` 向けプルリクエストおよび `main` への push（文書以外の変更）で Ubuntu と Windows のビルド・整形確認・clippy・自動テストを実行します。macOS チェックは `workflow_dispatch` で手動実行できます。
-- **自動リリース（[.github/workflows/release.yml](.github/workflows/release.yml)）**:
-  - 以下のいずれかで起動し、タグに合わせてバージョンを同期し **3 OS すべてで `npm run check` とリリースビルドが成功した後にのみ**タグ作成と GitHub Releases への公開を行います。
-    1. `main` 向け PR に **`release`**（パッチ +1）・**`release:minor`**（マイナー +1）・**`release:major`**（メジャー +1）ラベルを付けてマージする
-    2. 手動で `v*` タグを push する
-    3. GitHub Actions の `Release desktop binaries` から `workflow_dispatch` を実行する
-
----
-
-## ビルドと開発
+## ソースからのビルドと開発
 
 ### 前提条件
 - **Node.js**: 22.12 以降の 22.x（npm 同梱）
@@ -101,70 +148,50 @@ CLI ベースの AI エージェントを複数のターミナルで動かしな
       libssl-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev curl wget file
     ```
 
-### ビルド・起動・検証
-
+### コマンド一覧
 ```sh
 npm ci                 # 依存関係のインストール
-npm run check          # 検証一式（型検査・ビルド・フロントエンドテスト・rustfmt・clippy・Rust テスト）
+npm run check          # 完了前の検証一式（型検査・ビルド・フロントエンドテスト・rustfmt・clippy・Rust テスト）
 npm run build:desktop  # リリースビルド（sdedit + wsctl）
 ```
 
-| 環境 | 生成バイナリ | 起動コマンド |
+- **開発モード**: `npm run build` 後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` で起動します（フロントエンドのみの確認は `npm run dev`）。
+- **macOS ローカル `.app` バンドル**: `npm run bundle:macos` で `src-tauri/target/release/bundle/macos/sdedit.app` を生成します。
+- **`wsctl` 単独インストール**: `cargo install --locked --path cli`
+
+> **Windows の端末 CWD 通知**: 既定の PowerShell は `OSC 9;9` で作業ディレクトリを自動通知します。手動通知は `[Console]::Write(([string][char]27 + ']9;9;' + (Get-Location).ProviderPath + [char]7))` で行えます。
+
+---
+
+## コントリビュート（Contributing）
+
+バグ報告・機能提案・プルリクエストを歓迎します。詳しい手順と規約は **[CONTRIBUTING.md](CONTRIBUTING.md)** および **[AGENTS.md](AGENTS.md)** を参照してください。
+
+1. **バグ報告 / 機能提案**: [GitHub Issues](https://github.com/anonym-studio/sdedit/issues) に OS・バージョン・再現手順を添えて起票してください（About ダイアログに表示される `sdedit-errors.log` の該当行があると調査がスムーズです）。
+2. **プルリクエスト**:
+   - `main` から作業ブランチを作成し、変更を実装します。
+   - 不具合修正は回帰テストを先に追加し、PR 作成前に必ず `npm run check` がすべて通過することを確認してください。
+   - IPC コマンドやイベントを変更した場合は [docs/ipc_api.md](docs/ipc_api.md) も合わせて更新してください。
+
+---
+
+## ロードマップとドキュメント
+
+| フェーズ | 内容 | 状況 |
 | --- | --- | --- |
-| macOS / Linux | `src-tauri/target/release/sdedit` | `./src-tauri/target/release/sdedit` |
-| Windows (PowerShell) | `src-tauri/target/release/sdedit.exe` | `.\src-tauri\target\release\sdedit.exe` |
+| M0 土台 | CI、Git とファイル操作の不具合修正、実機確認と性能基準値 | CI・不具合修正完了（実機確認・計測は未実施） |
+| M1 初回リリース（0.1） | MIT 公開・3 OS 配布、Hot Exit、ごみ箱、大ファイル閲覧、端末検索・色分け、キー設定、信頼フォルダー管理 | **リリース済み（`v0.1.0`）** |
+| M2 エディタの充実 | 左右比較と競合解決、外部フォーマッター、LSP、タスク | 計画中 |
+| M3 独自の価値 | エージェント状態一覧、変更追跡とチェックポイント、コメント送り返し | 計画中 |
+| M4 拡張と配布 | プラグイン、自動更新 | 計画中 |
 
-- **開発モード**: `npm run build` 後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` で起動します（UI 確認のみなら `npm run dev`）。
-- **macOS ローカル `.app` バンドル**:
-  ```sh
-  npm run bundle:macos
-  open src-tauri/target/release/bundle/macos/sdedit.app
-  ```
-
-### ローカル制御 CLI (`wsctl`)
-`npm run build:desktop` で同じディレクトリに生成されます（単独インストールは `cargo install --locked --path cli`）。アプリ内の端末では自動で `PATH` に追加され、各端末の ID は環境変数 `APP_PANE_ID` から参照できます。
-
-```sh
-wsctl ping                                  # 接続確認
-wsctl open README.md 12 3                   # 呼び出し元端末の隣で指定行・列を開く
-wsctl split right                           # 右に新しいシェルペインを分割
-wsctl split right npm test                  # 右に分割して指定コマンドを実行
-wsctl notify completed "Build done"         # 現在の端末に完了通知を送信
-wsctl send "$APP_PANE_ID" "echo hello"      # 指定端末へ 1 行の文字列を送信
-```
-
-> **Windows の端末 CWD 通知**: 既定の PowerShell は `OSC 9;9` で作業ディレクトリを自動通知します。手動で通知する場合は `[Console]::Write(([string][char]27 + ']9;9;' + (Get-Location).ProviderPath + [char]7))` を実行します。
-
----
-
-## ロードマップ
-
-| フェーズ | 内容 |
-| --- | --- |
-| M0 土台 | CI、Git とファイル操作の不具合、実機確認と性能の基準値 |
-| M1 初回リリース（0.1） | 署名と配布、未保存内容の復元、ごみ箱、大きいファイル、端末の検索、キー設定、日本語表示 |
-| M2 エディタの充実 | 左右比較と競合解決、整形、言語サーバー、タスク |
-| M3 独自の価値 | エージェントの状態一覧、変更の追跡とチェックポイント、コメントの送り返し |
-| M4 拡張と配布 | プラグイン、自動更新 |
-
-順序と範囲は提案段階です。項目と判断事項は [ロードマップ](docs/roadmap.md) を参照してください。
-
----
-
-## ドキュメント・開発ガイドライン
-
-- [現状](docs/status.md) — 実装済みの機能、未解決の不具合、未確認の範囲
-- [ロードマップ](docs/roadmap.md) — 今後の機能とフェーズ
-- [要件定義](docs/requirements.md) — 製品の範囲と設計原則
-- [受け入れ条件](docs/acceptance_criteria.md) / [テスト計画書](docs/test_plan.md) — 合格条件とテスト項目
-- [アーキテクチャ](docs/architecture.md) — 責務分担とモジュール構成
-- [データモデルと IPC 仕様](docs/ipc_api.md) — フロントエンド・Rust 間のコマンド／イベント契約
-- [設計判断](docs/design_decisions.md) / [ウィンドウとメニューの方針](docs/window_chrome_and_menus.md) — 設計の背景
-- [第 3 回レビュー](docs/design_review_3.md) — 未解決の不具合の詳細
-- [AI エージェントの開発環境](docs/agent_setup.md)
-- [過去の記録](docs/archive/) — 以前の計画、進捗、レビュー
-
-開発時のコーディング規約・セキュリティ原則（ワークスペース境界検証・信頼モデル）・PR 運用については [AGENTS.md](AGENTS.md) を参照してください。変更のコミット前には `npm run check` がすべて通過することを確認してください。
+- [CONTRIBUTING.md](CONTRIBUTING.md) — コントリビュート手順と開発規約
+- [AGENTS.md](AGENTS.md) — AI エージェント・開発者共通の実装ルール
+- [docs/status.md](docs/status.md) — 現在の実装状況と未確認範囲
+- [docs/roadmap.md](docs/roadmap.md) — 今後の機能一覧と設計方針
+- [docs/architecture.md](docs/architecture.md) / [docs/ipc_api.md](docs/ipc_api.md) — 責務分担と IPC 契約
+- [docs/requirements.md](docs/requirements.md) / [docs/design_decisions.md](docs/design_decisions.md) — 要件と判断の背景
+- [docs/acceptance_criteria.md](docs/acceptance_criteria.md) / [docs/test_plan.md](docs/test_plan.md) — 受け入れ条件とテスト計画
 
 ## ライセンス
 
