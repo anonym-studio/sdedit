@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const raw = process.argv[2];
+const raw = process.argv[2] || process.env.TAG;
 if (!raw) {
   console.error('Usage: node scripts/sync-version.mjs <version-or-tag>');
   process.exit(1);
