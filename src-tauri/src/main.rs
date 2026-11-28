@@ -66,6 +66,48 @@ fn activate_workspace(
     Ok(Some(root))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    version: &'static str,
+    os: &'static str,
+    arch: &'static str,
+    log_path: PathBuf,
+}
+
+fn app_log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path().app_log_dir().map_err(|error| error.to_string())
+}
+
+#[derive(Default)]
+struct InitialWorkspace(Mutex<Option<PathBuf>>);
+
+#[tauri::command]
+fn take_initial_workspace(initial: State<'_, InitialWorkspace>) -> Result<Option<PathBuf>, String> {
+    Ok(initial.0.lock().map_err(|error| error.to_string())?.take())
+}
+
+#[tauri::command]
+fn get_app_info(app: tauri::AppHandle) -> Result<AppInfo, String> {
+    let log_dir = app_log_dir(&app)?;
+    Ok(AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        log_path: core::error_log::log_file_path(&log_dir),
+    })
+}
+
+#[tauri::command]
+fn log_client_error(
+    app: tauri::AppHandle,
+    source: String,
+    message: String,
+) -> Result<PathBuf, String> {
+    let log_dir = app_log_dir(&app)?;
+    core::error_log::append_error(&log_dir, &source, &message)
+}
+
 #[tauri::command]
 async fn open_workspace(
     app: tauri::AppHandle,
@@ -287,21 +329,76 @@ async fn open_http_url(url: String) -> Result<(), String> {
 }
 
 fn main() {
+    // RL-12: コマンドライン引数に既存ディレクトリが渡された場合は初期ワークスペースとして記録する
+    let initial_dir = std::env::args_os().skip(1).find_map(|arg| {
+        let candidate = PathBuf::from(arg);
+        canonicalize(candidate).ok().filter(|path| path.is_dir())
+    });
     tauri::Builder::default()
         .menu(desktop_menu::build)
         .on_menu_event(|app, event| desktop_menu::dispatch(app, event.id().as_ref()))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(Workspace::default())
+        .manage(InitialWorkspace(Mutex::new(initial_dir)))
         .manage(PtyManager::default())
         .manage(OutputFlows::default())
+        .setup(|app| {
+            // RL-13: 前回のウィンドウ位置・サイズを現在のモニター範囲内に収まる場合のみ復元する
+            if let (Some(window), Ok(config_dir)) =
+                (app.get_webview_window("main"), app.path().app_config_dir())
+            {
+                if let Some(saved) = core::window_state::load_bounds(&config_dir) {
+                    if let Ok(monitors) = window.available_monitors() {
+                        let rects: Vec<_> = monitors
+                            .into_iter()
+                            .map(|monitor| core::window_state::MonitorRect {
+                                x: monitor.position().x,
+                                y: monitor.position().y,
+                                width: monitor.size().width,
+                                height: monitor.size().height,
+                            })
+                            .collect();
+                        if let Some(fitted) = core::window_state::fit_to_monitors(saved, &rects) {
+                            let _ = window
+                                .set_size(tauri::PhysicalSize::new(fitted.width, fitted.height));
+                            let _ = window
+                                .set_position(tauri::PhysicalPosition::new(fitted.x, fitted.y));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !window.is_minimized().unwrap_or(false)
+                    && !window.is_maximized().unwrap_or(false)
+                {
+                    if let (Ok(pos), Ok(size), Ok(config_dir)) = (
+                        window.outer_position(),
+                        window.outer_size(),
+                        window.app_handle().path().app_config_dir(),
+                    ) {
+                        let _ = core::window_state::save_bounds(
+                            &config_dir,
+                            core::window_state::WindowBounds {
+                                x: pos.x,
+                                y: pos.y,
+                                width: size.width,
+                                height: size.height,
+                            },
+                        );
+                    }
+                }
                 api.prevent_close();
                 let _ = window.emit("workspace:close-requested", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            log_client_error,
+            take_initial_workspace,
             open_workspace,
             open_workspace_path,
             exit_workspace,
@@ -321,6 +418,8 @@ fn main() {
             commands::git::git_status,
             commands::git::git_enable,
             commands::git::git_is_enabled,
+            commands::git::git_list_trusted,
+            commands::git::git_revoke_trust,
             commands::git::git_diff,
             commands::git::git_set_staged,
             commands::git::git_commit,

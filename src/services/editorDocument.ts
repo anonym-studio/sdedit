@@ -1,5 +1,6 @@
 import { ChangeSet, Text } from '@codemirror/state';
 import type { EditorConfigProps } from './editorConfig';
+import { clearHotExitDraft, readHotExitDraft, renameHotExitDraft, saveHotExitDraft } from './hotExit';
 import { getSettings } from './settings';
 import { errorMessage, invoke } from './tauriBridge';
 import { computeTextChanges } from './textDiff';
@@ -18,13 +19,22 @@ export function formatContentOnSave(
   return next;
 }
 
-type FileContent = { content: string; revision: string };
+type FileContent = {
+  content: string;
+  revision: string;
+  readOnly?: boolean;
+  totalBytes?: number;
+  truncated?: boolean;
+};
 type Snapshot = {
   content: string;
   dirty: boolean;
   loading: boolean;
   loaded: boolean;
   saving: boolean;
+  readOnly: boolean;
+  truncated: boolean;
+  totalBytes: number;
   mixedLineEndings: boolean;
   error?: string;
   diskChanged?: boolean;
@@ -33,7 +43,8 @@ type Snapshot = {
 
 export class EditorDocument {
   private snapshot: Snapshot = {
-    content: '', dirty: false, loading: true, loaded: false, saving: false, mixedLineEndings: false,
+    content: '', dirty: false, loading: true, loaded: false, saving: false,
+    readOnly: false, truncated: false, totalBytes: 0, mixedLineEndings: false,
   };
   private listeners = new Set<() => void>();
   private viewListeners = new Set<(changes: ChangeSet, source: object | undefined) => void>();
@@ -46,11 +57,27 @@ export class EditorDocument {
   private editorConfig: EditorConfigProps = {};
 
   private currentPath: string;
+  private untitled: boolean;
   readonly ready: Promise<void>;
 
-  constructor(path: string) {
+  constructor(path: string, untitled = false) {
     this.currentPath = path;
-    this.ready = this.load();
+    this.untitled = untitled;
+    if (untitled) {
+      this.snapshot = {
+        ...this.snapshot,
+        loading: false,
+        loaded: true,
+        dirty: true,
+      };
+      this.ready = Promise.resolve();
+    } else {
+      this.ready = this.load();
+    }
+  }
+
+  get isUntitled() {
+    return this.untitled;
   }
 
   get path() {
@@ -77,6 +104,7 @@ export class EditorDocument {
   // 名前変更時に未保存内容と編集状態を保ったまま新パスへ追従する（N14）
   rename(nextPath: string) {
     if (this.currentPath === nextPath) return;
+    renameHotExitDraft(this.currentPath, nextPath);
     this.currentPath = nextPath;
     if (this.snapshot.diskMissing || this.snapshot.diskChanged) {
       this.update({ diskChanged: false, diskMissing: false, error: undefined });
@@ -117,14 +145,35 @@ export class EditorDocument {
 
   private async load() {
     try {
-      const { content, revision } = await invoke<FileContent>('fs_read_file', { path: this.path });
-      this.applyDiskContent(content, revision);
+      const file = await invoke<FileContent>('fs_read_file', { path: this.path });
+      this.applyDiskContent(file.content, file.revision, file.readOnly, file.truncated, file.totalBytes);
+      // ED-06: 未保存の退避内容があれば復元し、ディスクが変わっていれば競合として示す
+      if (!file.readOnly) {
+        const draft = readHotExitDraft(this.path);
+        if (draft && draft.content !== this.savedContent) {
+          const diskChanged = draft.baseRevision !== this.revision;
+          this.update({
+            content: draft.content,
+            dirty: true,
+            diskChanged,
+            error: diskChanged ? 'Restored unsaved edits, but the file changed on disk.' : undefined,
+          });
+        } else if (draft) {
+          clearHotExitDraft(this.path);
+        }
+      }
     } catch (error) {
       this.update({ loading: false, error: errorMessage(error) });
     }
   }
 
-  private applyDiskContent(content: string, revision: string) {
+  private applyDiskContent(
+    content: string,
+    revision: string,
+    readOnly = false,
+    truncated = false,
+    totalBytes = content.length,
+  ) {
     this.bom = content.startsWith('\uFEFF') ? '\uFEFF' : '';
     this.newline = content.match(/\r\n|\n|\r/)?.[0] ?? '\n';
     // R3-9: 外部変更の再読み込み後も .editorconfig の改行指定を保持する
@@ -138,6 +187,7 @@ export class EditorDocument {
     const before = this.snapshot.content;
     this.update({
       content: this.savedContent, dirty: false, loaded: true, loading: false,
+      readOnly, truncated, totalBytes,
       mixedLineEndings, error: undefined, diskChanged: false, diskMissing: false,
     });
     if (before !== this.savedContent) {
@@ -150,6 +200,7 @@ export class EditorDocument {
   }
 
   async reload() {
+    if (this.untitled) return;
     if (this.snapshot.dirty) {
       try {
         const confirmed = await invoke<boolean>('confirm_document_reload', {
@@ -165,15 +216,15 @@ export class EditorDocument {
   }
 
   async refresh(discard = false) {
-    if (this.snapshot.loading) return;
+    if (this.untitled || this.snapshot.loading) return;
     if (this.pendingSave) await this.pendingSave;
     const version = ++this.refreshVersion;
     const previousRevision = this.revision;
     const previousContent = this.snapshot.content;
     try {
-      const { content, revision } = await invoke<FileContent>('fs_read_file', { path: this.path });
+      const file = await invoke<FileContent>('fs_read_file', { path: this.path });
       if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
-      if (revision === this.revision && !discard) {
+      if (file.revision === this.revision && !discard) {
         if (this.snapshot.diskChanged || this.snapshot.diskMissing) {
           this.update({ diskChanged: false, diskMissing: false, error: undefined });
         }
@@ -182,7 +233,8 @@ export class EditorDocument {
       if (this.snapshot.dirty && (!discard || previousContent !== this.snapshot.content)) {
         this.update({ diskChanged: true, diskMissing: false, error: 'The file changed on disk. Your edits are still in this tab.' });
       } else {
-        this.applyDiskContent(content, revision);
+        clearHotExitDraft(this.path);
+        this.applyDiskContent(file.content, file.revision, file.readOnly, file.truncated, file.totalBytes);
       }
     } catch (error) {
       if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
@@ -197,12 +249,58 @@ export class EditorDocument {
   }
 
   edit(changes: ChangeSet, content: string, source: object | undefined) {
-    this.update({ content, dirty: content !== this.savedContent });
+    if (this.snapshot.readOnly) return;
+    const dirty = this.untitled ? true : content !== this.savedContent;
+    this.update({ content, dirty });
+    if (!this.untitled) {
+      if (dirty) saveHotExitDraft(this.path, content, this.revision);
+      else clearHotExitDraft(this.path);
+    }
     for (const listener of this.viewListeners) listener(changes, source);
   }
 
+  async saveAs(): Promise<string | null> {
+    if (!this.snapshot.loaded) return null;
+    try {
+      const baseName = this.path.split(/[/\\]/).at(-1);
+      const target = await invoke<string | null>('pick_document_copy', {
+        path: this.path,
+        defaultName: this.untitled ? baseName : undefined,
+      });
+      if (!target) return null;
+      const content = this.snapshot.content;
+      const { revision } = await invoke<{ revision: string }>('fs_write_file', {
+        path: target,
+        content: this.bom + content.replaceAll('\n', this.newline),
+        expectedRevision: null,
+      });
+      if (this.untitled) {
+        this.untitled = false;
+        this.currentPath = target;
+        this.revision = revision;
+        this.savedContent = content;
+        this.update({ dirty: false, error: undefined });
+      }
+      return target;
+    } catch (error) {
+      const message = errorMessage(error);
+      this.update({
+        error: message === 'conflict'
+          ? 'That destination file already exists. Choose a new file name.'
+          : message,
+      });
+      return null;
+    }
+  }
+
   save(): Promise<boolean> {
+    if (this.snapshot.readOnly) return Promise.resolve(false);
     if (this.pendingSave) return this.pendingSave;
+    if (this.untitled) {
+      this.update({ saving: true, error: undefined });
+      this.pendingSave = this.finishSave(this.saveAs().then(savedPath => savedPath !== null));
+      return this.pendingSave;
+    }
     if (!this.snapshot.dirty) return Promise.resolve(true);
     const settings = getSettings();
     const formatted = formatContentOnSave(this.snapshot.content, {
@@ -275,8 +373,11 @@ export class EditorDocument {
       });
       this.revision = revision;
       this.savedContent = content;
+      const stillDirty = this.snapshot.content !== content;
+      if (stillDirty) saveHotExitDraft(this.path, this.snapshot.content, revision);
+      else clearHotExitDraft(this.path);
       this.update({
-        dirty: this.snapshot.content !== content,
+        dirty: stillDirty,
         mixedLineEndings: false,
         diskChanged: false,
         diskMissing: false,
@@ -308,7 +409,11 @@ export class EditorDocument {
     try {
       const choice = await invoke<'save' | 'discard' | 'cancel'>('confirm_document_close', { name });
       if (choice === 'save') return await this.save() && !this.snapshot.dirty;
-      return choice === 'discard';
+      if (choice === 'discard') {
+        clearHotExitDraft(this.path);
+        return true;
+      }
+      return false;
     } catch (error) {
       this.update({ error: errorMessage(error) });
       return false;

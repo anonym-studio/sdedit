@@ -136,7 +136,7 @@ pub(crate) async fn fs_remove(
         .ok_or("No workspace is open.")?;
     let target = files::mutation_target(&root, &path)?;
     let mut message = format!(
-        "Permanently delete this item and any contents?\n\n{}",
+        "Move this item and any contents to Trash?\n\n{}",
         target.display()
     );
     if let Some(dirty) = dirty_files.filter(|list| !list.is_empty()) {
@@ -158,11 +158,32 @@ pub(crate) async fn fs_remove(
     {
         return Ok(false);
     }
-    let active = workspace.0.lock().map_err(|error| error.to_string())?;
-    if active.as_ref() != Some(&root) {
-        return Err("The workspace has changed.".into());
+    {
+        let active = workspace.0.lock().map_err(|error| error.to_string())?;
+        if active.as_ref() != Some(&root) {
+            return Err("The workspace has changed.".into());
+        }
     }
-    files::remove(&root, &target)?;
+    // NV-12: まずごみ箱へ移動し、移動できない環境では確認のうえ完全削除へフォールバックする
+    if let Err(trash_error) = files::move_to_trash(&root, &target) {
+        let fallback = format!(
+            "Could not move this item to Trash ({trash_error}).\nPermanently delete it instead?\n\n{}",
+            target.display()
+        );
+        if !app
+            .dialog()
+            .message(fallback)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            return Ok(false);
+        }
+        let active = workspace.0.lock().map_err(|error| error.to_string())?;
+        if active.as_ref() != Some(&root) {
+            return Err("The workspace has changed.".into());
+        }
+        files::remove(&root, &target)?;
+    }
     Ok(true)
 }
 
@@ -234,16 +255,18 @@ pub(crate) async fn resolve_terminal_file(
 pub(crate) async fn pick_document_copy(
     app: tauri::AppHandle,
     path: PathBuf,
+    default_name: Option<String>,
 ) -> Result<Option<PathBuf>, String> {
     let parent = path.parent().ok_or("Select a file path.")?;
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("document");
+    let suggested = default_name.unwrap_or_else(|| format!("{name}.copy"));
     app.dialog()
         .file()
         .set_directory(parent)
-        .set_file_name(format!("{name}.copy"))
+        .set_file_name(suggested)
         .blocking_save_file()
         .map(|file| file.into_path().map_err(|error| error.to_string()))
         .transpose()

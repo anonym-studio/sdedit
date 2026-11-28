@@ -3,6 +3,7 @@ pub mod control_server;
 #[cfg(windows)]
 #[path = "control_pipe.rs"]
 pub mod control_server;
+pub mod error_log;
 pub mod file_watcher;
 pub mod files;
 pub mod git;
@@ -11,3 +12,5 @@ pub mod paths;
 pub mod pty_manager;
 pub mod pty_metadata;
 pub mod search;
+pub mod trusted_folders;
+pub mod window_state;

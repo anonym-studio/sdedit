@@ -68,18 +68,21 @@ type SavedWorkspace = {
 | `pty_ack_output` | `{ sessionId, bytes }` | `void` | xterm.js の書き込み完了後に処理済みバイト数を通知する |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
 | `open_workspace_path` | `{ path }` | `string \| null` | 指定パスの既存ディレクトリをワークスペースとして開く（最近のフォルダー一覧等から使用）。切り替え時に旧ルートの PTY を終了し、監視対象を更新する |
+| `get_app_info` | `{}` | `{ version, os, arch, logPath }` | アプリのバージョン・OS・アーキテクチャ・エラーログ保存先を返す |
+| `log_client_error` | `{ source, message }` | `string` | 画面の未捕捉例外をサニタイズしてアプリログファイルへ追記（1 MiB でローテーション）し、ログパスを返す |
+| `take_initial_workspace` | `{}` | `string \| null` | コマンドライン引数で渡された初期ワークスペースディレクトリを一度だけ取得する |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
 | `confirm_terminal_close` | `{ sessionId }` | `boolean` | 実行中の端末を閉じる場合に確認を表示する。終了済みの端末は true を返す |
 | `normalize_terminal_drop_paths` | `{ paths }` | `string[]` | Windows のドロップパスを、解決先が同じ場合に通常形式へ変換する |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
-| `fs_read_file` | `{ path }` | `{ content, revision }` | テキストファイル内容の取得 |
+| `fs_read_file` | `{ path }` | `{ content, revision, readOnly, totalBytes, truncated }` | テキストファイル内容の取得。1 MiB を超える UTF-8 ファイルは先頭 1 MiB までを `readOnly: true, truncated: true` で返す |
 | `fs_read_image` | `{ path }` | `{ mime, dataUrl, bytes }` | ワークスペース内の画像ファイル（PNG/JPEG/GIF/WebP/BMP/ICO/AVIF/SVG、最大 10 MiB）を Base64 Data URL として取得 |
 | `fs_write_file` | `{ path, content, expectedRevision }` | `{ revision }` | 基準リビジョンが一致する場合に保存。未作成のパスを明示的に作成するときは `expectedRevision: null` を指定 |
 | `fs_find_files` | `{ query }` | `{ name, path, relativePath }[]` | 名前または相対パスに一致するファイルを最大100件取得。除外設定を尊重 |
 | `confirm_document_close` | `{ name }` | `save \| discard \| cancel` | 未保存の変更を閉じる前に確認 |
 | `confirm_document_reload` | `{ name }` | `boolean` | 未保存内容を破棄して再読み込みする前に確認 |
-| `pick_document_copy` | `{ path }` | `string \| null` | 別名保存先を選択する。書き込みは `fs_write_file` の新規作成を使用 |
+| `pick_document_copy` | `{ path, defaultName? }` | `string \| null` | 別名保存先を選択する。`defaultName` 省略時は `<ファイル名>.copy` を提案する。書き込みは `fs_write_file` の新規作成を使用 |
 | `confirm_document_replace` | `{ path, recreate }` | `boolean` | ディスク版の上書き、または削除済みファイルの再作成を確認 |
 | `notify_terminal_background` | `{ kind }` | `void` | ウィンドウが非アクティブなときに端末の OS 通知を送る。種類は `notice`、`completed`、`error` |
 | `resolve_terminal_file` | `{ cwd, path }` | `string` | ターミナルの絶対パスまたは CWD 相対パスを解決し、ワークスペース内の既存の通常ファイルのパスを返す |
@@ -88,11 +91,13 @@ type SavedWorkspace = {
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
 | `fs_copy` | `{ path }` | `string` | ワークスペース内のファイルまたはディレクトリを同階層へ重複しない名前（`<name> copy` 等）で複製し、新しいパスを返す |
 | `fs_reveal_in_os` | `{ path }` | `void` | ワークスペース内の実在するファイルまたはディレクトリを OS のファイルマネージャー（macOS: `open -R`、Windows: `explorer.exe /select,`、Linux: 親ディレクトリを開く）で表示する |
-| `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリの完全削除をネイティブダイアログで確認する。未保存タブがある場合は `dirtyFiles` を確認文へ表示する。取り消し時は false |
+| `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリをごみ箱へ移動する（ネイティブダイアログで確認、未保存タブがある場合は `dirtyFiles` を警告表示）。ごみ箱へ移動できない環境では確認のうえ完全削除にフォールバックする。取り消し時は false |
 | `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB。ワークスペース内の `node_modules` にある型定義と設定は別枠で最大8,000件・合計32 MiB。各ファイル1 MiBまで |
 | `search_text` | `{ query, isRegex, caseSensitive, wholeWord?, include?, exclude?, replacement? }` | `{ matches: SearchMatch[], truncated: boolean, replacements: WorkspaceEditFile[] }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定および任意の単語単位・対象/除外 glob パターンに従って検索。最大500件。置換プレビューの編集データは最大8 MiB |
-| `git_is_enabled` | `{}` | `boolean` | アクティブなフォルダーで Git が許可されているかを返す |
-| `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認する。許可はフォルダーを開き直すまで有効 |
+| `git_is_enabled` | `{}` | `boolean` | アクティブなフォルダーで Git が許可されているかを返す（永続化された信頼済みフォルダーと照合） |
+| `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認し、承認時に永続化する |
+| `git_list_trusted` | `{}` | `string[]` | 永続化されている信頼済みフォルダーの一覧を返す |
+| `git_revoke_trust` | `{ path }` | `string[]` | 指定フォルダーの信頼を取り消し、残りの信頼済みフォルダー一覧を返す |
 | `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |

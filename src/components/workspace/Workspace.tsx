@@ -58,9 +58,17 @@ function FileTab(props: IDockviewPanelHeaderProps<EditorParams & { attention?: T
     : <DockviewDefaultTab {...props} data-pinned={pinned} closeActionOverride={() => void closePanel(props.api, props.containerApi)} />;
 }
 
+function useTerminalColor({ api, containerApi }: IDockviewPanelHeaderProps) {
+  return useSyncExternalStore(listener => {
+    const subscription = api.onDidParametersChange(listener);
+    return () => subscription.dispose();
+  }, () => (api.getParameters()?.terminalColor ?? containerApi.getPanel(api.id)?.params?.terminalColor) as string | undefined);
+}
+
 function AttentionTab({ store, ...props }: IDockviewPanelHeaderProps & { store: TerminalAttention }) {
   const attention = useSyncExternalStore(store.subscribe, store.getSnapshot).get(props.api.id);
-  return <DockviewDefaultTab {...props} data-pinned={usePinned(props)} closeActionOverride={() => void closePanel(props.api, props.containerApi)}
+  const color = useTerminalColor(props);
+  return <DockviewDefaultTab {...props} data-pinned={usePinned(props)} data-terminal-color={color} closeActionOverride={() => void closePanel(props.api, props.containerApi)}
     data-attention={attention?.kind} title={attention?.message}
     aria-label={attention ? `${props.api.title ?? 'Terminal'} · ${attention.message}` : undefined} />;
 }
@@ -103,10 +111,14 @@ async function closePanel(api: IDockviewPanelHeaderProps['api'], container: Dock
 function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: EditorDocument }) {
   const { file, api, containerApi, ...rest } = props;
   const { dirty } = useSyncExternalStore(file.subscribe, file.getSnapshot);
+  const currentName = file.path.split(/[/\\]/).at(-1) ?? rest.params.name ?? 'Editor';
   useEffect(() => {
-    api.setTitle(dirty ? `● ${rest.params.name}` : rest.params.name ?? 'Editor');
+    if (rest.params.path !== file.path || rest.params.name !== currentName) {
+      api.updateParameters({ path: file.path, name: currentName });
+    }
+    api.setTitle(dirty ? `● ${currentName}` : currentName);
     if (dirty && rest.params.preview) api.updateParameters({ preview: false });
-  }, [api, dirty, rest.params.name, rest.params.preview]);
+  }, [api, dirty, currentName, file.path, rest.params.path, rest.params.name, rest.params.preview]);
   return <DockviewDefaultTab {...rest} data-pinned={usePinned(props)} data-preview={rest.params.preview && !dirty}
     onDoubleClick={() => api.updateParameters({ preview: false })}
     api={api} containerApi={containerApi} closeActionOverride={() => void closePanel(api, containerApi, file)} />;
@@ -237,7 +249,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             }
           } else {
             const cwd = tab.initialCwd && workspacePathContains(root, tab.initialCwd) ? tab.initialCwd : root;
-            state.params = panelParams(tab.kind, cwd);
+            state.params = {
+              ...panelParams(tab.kind, cwd),
+              ...(tab.kind === 'terminal' ? { customTitle: tab.customTitle, terminalColor: tab.terminalColor } : {}),
+            };
           }
           state.params = { ...state.params, pinned: tab.isPinned === true };
           state.tabComponent = 'workspace';
@@ -562,7 +577,28 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     const panel = api.activePanel;
     switch (action) {
       case 'restore-closed-tab': restoreClosedTab(); break;
+      case 'new-file': {
+        if (!root) break;
+        const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
+        const name = `Untitled-${++nextId.current}.txt`;
+        const path = root.endsWith(sep) ? `${root}${name}` : `${root}${sep}${name}`;
+        const document = new EditorDocument(path, true);
+        openFile({ path, name }, false, undefined, document);
+        break;
+      }
       case 'save': void panel?.params?.file?.save(); break;
+      case 'save-as': {
+        const doc: EditorDocument | undefined = panel?.params?.file;
+        if (doc) {
+          void doc.saveAs().then(savedPath => {
+            if (savedPath && (!root || workspacePathContains(root, savedPath))) {
+              const name = savedPath.split(/[/\\]/).at(-1) ?? savedPath;
+              openFile({ path: savedPath, name });
+            }
+          });
+        }
+        break;
+      }
       case 'save-all':
         for (const document of openDocuments()) {
           if (document.getSnapshot().dirty) void document.save();
@@ -644,6 +680,16 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.preventDefault();
         event.stopPropagation();
         runMenuAction('save-all');
+      } else if ((mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyN' && root &&
+        canHandleKey(event, { terminalIntercept: false })) {
+        event.preventDefault();
+        event.stopPropagation();
+        runMenuAction('new-file');
+      } else if ((mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && event.shiftKey && event.code === 'KeyS' && api?.activePanel?.params?.file &&
+        canHandleKey(event, { terminalIntercept: false })) {
+        event.preventDefault();
+        event.stopPropagation();
+        runMenuAction('save-as');
       } else {
         const nav = matchNavigationShortcut(event, mac);
         if (nav && root && canHandleKey(event, { terminalIntercept: false })) {

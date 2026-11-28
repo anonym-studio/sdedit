@@ -129,17 +129,34 @@ export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (mat
         <button className="button-secondary search-apply" disabled={applying} onClick={() => void apply()}>
           {applying ? labels.checkingFiles : labels.applyReplacements}
         </button>}
-      <ol className="search-results">
-        {result.matches.map(match => <li key={`${match.path}:${match.line}:${match.column}`}>
-          <button onClick={() => params.openMatch(match)} title={match.relativePath}>
-            <strong>{match.relativePath}:{match.line}:{match.column}</strong>
-            <code>{match.text}</code>
-            {match.replacement && <code className="search-replacement-preview">
-              <del>{match.replacement.before || '∅'}</del> → <ins>{match.replacement.after || '∅'}</ins>
-            </code>}
-          </button>
-        </li>)}
-      </ol>
+      <div className="search-results">
+        {Array.from(
+          result.matches.reduce((groups, match) => {
+            const list = groups.get(match.relativePath) ?? [];
+            list.push(match);
+            groups.set(match.relativePath, list);
+            return groups;
+          }, new Map<string, SearchMatch[]>()),
+        ).map(([relativePath, matches]) => (
+          <details className="search-file-group" open key={relativePath}>
+            <summary title={relativePath}>
+              <strong>{relativePath}</strong>
+              <span>{matches.length}</span>
+            </summary>
+            <ol>
+              {matches.map(match => <li key={`${match.path}:${match.line}:${match.column}`}>
+                <button onClick={() => params.openMatch(match)} title={`${match.relativePath}:${match.line}:${match.column}`}>
+                  <strong>{match.line}:{match.column}</strong>
+                  <code>{match.text}</code>
+                  {match.replacement && <code className="search-replacement-preview">
+                    <del>{match.replacement.before || '∅'}</del> → <ins>{match.replacement.after || '∅'}</ins>
+                  </code>}
+                </button>
+              </li>)}
+            </ol>
+          </details>
+        ))}
+      </div>
     </>}
   </section>;
 }

@@ -2,6 +2,8 @@ import { Braces, ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPl
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
+import { ErrorBoundary, reportClientError } from './components/ErrorBoundary';
+import { AboutDialog } from './components/workspace/AboutDialog';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
@@ -13,10 +15,10 @@ import { gitBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceState } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
-import { canHandleKey, matchesCommandShortcut, matchZoomShortcut } from './services/keybindingService';
+import { canHandleKey, getCommandShortcuts, matchesCommandShortcut, matchZoomShortcut, subscribeShortcuts } from './services/keybindingService';
 import { parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
-import { getSettings, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
+import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
@@ -102,9 +104,11 @@ const globalCommands = [
   'zoom-in',
   'zoom-out',
   'zoom-reset',
+  'about',
 ] as const;
 
 const workspaceCommands = [
+  'new-file',
   'quick-open',
   'toggle-explorer',
   'terminal',
@@ -114,6 +118,7 @@ const workspaceCommands = [
   'problems',
   'output',
   'save',
+  'save-as',
   'save-all',
   'go-to-line',
   'navigate-back',
@@ -145,18 +150,36 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [goToLineOpen, setGoToLineOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
+  const [quickOpenShortcut, setQuickOpenShortcut] = useState(() => getCommandShortcuts()['quick-open']);
   const workspace = useRef<WorkspaceHandle>(null);
   const generation = useRef(0);
 
+  useEffect(() => subscribeShortcuts(() => setQuickOpenShortcut(getCommandShortcuts()['quick-open'])), []);
+
   useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     const applyTheme = () => {
-      document.documentElement.dataset.theme = getSettings().uiTheme;
+      document.documentElement.dataset.theme = resolveUiTheme(getSettings().uiTheme, media ? media.matches : true);
     };
     applyTheme();
-    return subscribeSettings(applyTheme);
+    const unsubscribe = subscribeSettings(applyTheme);
+    media?.addEventListener?.('change', applyTheme);
+    return () => {
+      unsubscribe();
+      media?.removeEventListener?.('change', applyTheme);
+    };
+  }, []);
+
+  // RL-12: コマンドライン引数でディレクトリが渡されて起動した場合は自動で開く
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    void invoke<string | null>('take_initial_workspace')
+      .then(path => { if (path) void openFolder(path); })
+      .catch(() => undefined);
   }, []);
 
   // Tauri / WebView 標準の右クリックメニュー（Reload 等）を抑止し、入力欄の編集メニューだけ許可する
@@ -381,7 +404,8 @@ function App() {
       updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize - 1)) });
     } else if (id === 'zoom-reset') {
       updateSettings({ editorFontSize: 13 });
-    } else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
+    } else if (id === 'about') { setAboutOpen(true); }
+    else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
       if (!handled) workspace.current?.runMenuAction(id);
     }, error => setError(errorMessage(error)));
@@ -512,7 +536,7 @@ function App() {
           {root && <span data-tauri-drag-region className="app-project" title={root}>{rootName}</span>}
         </div>
         {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}>
-          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{/Mac/.test(navigator.platform) ? '⌘ P' : 'Ctrl P'}</kbd>
+          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{(/Mac/.test(navigator.platform) ? '⌘ ' : 'Ctrl ') + quickOpenShortcut.replace(/\+/g, ' ')}</kbd>
         </button>}
         <div className="app-actions" data-tauri-drag-region>
           {root && <button className="icon-button" title={labels.explorer} aria-label={labels.explorer} aria-pressed={sidebar}
@@ -572,6 +596,7 @@ function App() {
         onOpenGoToLine={() => { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }}
       />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {goToLineOpen && getStatusBarSnapshot().editor && (
         <GoToLineDialog
           maxLines={getStatusBarSnapshot().editor!.lineCount}
@@ -607,4 +632,11 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+window.addEventListener('error', event => reportClientError('window.error', event.error ?? event.message));
+window.addEventListener('unhandledrejection', event => reportClientError('unhandledrejection', event.reason));
+
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>,
+);

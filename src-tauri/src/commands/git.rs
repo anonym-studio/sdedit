@@ -1,4 +1,4 @@
-use crate::core::paths::canonicalize;
+use crate::core::{paths::canonicalize, trusted_folders};
 use crate::{core::git, Workspace};
 use std::path::PathBuf;
 use tauri::{Emitter, Manager, State};
@@ -38,7 +38,7 @@ pub(crate) async fn git_enable(
     if !app
         .dialog()
         .message(format!(
-            "Trust Git settings for this folder and its repositories until the folder is reopened? Git settings can run local programs.\n\n{}",
+            "Trust Git settings for this folder and remember this choice? Git settings can run local programs. You can revoke trust anytime in Settings.\n\n{}",
             root.display()
         ))
         .buttons(MessageDialogButtons::OkCancel)
@@ -51,13 +51,59 @@ pub(crate) async fn git_enable(
         return Err("The workspace has changed.".into());
     }
     *workspace.2.lock().map_err(|error| error.to_string())? = Some(root.clone());
+    if let Ok(config_dir) = app.path().app_config_dir() {
+        let _ = trusted_folders::add(&config_dir, &root);
+    }
     let _ = app.emit("git:changed", &root);
     Ok(true)
 }
 
 #[tauri::command]
-pub(crate) fn git_is_enabled(workspace: State<'_, Workspace>) -> bool {
-    trusted_root(&workspace).is_ok()
+pub(crate) fn git_is_enabled(app: tauri::AppHandle, workspace: State<'_, Workspace>) -> bool {
+    if trusted_root(&workspace).is_ok() {
+        return true;
+    }
+    // ST-04: 永続化された信頼済みフォルダーに一致すればセッション信頼へ昇格する
+    let Ok(root) = active_root(&workspace) else {
+        return false;
+    };
+    let Ok(config_dir) = app.path().app_config_dir() else {
+        return false;
+    };
+    if trusted_folders::is_trusted(&config_dir, &root) {
+        if let Ok(mut trust) = workspace.2.lock() {
+            *trust = Some(root);
+        }
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+pub(crate) fn git_list_trusted(app: tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
+    let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    Ok(trusted_folders::list(&config_dir))
+}
+
+#[tauri::command]
+pub(crate) fn git_revoke_trust(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    path: PathBuf,
+) -> Result<Vec<PathBuf>, String> {
+    let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let remaining = trusted_folders::remove(&config_dir, &path)?;
+    let target = canonicalize(&path).unwrap_or(path);
+    let mut should_emit = None;
+    if let Ok(mut trust) = workspace.2.lock() {
+        if trust.as_ref() == Some(&target) {
+            should_emit = trust.take();
+        }
+    }
+    if let Some(root) = should_emit {
+        let _ = app.emit("git:changed", &root);
+    }
+    Ok(remaining)
 }
 
 #[tauri::command]

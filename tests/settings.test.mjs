@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkedSettings } from '../src/services/settings.ts';
+import { checkedSettings, resolveUiTheme } from '../src/services/settings.ts';
 
 test('checkedSettings fills defaults for legacy saved settings JSON', () => {
   const migrated = checkedSettings({
@@ -55,4 +55,21 @@ test('checkedSettings rejects invalid theme names, font sizes, and control chara
   assert.throws(() => checkedSettings({ fontSize: 14, scrollback: 1000, editorFontFamily: 'Mono\nInject' }), /Editor font family/);
   assert.throws(() => checkedSettings({ fontSize: 14, scrollback: 1000, terminalFontFamily: 'Mono\x00' }), /Terminal font family/);
   assert.throws(() => checkedSettings({ fontSize: 14, scrollback: 1000, editorAutoSave: 'always' }), /auto save/);
+});
+
+test('resolveUiTheme follows OS preference when set to system (VW-04)', () => {
+  const sys = checkedSettings({ fontSize: 14, scrollback: 1000, uiTheme: 'system' });
+  assert.equal(sys.uiTheme, 'system');
+  assert.equal(resolveUiTheme('system', true), 'dark');
+  assert.equal(resolveUiTheme('system', false), 'light');
+  assert.equal(resolveUiTheme('midnight', false), 'midnight');
+
+  const autoSave = checkedSettings({
+    fontSize: 14,
+    scrollback: 1000,
+    editorAutoSave: 'afterDelay',
+    editorFormatOnSave: true,
+  });
+  assert.equal(autoSave.editorAutoSave, 'afterDelay');
+  assert.equal(autoSave.editorFormatOnSave, true);
 });

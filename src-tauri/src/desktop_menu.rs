@@ -26,10 +26,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let file = SubmenuBuilder::new(app, "File")
         .text("open-folder", "Open Folder…")
+        .text("new-file", "New Untitled File")
         .text("quick-open", "Quick Open…")
         .text("command-palette", "Command Palette…")
         .separator()
         .text("save", "Save")
+        .text("save-as", "Save As…")
         .text("save-all", "Save All")
         .text("close-tab", "Close Tab");
     #[cfg(not(target_os = "macos"))]
@@ -76,6 +78,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .text("previous-pane", "Focus Previous Pane")
         .text("next-pane", "Focus Next Pane")
         .text("zoom-pane", "Maximize or Restore Pane")
+        .separator()
+        .text("about", "About sdedit")
         .build()?;
     menu.items(&[&file, &edit, &view, &terminal, &window])
         .build()
@@ -86,12 +90,12 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         "exit" => {
             let _ = app.emit("workspace:close-requested", ());
         }
-        "open-folder" | "quick-open" | "command-palette" | "save" | "save-all" | "close-tab"
-        | "toggle-explorer" | "toggle-status-bar" | "toggle-word-wrap" | "toggle-whitespace"
-        | "go-to-line" | "zoom-in" | "zoom-out" | "zoom-reset" | "navigate-back"
-        | "navigate-forward" | "search" | "diff" | "problems" | "output" | "terminal"
-        | "next-attention" | "split-right" | "split-below" | "previous-pane" | "next-pane"
-        | "zoom-pane" => {
+        "open-folder" | "new-file" | "quick-open" | "command-palette" | "save" | "save-as"
+        | "save-all" | "close-tab" | "toggle-explorer" | "toggle-status-bar"
+        | "toggle-word-wrap" | "toggle-whitespace" | "go-to-line" | "zoom-in" | "zoom-out"
+        | "zoom-reset" | "navigate-back" | "navigate-forward" | "search" | "diff" | "problems"
+        | "output" | "terminal" | "next-attention" | "split-right" | "split-below"
+        | "previous-pane" | "next-pane" | "zoom-pane" | "about" => {
             let _ = app.emit("desktop:menu-action", id);
         }
         _ => {}

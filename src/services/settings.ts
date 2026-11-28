@@ -6,8 +6,13 @@ export const terminalSettingLimits = {
   editorFontSize: [8, 48],
 } as const;
 
-export const uiThemes = ['dark', 'light', 'midnight'] as const;
+export const uiThemes = ['system', 'dark', 'light', 'midnight'] as const;
 export type UiTheme = (typeof uiThemes)[number];
+
+export function resolveUiTheme(theme: UiTheme, prefersDark: boolean): 'dark' | 'light' | 'midnight' {
+  if (theme === 'system') return prefersDark ? 'dark' : 'light';
+  return theme;
+}
 
 export const codeThemes = ['abyss', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
 export type CodeTheme = (typeof codeThemes)[number];
@@ -15,7 +20,7 @@ export type CodeTheme = (typeof codeThemes)[number];
 export const terminalThemeNames = ['dark', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
 export type TerminalThemeName = (typeof terminalThemeNames)[number];
 
-export const autoSaveModes = ['off', 'onFocusChange'] as const;
+export const autoSaveModes = ['off', 'onFocusChange', 'afterDelay'] as const;
 export type AutoSaveMode = (typeof autoSaveModes)[number];
 
 export type Settings = {
@@ -28,6 +33,7 @@ export type Settings = {
   editorRenderWhitespace: boolean;
   editorTrimTrailingWhitespace: boolean;
   editorInsertFinalNewline: boolean;
+  editorFormatOnSave: boolean;
   editorAutoSave: AutoSaveMode;
   fontSize: number;
   terminalFontFamily: string;
@@ -48,6 +54,7 @@ const defaults: Settings = {
   editorRenderWhitespace: false,
   editorTrimTrailingWhitespace: false,
   editorInsertFinalNewline: false,
+  editorFormatOnSave: false,
   editorAutoSave: 'off',
   fontSize: 14,
   terminalFontFamily: '',
@@ -119,6 +126,12 @@ export function checkedSettings(value: unknown): Settings {
   if (typeof editorInsertFinalNewline !== 'boolean') {
     throw new Error('editorInsertFinalNewline must be true or false.');
   }
+  const editorFormatOnSave = 'editorFormatOnSave' in record
+    ? record.editorFormatOnSave
+    : defaults.editorFormatOnSave;
+  if (typeof editorFormatOnSave !== 'boolean') {
+    throw new Error('editorFormatOnSave must be true or false.');
+  }
   const editorAutoSave = 'editorAutoSave' in record ? record.editorAutoSave : defaults.editorAutoSave;
   if (typeof editorAutoSave !== 'string' || !autoSaveModes.includes(editorAutoSave as AutoSaveMode)) {
     throw new Error(`Choose one of ${autoSaveModes.join(', ')} for auto save.`);
@@ -151,6 +164,7 @@ export function checkedSettings(value: unknown): Settings {
     editorRenderWhitespace,
     editorTrimTrailingWhitespace,
     editorInsertFinalNewline,
+    editorFormatOnSave,
     editorAutoSave: editorAutoSave as AutoSaveMode,
     fontSize,
     terminalFontFamily,

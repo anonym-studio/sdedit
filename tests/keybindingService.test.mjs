@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   adjacentTabIndex,
+  captureCommandCombo,
+  detectShortcutConflicts,
   matchesCommandShortcut,
   matchNavigationShortcut,
   matchPaneShortcut,
@@ -144,4 +146,25 @@ test('zoom and navigation history shortcuts match per platform without conflicts
     matchNavigationShortcut({ metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, key: 'ArrowRight', code: 'ArrowRight', defaultPrevented: false, isComposing: false }, false),
     'forward',
   );
+});
+
+test('captureCommandCombo and detectShortcutConflicts catch reserved and duplicate bindings (ST-02)', () => {
+  assert.equal(captureCommandCombo({ altKey: false, shiftKey: true, code: 'KeyK' }), 'Shift+K');
+  assert.equal(captureCommandCombo({ altKey: true, shiftKey: false, code: 'KeyS' }), 'Alt+S');
+  assert.equal(captureCommandCombo({ altKey: false, shiftKey: false, code: 'Space' }), undefined);
+
+  const conflicts = detectShortcutConflicts({
+    'quick-open': 'P',
+    palette: 'P',
+    search: 'Shift+Z',
+    'next-attention': 'Shift+J',
+    'zoom-pane': 'Shift+M',
+    'toggle-explorer': 'B',
+    'close-tab': 'W',
+    'save-all': 'Alt+S',
+  });
+  assert.deepEqual(conflicts['quick-open'], ['palette']);
+  assert.deepEqual(conflicts.palette, ['quick-open']);
+  assert.deepEqual(conflicts.search, ['Redo']);
+  assert.equal(conflicts['zoom-pane'], undefined);
 });
