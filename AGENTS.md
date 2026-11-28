@@ -19,6 +19,7 @@ sdedit は、CLI ベースの AI エージェントを複数のターミナル�
 ## 最初に読む文書
 
 1. `docs/status.md` — 実装済みの機能、未解決の不具合、未確認の範囲
+   - 次の版（`v0.1.2`、ブランチ `feat/v0.1.2`）の作業では、続けて `docs/plan_v0.1.2.md` を読みます。対象、優先度、順序、公開の条件があります。同書の項目は、利用者が着手を指示したものです
 2. `docs/requirements.md` — 製品の範囲と設計原則
 3. `docs/roadmap.md` — 今後の機能とフェーズ。提案の段階のため、指示された項目（ID）だけを実装してください。M0 の不具合修正も、指示を受けてから着手します
 4. 変更内容に応じて `docs/architecture.md`（責務分担）、`docs/ipc_api.md`（データモデルと IPC）、`docs/design_decisions.md`（判断の背景）、`docs/acceptance_criteria.md` と `docs/test_plan.md`（合格条件）、`docs/design_review_3.md`（不具合の詳細）
