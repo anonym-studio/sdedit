@@ -552,3 +552,35 @@ html, body { overflow: hidden; }
 .status-text {
   cursor: default;
 }
+
+.error-boundary {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  height: 100dvh;
+  padding: 24px;
+  text-align: center;
+}
+
+.about-info {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.about-info > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.about-info dt {
+  color: var(--muted);
+}
+
+.about-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

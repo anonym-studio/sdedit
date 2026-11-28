@@ -10,9 +10,13 @@ use std::{
 const MAX_BYTES: u64 = 1024 * 1024;
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct FileContent {
     content: String,
     revision: String,
+    read_only: bool,
+    total_bytes: u64,
+    truncated: bool,
 }
 
 #[derive(Serialize)]
@@ -58,6 +62,7 @@ fn read_text(path: &Path) -> Result<(FileContent, Permissions), String> {
     if !metadata.is_file() {
         return Err("Select a regular file.".into());
     }
+    let total_bytes = metadata.len();
 
     let mut bytes = Vec::new();
     File::open(path)
@@ -65,11 +70,37 @@ fn read_text(path: &Path) -> Result<(FileContent, Permissions), String> {
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(io_error)?;
+
+    // NV-05: 1 MiB を超える UTF-8 ファイルは先頭 1 MiB の文字境界まで読み取り専用で返す
+    let truncated = bytes.len() as u64 > MAX_BYTES;
+    if truncated {
+        bytes.truncate(MAX_BYTES as usize);
+        if bytes.contains(&0) {
+            return Err("This file is not supported as text.".into());
+        }
+        let valid_len = match std::str::from_utf8(&bytes) {
+            Ok(_) => bytes.len(),
+            Err(error) if error.error_len().is_none() => error.valid_up_to(),
+            Err(_) => return Err("Only UTF-8 text files are supported.".into()),
+        };
+        bytes.truncate(valid_len);
+    }
     let content = String::from_utf8(bytes).map_err(|_| "Only UTF-8 text files are supported.")?;
-    validate_content(&content)?;
+    if !truncated {
+        validate_content(&content)?;
+    }
 
     let revision = revision(&content);
-    Ok((FileContent { content, revision }, metadata.permissions()))
+    Ok((
+        FileContent {
+            content,
+            revision,
+            read_only: truncated,
+            total_bytes,
+            truncated,
+        },
+        metadata.permissions(),
+    ))
 }
 
 pub(crate) fn read(root: &Path, path: &Path) -> Result<FileContent, String> {
@@ -89,7 +120,7 @@ fn existing_file(
         }
     })?;
     match read_text(&resolved) {
-        Ok((file, permissions)) if file.revision == expected_revision => {
+        Ok((file, permissions)) if !file.read_only && file.revision == expected_revision => {
             Ok((resolved, permissions))
         }
         _ => Err("conflict".into()),
@@ -608,6 +639,32 @@ mod tests {
         assert_eq!(
             read_image(&root, &text).err().as_deref(),
             Some("unsupported_file_type")
+        );
+    }
+
+    #[test]
+    fn read_large_utf8_file_returns_truncated_read_only_preview() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let path = root.join("large.log");
+        // マルチバイト文字が 1 MiB 境界にまたがっても安全に切り詰められること（NV-05）
+        let chunk = "あいうえお12345\n";
+        let repeat = (MAX_BYTES as usize / chunk.len()) + 50;
+        let payload = chunk.repeat(repeat);
+        fs::write(&path, &payload).unwrap();
+
+        let opened = read(&root, &path).unwrap();
+        assert!(opened.read_only);
+        assert!(opened.truncated);
+        assert_eq!(opened.total_bytes, payload.len() as u64);
+        assert!(opened.content.len() as u64 <= MAX_BYTES);
+        assert!(opened.content.starts_with(chunk));
+        // 読み取り専用の大きいファイルは上書きできない
+        assert_eq!(
+            write(&root, &path, "overwrite", Some(&opened.revision))
+                .err()
+                .as_deref(),
+            Some("conflict")
         );
     }
 

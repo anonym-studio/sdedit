@@ -76,6 +76,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .text("previous-pane", "Focus Previous Pane")
         .text("next-pane", "Focus Next Pane")
         .text("zoom-pane", "Maximize or Restore Pane")
+        .separator()
+        .text("about", "About sdedit")
         .build()?;
     menu.items(&[&file, &edit, &view, &terminal, &window])
         .build()
@@ -91,7 +93,7 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "go-to-line" | "zoom-in" | "zoom-out" | "zoom-reset" | "navigate-back"
         | "navigate-forward" | "search" | "diff" | "problems" | "output" | "terminal"
         | "next-attention" | "split-right" | "split-below" | "previous-pane" | "next-pane"
-        | "zoom-pane" => {
+        | "zoom-pane" | "about" => {
             let _ = app.emit("desktop:menu-action", id);
         }
         _ => {}

@@ -66,6 +66,40 @@ fn activate_workspace(
     Ok(Some(root))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    version: &'static str,
+    os: &'static str,
+    arch: &'static str,
+    log_path: PathBuf,
+}
+
+fn app_log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path().app_log_dir().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn get_app_info(app: tauri::AppHandle) -> Result<AppInfo, String> {
+    let log_dir = app_log_dir(&app)?;
+    Ok(AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        log_path: core::error_log::log_file_path(&log_dir),
+    })
+}
+
+#[tauri::command]
+fn log_client_error(
+    app: tauri::AppHandle,
+    source: String,
+    message: String,
+) -> Result<PathBuf, String> {
+    let log_dir = app_log_dir(&app)?;
+    core::error_log::append_error(&log_dir, &source, &message)
+}
+
 #[tauri::command]
 async fn open_workspace(
     app: tauri::AppHandle,
@@ -302,6 +336,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            log_client_error,
             open_workspace,
             open_workspace_path,
             exit_workspace,

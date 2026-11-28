@@ -195,7 +195,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             ] : []),
           ]),
           basicSetup, appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), language.of([]),
-          service ? projectLanguageFeatures(service, file) : [],
+          snapshot.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
+          service && !snapshot.readOnly ? projectLanguageFeatures(service, file) : [],
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(sharedChange))) {
               file.edit(update.changes, update.state.doc.toString(), editor);
@@ -276,7 +277,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       view.current = null;
       editor.destroy();
     };
-  }, [api, file, name, root, snapshot.loaded, service]);
+  }, [api, file, name, root, snapshot.loaded, snapshot.readOnly, service]);
 
   useEffect(() => {
     if (!service || !snapshot.loaded) return;
@@ -354,11 +355,14 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     {languageMessage && <p className="notice" role="status">{languageMessage}</p>}
     {analysisError && <p className="notice" role="status">TypeScript analysis: {analysisError}</p>}
     {analysis?.limited && <p className="notice">TypeScript analysis is using a partial workspace snapshot.</p>}
-    {snapshot.mixedLineEndings && <p className="notice">Mixed line endings will be normalized on save.</p>}
+    {snapshot.readOnly && <p className="notice" role="status">
+      {labels.largeFileReadOnly} ({(snapshot.totalBytes / (1024 * 1024)).toFixed(2)} MiB)
+    </p>}
+    {snapshot.mixedLineEndings && !snapshot.readOnly && <p className="notice">Mixed line endings will be normalized on save.</p>}
     {snapshot.loaded && <>
       <div className="editor-toolbar">
         <div className="editor-toolbar-primary">
-          <button disabled={!snapshot.dirty || snapshot.saving} onClick={() => void file.save()}>
+          <button disabled={snapshot.readOnly || !snapshot.dirty || snapshot.saving} onClick={() => void file.save()}>
             <Save aria-hidden="true" />{snapshot.saving ? 'Saving…' : labels.save}
           </button>
           <button className="icon-button" disabled={snapshot.saving} title={labels.reloadFromDisk} aria-label={labels.reloadFromDisk}

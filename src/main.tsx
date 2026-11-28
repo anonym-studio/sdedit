@@ -2,6 +2,8 @@ import { Braces, ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPl
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
+import { ErrorBoundary, reportClientError } from './components/ErrorBoundary';
+import { AboutDialog } from './components/workspace/AboutDialog';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
@@ -102,6 +104,7 @@ const globalCommands = [
   'zoom-in',
   'zoom-out',
   'zoom-reset',
+  'about',
 ] as const;
 
 const workspaceCommands = [
@@ -145,6 +148,7 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [goToLineOpen, setGoToLineOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
@@ -381,7 +385,8 @@ function App() {
       updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize - 1)) });
     } else if (id === 'zoom-reset') {
       updateSettings({ editorFontSize: 13 });
-    } else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
+    } else if (id === 'about') { setAboutOpen(true); }
+    else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
       if (!handled) workspace.current?.runMenuAction(id);
     }, error => setError(errorMessage(error)));
@@ -572,6 +577,7 @@ function App() {
         onOpenGoToLine={() => { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }}
       />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {goToLineOpen && getStatusBarSnapshot().editor && (
         <GoToLineDialog
           maxLines={getStatusBarSnapshot().editor!.lineCount}
@@ -607,4 +613,11 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+window.addEventListener('error', event => reportClientError('window.error', event.error ?? event.message));
+window.addEventListener('unhandledrejection', event => reportClientError('unhandledrejection', event.reason));
+
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>,
+);

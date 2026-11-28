@@ -149,6 +149,12 @@ const english = {
   commitMessagePlaceholder: 'Commit message…',
   commitAction: 'Commit',
   committed: 'Committed staged changes.',
+  about: 'About sdedit',
+  aboutVersion: 'Version',
+  aboutPlatform: 'Platform',
+  aboutLogPath: 'Error Log',
+  close: 'Close',
+  largeFileReadOnly: 'Read-only preview (showing first 1 MiB of large file)',
 };
 
 const japanese: Record<keyof typeof english, string> = {
@@ -299,6 +305,12 @@ const japanese: Record<keyof typeof english, string> = {
   commitMessagePlaceholder: 'コミットメッセージ…',
   commitAction: 'コミット',
   committed: 'ステージ済みの変更をコミットしました。',
+  about: 'sdedit について',
+  aboutVersion: 'バージョン',
+  aboutPlatform: '環境',
+  aboutLogPath: 'エラーログ',
+  close: '閉じる',
+  largeFileReadOnly: '読み取り専用プレビュー（大きいファイルの先頭 1 MiB を表示中）',
 };
 
 export function useDisplayLanguage() {

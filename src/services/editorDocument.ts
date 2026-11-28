@@ -18,13 +18,22 @@ export function formatContentOnSave(
   return next;
 }
 
-type FileContent = { content: string; revision: string };
+type FileContent = {
+  content: string;
+  revision: string;
+  readOnly?: boolean;
+  totalBytes?: number;
+  truncated?: boolean;
+};
 type Snapshot = {
   content: string;
   dirty: boolean;
   loading: boolean;
   loaded: boolean;
   saving: boolean;
+  readOnly: boolean;
+  truncated: boolean;
+  totalBytes: number;
   mixedLineEndings: boolean;
   error?: string;
   diskChanged?: boolean;
@@ -33,7 +42,8 @@ type Snapshot = {
 
 export class EditorDocument {
   private snapshot: Snapshot = {
-    content: '', dirty: false, loading: true, loaded: false, saving: false, mixedLineEndings: false,
+    content: '', dirty: false, loading: true, loaded: false, saving: false,
+    readOnly: false, truncated: false, totalBytes: 0, mixedLineEndings: false,
   };
   private listeners = new Set<() => void>();
   private viewListeners = new Set<(changes: ChangeSet, source: object | undefined) => void>();
@@ -117,14 +127,20 @@ export class EditorDocument {
 
   private async load() {
     try {
-      const { content, revision } = await invoke<FileContent>('fs_read_file', { path: this.path });
-      this.applyDiskContent(content, revision);
+      const file = await invoke<FileContent>('fs_read_file', { path: this.path });
+      this.applyDiskContent(file.content, file.revision, file.readOnly, file.truncated, file.totalBytes);
     } catch (error) {
       this.update({ loading: false, error: errorMessage(error) });
     }
   }
 
-  private applyDiskContent(content: string, revision: string) {
+  private applyDiskContent(
+    content: string,
+    revision: string,
+    readOnly = false,
+    truncated = false,
+    totalBytes = content.length,
+  ) {
     this.bom = content.startsWith('\uFEFF') ? '\uFEFF' : '';
     this.newline = content.match(/\r\n|\n|\r/)?.[0] ?? '\n';
     // R3-9: 外部変更の再読み込み後も .editorconfig の改行指定を保持する
@@ -138,6 +154,7 @@ export class EditorDocument {
     const before = this.snapshot.content;
     this.update({
       content: this.savedContent, dirty: false, loaded: true, loading: false,
+      readOnly, truncated, totalBytes,
       mixedLineEndings, error: undefined, diskChanged: false, diskMissing: false,
     });
     if (before !== this.savedContent) {
@@ -171,9 +188,9 @@ export class EditorDocument {
     const previousRevision = this.revision;
     const previousContent = this.snapshot.content;
     try {
-      const { content, revision } = await invoke<FileContent>('fs_read_file', { path: this.path });
+      const file = await invoke<FileContent>('fs_read_file', { path: this.path });
       if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
-      if (revision === this.revision && !discard) {
+      if (file.revision === this.revision && !discard) {
         if (this.snapshot.diskChanged || this.snapshot.diskMissing) {
           this.update({ diskChanged: false, diskMissing: false, error: undefined });
         }
@@ -182,7 +199,7 @@ export class EditorDocument {
       if (this.snapshot.dirty && (!discard || previousContent !== this.snapshot.content)) {
         this.update({ diskChanged: true, diskMissing: false, error: 'The file changed on disk. Your edits are still in this tab.' });
       } else {
-        this.applyDiskContent(content, revision);
+        this.applyDiskContent(file.content, file.revision, file.readOnly, file.truncated, file.totalBytes);
       }
     } catch (error) {
       if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
@@ -197,11 +214,13 @@ export class EditorDocument {
   }
 
   edit(changes: ChangeSet, content: string, source: object | undefined) {
+    if (this.snapshot.readOnly) return;
     this.update({ content, dirty: content !== this.savedContent });
     for (const listener of this.viewListeners) listener(changes, source);
   }
 
   save(): Promise<boolean> {
+    if (this.snapshot.readOnly) return Promise.resolve(false);
     if (this.pendingSave) return this.pendingSave;
     if (!this.snapshot.dirty) return Promise.resolve(true);
     const settings = getSettings();
