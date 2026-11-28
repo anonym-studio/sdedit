@@ -57,11 +57,27 @@ export class EditorDocument {
   private editorConfig: EditorConfigProps = {};
 
   private currentPath: string;
+  private untitled: boolean;
   readonly ready: Promise<void>;
 
-  constructor(path: string) {
+  constructor(path: string, untitled = false) {
     this.currentPath = path;
-    this.ready = this.load();
+    this.untitled = untitled;
+    if (untitled) {
+      this.snapshot = {
+        ...this.snapshot,
+        loading: false,
+        loaded: true,
+        dirty: true,
+      };
+      this.ready = Promise.resolve();
+    } else {
+      this.ready = this.load();
+    }
+  }
+
+  get isUntitled() {
+    return this.untitled;
   }
 
   get path() {
@@ -184,6 +200,7 @@ export class EditorDocument {
   }
 
   async reload() {
+    if (this.untitled) return;
     if (this.snapshot.dirty) {
       try {
         const confirmed = await invoke<boolean>('confirm_document_reload', {
@@ -199,7 +216,7 @@ export class EditorDocument {
   }
 
   async refresh(discard = false) {
-    if (this.snapshot.loading) return;
+    if (this.untitled || this.snapshot.loading) return;
     if (this.pendingSave) await this.pendingSave;
     const version = ++this.refreshVersion;
     const previousRevision = this.revision;
@@ -233,23 +250,37 @@ export class EditorDocument {
 
   edit(changes: ChangeSet, content: string, source: object | undefined) {
     if (this.snapshot.readOnly) return;
-    const dirty = content !== this.savedContent;
+    const dirty = this.untitled ? true : content !== this.savedContent;
     this.update({ content, dirty });
-    if (dirty) saveHotExitDraft(this.path, content, this.revision);
-    else clearHotExitDraft(this.path);
+    if (!this.untitled) {
+      if (dirty) saveHotExitDraft(this.path, content, this.revision);
+      else clearHotExitDraft(this.path);
+    }
     for (const listener of this.viewListeners) listener(changes, source);
   }
 
   async saveAs(): Promise<string | null> {
     if (!this.snapshot.loaded) return null;
     try {
-      const target = await invoke<string | null>('pick_document_copy', { path: this.path });
+      const baseName = this.path.split(/[/\\]/).at(-1);
+      const target = await invoke<string | null>('pick_document_copy', {
+        path: this.path,
+        defaultName: this.untitled ? baseName : undefined,
+      });
       if (!target) return null;
-      await invoke('fs_write_file', {
+      const content = this.snapshot.content;
+      const { revision } = await invoke<{ revision: string }>('fs_write_file', {
         path: target,
-        content: this.bom + this.snapshot.content.replaceAll('\n', this.newline),
+        content: this.bom + content.replaceAll('\n', this.newline),
         expectedRevision: null,
       });
+      if (this.untitled) {
+        this.untitled = false;
+        this.currentPath = target;
+        this.revision = revision;
+        this.savedContent = content;
+        this.update({ dirty: false, error: undefined });
+      }
       return target;
     } catch (error) {
       const message = errorMessage(error);
@@ -265,6 +296,11 @@ export class EditorDocument {
   save(): Promise<boolean> {
     if (this.snapshot.readOnly) return Promise.resolve(false);
     if (this.pendingSave) return this.pendingSave;
+    if (this.untitled) {
+      this.update({ saving: true, error: undefined });
+      this.pendingSave = this.finishSave(this.saveAs().then(savedPath => savedPath !== null));
+      return this.pendingSave;
+    }
     if (!this.snapshot.dirty) return Promise.resolve(true);
     const settings = getSettings();
     const formatted = formatContentOnSave(this.snapshot.content, {

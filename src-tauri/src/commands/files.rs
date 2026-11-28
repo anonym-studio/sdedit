@@ -255,16 +255,18 @@ pub(crate) async fn resolve_terminal_file(
 pub(crate) async fn pick_document_copy(
     app: tauri::AppHandle,
     path: PathBuf,
+    default_name: Option<String>,
 ) -> Result<Option<PathBuf>, String> {
     let parent = path.parent().ok_or("Select a file path.")?;
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("document");
+    let suggested = default_name.unwrap_or_else(|| format!("{name}.copy"));
     app.dialog()
         .file()
         .set_directory(parent)
-        .set_file_name(format!("{name}.copy"))
+        .set_file_name(suggested)
         .blocking_save_file()
         .map(|file| file.into_path().map_err(|error| error.to_string()))
         .transpose()

@@ -3,6 +3,7 @@ import { getSettings, subscribeSettings } from './settings';
 
 const english = {
   'open-folder': 'Open Folder…',
+  'new-file': 'New Untitled File',
   settings: 'Settings',
   'quick-open': 'Quick Open…',
   'toggle-explorer': 'Toggle Explorer',
@@ -179,6 +180,7 @@ const english = {
   aboutLicense: 'License',
   aboutPlatform: 'Platform',
   aboutLogPath: 'Error Log',
+  thirdPartyLicenses: 'Open-Source Dependencies',
   trustedFoldersSection: 'Trusted Folders',
   noTrustedFolders: 'No trusted folders saved.',
   revokeTrust: 'Revoke',
@@ -191,6 +193,7 @@ const english = {
 
 const japanese: Record<keyof typeof english, string> = {
   'open-folder': 'フォルダーを開く…',
+  'new-file': '無題の新規ファイル',
   settings: '設定',
   'quick-open': 'ファイルをすばやく開く…',
   'toggle-explorer': 'エクスプローラーを切り替え',
@@ -367,6 +370,7 @@ const japanese: Record<keyof typeof english, string> = {
   aboutLicense: 'ライセンス',
   aboutPlatform: '環境',
   aboutLogPath: 'エラーログ',
+  thirdPartyLicenses: '主要なオープンソース依存ライブラリ',
   trustedFoldersSection: '信頼済みフォルダー',
   noTrustedFolders: '保存された信頼済みフォルダーはありません。',
   revokeTrust: '取り消し',

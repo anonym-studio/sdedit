@@ -108,6 +108,7 @@ const globalCommands = [
 ] as const;
 
 const workspaceCommands = [
+  'new-file',
   'quick-open',
   'toggle-explorer',
   'terminal',

@@ -26,6 +26,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let file = SubmenuBuilder::new(app, "File")
         .text("open-folder", "Open Folder…")
+        .text("new-file", "New Untitled File")
         .text("quick-open", "Quick Open…")
         .text("command-palette", "Command Palette…")
         .separator()
@@ -89,12 +90,12 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         "exit" => {
             let _ = app.emit("workspace:close-requested", ());
         }
-        "open-folder" | "quick-open" | "command-palette" | "save" | "save-as" | "save-all"
-        | "close-tab" | "toggle-explorer" | "toggle-status-bar" | "toggle-word-wrap"
-        | "toggle-whitespace" | "go-to-line" | "zoom-in" | "zoom-out" | "zoom-reset"
-        | "navigate-back" | "navigate-forward" | "search" | "diff" | "problems" | "output"
-        | "terminal" | "next-attention" | "split-right" | "split-below" | "previous-pane"
-        | "next-pane" | "zoom-pane" | "about" => {
+        "open-folder" | "new-file" | "quick-open" | "command-palette" | "save" | "save-as"
+        | "save-all" | "close-tab" | "toggle-explorer" | "toggle-status-bar"
+        | "toggle-word-wrap" | "toggle-whitespace" | "go-to-line" | "zoom-in" | "zoom-out"
+        | "zoom-reset" | "navigate-back" | "navigate-forward" | "search" | "diff" | "problems"
+        | "output" | "terminal" | "next-attention" | "split-right" | "split-below"
+        | "previous-pane" | "next-pane" | "zoom-pane" | "about" => {
             let _ = app.emit("desktop:menu-action", id);
         }
         _ => {}

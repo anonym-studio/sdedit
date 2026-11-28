@@ -234,3 +234,35 @@ test('EditorDocument keeps .editorconfig endOfLine after external reload (R3-9)'
     restore();
   }
 });
+
+test('EditorDocument supports untitled buffers promoted to disk files on save (ED-13)', async () => {
+  let savedArgs;
+  const restore = withMockInvoke(async (command, args) => {
+    if (command === 'pick_document_copy') return '/workspace/notes.txt';
+    if (command === 'fs_write_file') {
+      savedArgs = args;
+      return { revision: 'rev-new' };
+    }
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const document = new EditorDocument('/workspace/Untitled-1.txt', true);
+    await document.ready;
+    assert.equal(document.isUntitled, true);
+    assert.equal(document.getSnapshot().loaded, true);
+    assert.equal(document.getSnapshot().dirty, true);
+
+    document.edit(ChangeSet.of({ from: 0, to: 0, insert: 'hello' }, 0), 'hello', undefined);
+    const saved = await document.save();
+    assert.equal(saved, true);
+    assert.equal(document.isUntitled, false);
+    assert.equal(document.path, '/workspace/notes.txt');
+    assert.equal(document.getSnapshot().dirty, false);
+    assert.equal(savedArgs.path, '/workspace/notes.txt');
+    assert.equal(savedArgs.content, 'hello');
+    assert.equal(savedArgs.expectedRevision, null);
+  } finally {
+    restore();
+  }
+});
