@@ -7,6 +7,8 @@ pub mod error_log;
 pub mod file_watcher;
 pub mod files;
 pub mod git;
+pub mod i18n;
+pub mod instance_lock;
 pub mod language_project;
 pub mod paths;
 pub mod pty_manager;

@@ -8,6 +8,7 @@ mod core;
 mod desktop_menu;
 
 use core::file_watcher::watch_workspace;
+use core::i18n::{self, AppLanguage};
 
 use commands::{files::*, pty::*};
 use core::pty_manager::PtyManager;
@@ -34,6 +35,7 @@ fn activate_workspace(
     app: &tauri::AppHandle,
     workspace: &State<'_, Workspace>,
     ptys: &State<'_, PtyManager>,
+    lang: &State<'_, AppLanguage>,
     root: PathBuf,
 ) -> Result<Option<PathBuf>, String> {
     if !root.is_dir() {
@@ -42,7 +44,7 @@ fn activate_workspace(
     if ptys.has_sessions()
         && !app
             .dialog()
-            .message("Close running terminals and switch folders?")
+            .message(i18n::confirm_switch_workspace(lang.is_ja()))
             .buttons(MessageDialogButtons::OkCancel)
             .blocking_show()
     {
@@ -82,6 +84,9 @@ fn app_log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 #[derive(Default)]
 struct InitialWorkspace(Mutex<Option<PathBuf>>);
 
+#[derive(Default)]
+struct InstanceHandle(Mutex<Option<core::instance_lock::InstanceServer>>);
+
 #[tauri::command]
 fn take_initial_workspace(initial: State<'_, InitialWorkspace>) -> Result<Option<PathBuf>, String> {
     Ok(initial.0.lock().map_err(|error| error.to_string())?.take())
@@ -109,10 +114,24 @@ fn log_client_error(
 }
 
 #[tauri::command]
+fn set_display_language(
+    app: tauri::AppHandle,
+    lang: State<'_, AppLanguage>,
+    language: String,
+) -> Result<(), String> {
+    lang.set(&language);
+    let menu =
+        desktop_menu::build_for_language(&app, lang.is_ja()).map_err(|error| error.to_string())?;
+    app.set_menu(menu).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn open_workspace(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
     ptys: State<'_, PtyManager>,
+    lang: State<'_, AppLanguage>,
 ) -> Result<Option<PathBuf>, String> {
     let Some(folder) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
@@ -121,7 +140,7 @@ async fn open_workspace(
         .into_path()
         .and_then(|path| canonicalize(path).map_err(Into::into))
         .map_err(|error| error.to_string())?;
-    activate_workspace(&app, &workspace, &ptys, root)
+    activate_workspace(&app, &workspace, &ptys, &lang, root)
 }
 
 #[tauri::command]
@@ -129,10 +148,11 @@ async fn open_workspace_path(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
     ptys: State<'_, PtyManager>,
+    lang: State<'_, AppLanguage>,
     path: PathBuf,
 ) -> Result<Option<PathBuf>, String> {
     let root = canonicalize(path).map_err(|error| error.to_string())?;
-    activate_workspace(&app, &workspace, &ptys, root)
+    activate_workspace(&app, &workspace, &ptys, &lang, root)
 }
 
 #[cfg(any(unix, windows))]
@@ -274,11 +294,15 @@ fn workspace_path(workspace: &Workspace, path: PathBuf) -> Result<PathBuf, Strin
 }
 
 #[tauri::command]
-async fn exit_workspace(app: tauri::AppHandle, ptys: State<'_, PtyManager>) -> Result<(), String> {
+async fn exit_workspace(
+    app: tauri::AppHandle,
+    ptys: State<'_, PtyManager>,
+    lang: State<'_, AppLanguage>,
+) -> Result<(), String> {
     if !ptys.has_sessions()
         || app
             .dialog()
-            .message("Close running terminals and exit sdedit?")
+            .message(i18n::confirm_exit_workspace(lang.is_ja()))
             .buttons(MessageDialogButtons::OkCancel)
             .blocking_show()
     {
@@ -301,20 +325,22 @@ async fn normalize_terminal_drop_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 async fn confirm_terminal_close(
     app: tauri::AppHandle,
     ptys: State<'_, PtyManager>,
+    lang: State<'_, AppLanguage>,
     session_id: String,
 ) -> Result<bool, String> {
     Ok(!ptys.has_session(&session_id)
         || app
             .dialog()
-            .message("Close this running terminal?")
+            .message(i18n::confirm_terminal_close(lang.is_ja()))
             .buttons(MessageDialogButtons::OkCancel)
             .blocking_show())
 }
 
 #[tauri::command]
 async fn confirm_terminal_paste(app: tauri::AppHandle, preview: String) -> bool {
+    let ja = app.state::<AppLanguage>().is_ja();
     app.dialog()
-        .message(format!("Paste this text with line breaks?\n\n{preview}"))
+        .message(i18n::confirm_terminal_paste(ja, &preview))
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
 }
@@ -329,21 +355,42 @@ async fn open_http_url(url: String) -> Result<(), String> {
 }
 
 fn main() {
-    // RL-12: コマンドライン引数に既存ディレクトリが渡された場合は初期ワークスペースとして記録する
+    // RL-12: コマンドライン引数に既存ディレクトリが渡された場合は、起動中インスタンスへ転送するか初期ワークスペースとして記録する
     let initial_dir = std::env::args_os().skip(1).find_map(|arg| {
         let candidate = PathBuf::from(arg);
         canonicalize(candidate).ok().filter(|path| path.is_dir())
     });
+    if let Some(ref dir) = initial_dir {
+        if core::instance_lock::try_forward_to_existing(dir) {
+            return;
+        }
+    }
     tauri::Builder::default()
         .menu(desktop_menu::build)
         .on_menu_event(|app, event| desktop_menu::dispatch(app, event.id().as_ref()))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(Workspace::default())
+        .manage(AppLanguage::default())
         .manage(InitialWorkspace(Mutex::new(initial_dir)))
+        .manage(InstanceHandle::default())
         .manage(PtyManager::default())
         .manage(OutputFlows::default())
         .setup(|app| {
+            // RL-12: 後続起動された sdedit <dir> からのフォルダーオープン要求を受け付ける
+            let handle = app.handle().clone();
+            if let Ok(server) = core::instance_lock::InstanceServer::start(move |path| {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+                let _ = handle.emit("workspace:open-external", path);
+            }) {
+                if let Ok(mut guard) = app.state::<InstanceHandle>().0.lock() {
+                    *guard = Some(server);
+                }
+            }
             // RL-13: 前回のウィンドウ位置・サイズを現在のモニター範囲内に収まる場合のみ復元する
             if let (Some(window), Ok(config_dir)) =
                 (app.get_webview_window("main"), app.path().app_config_dir())
@@ -398,6 +445,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             log_client_error,
+            set_display_language,
             take_initial_workspace,
             open_workspace,
             open_workspace_path,
@@ -454,6 +502,9 @@ fn main() {
             tauri::RunEvent::Exit => {
                 app.state::<OutputFlows>().cancel_all();
                 app.state::<PtyManager>().kill_all();
+                if let Ok(mut instance) = app.state::<InstanceHandle>().0.lock() {
+                    instance.take();
+                }
                 #[cfg(any(unix, windows))]
                 if let Ok(mut control) = app.state::<Workspace>().3.lock() {
                     control.take();

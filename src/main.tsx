@@ -40,11 +40,12 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
   onMenu(event: MouseEvent<HTMLElement>, file?: FileNode): void;
   select: (path: string, additive: boolean) => void;
 }) {
+  const labels = useDisplayLanguage();
   const directory = directories[path];
-  if (!directory || directory === 'loading') return <p role="status">Loading…</p>;
+  if (!directory || directory === 'loading') return <p role="status">{labels.loading}</p>;
   if ('error' in directory) return <p role="alert">{directory.error}</p>;
   const nodes = showHidden ? directory.nodes : directory.nodes.filter(file => !file.name.startsWith('.'));
-  if (!nodes.length) return <p>Empty folder</p>;
+  if (!nodes.length) return <p>{labels.emptyFolder}</p>;
 
   return (
     <ul>
@@ -163,7 +164,12 @@ function App() {
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
     const applyTheme = () => {
-      document.documentElement.dataset.theme = resolveUiTheme(getSettings().uiTheme, media ? media.matches : true);
+      const settings = getSettings();
+      document.documentElement.dataset.theme = resolveUiTheme(settings.uiTheme, media ? media.matches : true);
+      document.documentElement.lang = settings.language;
+      if (window.__TAURI__) {
+        void invoke('set_display_language', { language: settings.language }).catch(() => undefined);
+      }
     };
     applyTheme();
     const unsubscribe = subscribeSettings(applyTheme);
@@ -174,12 +180,20 @@ function App() {
     };
   }, []);
 
-  // RL-12: コマンドライン引数でディレクトリが渡されて起動した場合は自動で開く
+  // RL-12: コマンドライン引数でディレクトリが渡されて起動した場合は自動で開き、起動中の後続要求も受け付ける
   useEffect(() => {
     if (!window.__TAURI__) return;
+    let disposed = false;
     void invoke<string | null>('take_initial_workspace')
-      .then(path => { if (path) void openFolder(path); })
+      .then(path => { if (!disposed && path) void openFolder(path); })
       .catch(() => undefined);
+    const subscription = listen<string>('workspace:open-external', ({ payload }) => {
+      if (!disposed && payload) void openFolder(payload);
+    });
+    return () => {
+      disposed = true;
+      void subscription.then(unlisten => unlisten()).catch(() => undefined);
+    };
   }, []);
 
   // Tauri / WebView 標準の右クリックメニュー（Reload 等）を抑止し、入力欄の編集メニューだけ許可する

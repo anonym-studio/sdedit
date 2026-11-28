@@ -1,4 +1,8 @@
-use crate::core::{paths::canonicalize, trusted_folders};
+use crate::core::{
+    i18n::{self, AppLanguage},
+    paths::canonicalize,
+    trusted_folders,
+};
 use crate::{core::git, Workspace};
 use std::path::PathBuf;
 use tauri::{Emitter, Manager, State};
@@ -30,6 +34,7 @@ pub(crate) fn trusted_root(workspace: &Workspace) -> Result<PathBuf, String> {
 pub(crate) async fn git_enable(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
+    lang: State<'_, AppLanguage>,
     root: PathBuf,
 ) -> Result<bool, String> {
     if active_root(&workspace)? != root {
@@ -37,10 +42,7 @@ pub(crate) async fn git_enable(
     }
     if !app
         .dialog()
-        .message(format!(
-            "Trust Git settings for this folder and remember this choice? Git settings can run local programs. You can revoke trust anytime in Settings.\n\n{}",
-            root.display()
-        ))
+        .message(i18n::confirm_git_trust(lang.is_ja(), &root))
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
     {
@@ -178,6 +180,7 @@ pub(crate) async fn git_commit(
 pub(crate) async fn git_discard(
     app: tauri::AppHandle,
     workspace: State<'_, Workspace>,
+    lang: State<'_, AppLanguage>,
     file_path: PathBuf,
     untracked: bool,
 ) -> Result<bool, String> {
@@ -188,14 +191,13 @@ pub(crate) async fn git_discard(
         tauri::async_runtime::spawn_blocking(move || git::is_untracked(&check_root, &check_path))
             .await
             .map_err(|error| error.to_string())??;
-    let action = if actually_untracked {
-        "Delete this untracked file permanently?"
-    } else {
-        "Discard all unstaged changes in this file?"
-    };
     if !app
         .dialog()
-        .message(format!("{action}\n\n{}", file_path.display()))
+        .message(i18n::confirm_git_discard(
+            lang.is_ja(),
+            actually_untracked,
+            &file_path,
+        ))
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
     {
