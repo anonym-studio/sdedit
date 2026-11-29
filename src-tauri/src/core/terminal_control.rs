@@ -11,7 +11,7 @@ use std::{
 };
 
 const MAX_TITLE_CHARS: usize = 120;
-const MAX_LIST_ENTRIES: usize = 64;
+const MAX_LIST_ENTRIES: usize = 256;
 
 pub struct TerminalControl {
     enabled: AtomicBool,
@@ -321,5 +321,12 @@ mod tests {
 
         control.remove_session("a");
         assert!(!control.is_enter_allowed("a"));
+    }
+
+    #[test]
+    fn lists_terminals_beyond_the_old_sixty_four_entry_limit() {
+        let control = TerminalControl::default();
+        let active: Vec<String> = (0..65).map(|index| format!("pane-{index:03}")).collect();
+        assert_eq!(control.list_terminals(&active).len(), 65);
     }
 }

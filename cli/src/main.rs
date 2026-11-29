@@ -59,12 +59,11 @@ fn wait_for_pane(
     target_id: &str,
     timeout: std::time::Duration,
     interval: std::time::Duration,
-    mut list_fn: impl FnMut() -> Result<Vec<sdedit_control::TerminalSummary>, String>,
+    mut status_fn: impl FnMut() -> Result<Option<sdedit_control::TerminalSummary>, String>,
 ) -> Result<(), String> {
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        let terminals = list_fn()?;
-        if terminals.iter().any(|t| t.id == target_id) {
+        if status_fn()?.is_some_and(|status| status.id == target_id) {
             return Ok(());
         }
         if std::time::Instant::now() >= deadline {
@@ -375,17 +374,28 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             status.elapsed_secs.unwrap_or(0)
         );
     } else if let Some(pane) = response.pane {
-        // B3: split で返された新 ID が実際に起動して list に現れるまで待機してから出力する
+        // B3/C3: split で返された ID が status に現れるまで待機する
         wait_for_pane(
             &pane,
             std::time::Duration::from_secs(5),
-            std::time::Duration::from_millis(50),
+            std::time::Duration::from_millis(100),
             || {
-                let res = send_request(&path, &Request::List).map_err(|e| e.to_string())?;
+                let res = send_request(
+                    &path,
+                    &Request::Status {
+                        pane: Some(pane.clone()),
+                    },
+                )
+                .map_err(|e| e.to_string())?;
                 if let Some(error) = res.error {
+                    if error == "Terminal session has ended or does not exist." {
+                        return Ok(None);
+                    }
                     return Err(error);
                 }
-                Ok(res.terminals.unwrap_or_default())
+                res.status
+                    .map(Some)
+                    .ok_or_else(|| "Missing status in response.".into())
             },
         )?;
         println!("{pane}");
@@ -405,7 +415,7 @@ fn send_request(
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     sdedit_control::write_message(&mut stream, request)?;
-    sdedit_control::read_message(stream)
+    sdedit_control::read_response(stream)
 }
 
 #[cfg(windows)]
@@ -459,15 +469,15 @@ mod tests {
             || {
                 attempts += 1;
                 if attempts < 3 {
-                    Ok(vec![])
+                    Ok(None)
                 } else {
-                    Ok(vec![sdedit_control::TerminalSummary {
+                    Ok(Some(sdedit_control::TerminalSummary {
                         id: "pane-new".into(),
                         title: "Terminal".into(),
                         allow_enter: false,
                         state: Some("running".into()),
                         elapsed_secs: Some(0),
-                    }])
+                    }))
                 }
             },
         );
@@ -478,9 +488,17 @@ mod tests {
             "never",
             Duration::from_millis(20),
             Duration::from_millis(5),
-            || Ok(vec![]),
+            || Ok(None),
         );
         assert!(timed_out.is_err());
+
+        let failed = wait_for_pane(
+            "pane-new",
+            Duration::from_millis(200),
+            Duration::from_millis(5),
+            || Err("Permission denied.".into()),
+        );
+        assert_eq!(failed.unwrap_err(), "Permission denied.");
     }
 
     #[test]

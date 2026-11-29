@@ -1,4 +1,4 @@
-use crate::{decode_message, encode_message, Request, Response, MAX_MESSAGE};
+use crate::{decode_message, encode_message, Request, Response, MAX_MESSAGE, MAX_RESPONSE};
 use std::{
     ffi::{c_void, OsStr},
     io,
@@ -50,9 +50,10 @@ pub fn request(path: &OsStr, request: &Request) -> io::Result<Response> {
                         Err(error) => return Err(error),
                     }
                 };
-                pipe.write_all(&encode_message(request)?).await?;
+                pipe.write_all(&encode_message(request, MAX_MESSAGE)?)
+                    .await?;
                 let mut line = Vec::new();
-                BufReader::new((&mut pipe).take(MAX_MESSAGE))
+                BufReader::new((&mut pipe).take(MAX_RESPONSE))
                     .read_until(b'\n', &mut line)
                     .await?;
                 decode_message(line)
@@ -74,7 +75,8 @@ pub async fn serve(
             Ok(request) => handle(request, None),
             Err(error) => Response::err(error.to_string()),
         };
-        pipe.write_all(&encode_message(&response)?).await
+        pipe.write_all(&encode_message(&response, MAX_RESPONSE)?)
+            .await
     })
     .await?
 }
@@ -149,7 +151,7 @@ impl PipeSecurity {
             ServerOptions::new()
                 .first_pipe_instance(first)
                 .reject_remote_clients(true)
-                .out_buffer_size(MAX_MESSAGE as u32)
+                .out_buffer_size(MAX_RESPONSE as u32)
                 .in_buffer_size(MAX_MESSAGE as u32)
                 .create_with_security_attributes_raw(
                     path,
