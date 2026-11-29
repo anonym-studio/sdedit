@@ -1,14 +1,16 @@
 import { useRef } from 'react';
+import { useDisplayLanguage } from '../../services/displayLanguage';
 
 const minimum = 130;
 const maximum = 360;
 
 export function SidebarResize({ width, onResize }: { width: number; onResize: (width: number) => void }) {
+  const labels = useDisplayLanguage();
   const drag = useRef<{ x: number; width: number } | null>(null);
   const resize = (value: number) => onResize(Math.max(minimum, Math.min(maximum, value)));
 
   return (
-    <div className="sidebar-resize" role="separator" aria-label="Resize Explorer"
+    <div className="sidebar-resize" role="separator" aria-label={labels.resizeExplorer}
       aria-orientation="vertical" aria-controls="explorer" aria-valuemin={minimum}
       aria-valuemax={maximum} aria-valuenow={width} tabIndex={0}
       onPointerDown={event => {

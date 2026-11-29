@@ -370,6 +370,13 @@ const english = {
   removeFromRecent: 'Remove from Recent',
   moveTabToGroup: 'Move to Tab Group',
   moveTabToGroupTerminalUnsupported: 'Move to Tab Group (Terminals not supported)',
+  explorerActions: 'Explorer actions',
+  workspaceActions: 'Workspace actions',
+  terminalDetails: 'Terminal details',
+  resizeExplorer: 'Resize Explorer',
+  terminalBell: 'Terminal bell',
+  terminalNotification: 'Terminal notification',
+  commandExitedWithCode: 'Command exited with code {code}',
 };
 
 export type DisplayLabelKey = keyof typeof english;
@@ -743,6 +750,13 @@ const japanese: Record<DisplayLabelKey, string> = {
   removeFromRecent: '一覧から削除',
   moveTabToGroup: '別のタブグループへ移動',
   moveTabToGroupTerminalUnsupported: '別のタブグループへ移動（端末は非対応）',
+  explorerActions: 'エクスプローラー操作',
+  workspaceActions: 'ワークスペース操作',
+  terminalDetails: '端末の詳細',
+  resizeExplorer: 'エクスプローラーの幅を変更',
+  terminalBell: '端末ベル',
+  terminalNotification: '端末通知',
+  commandExitedWithCode: 'コマンドがコード {code} で終了しました',
 };
 
 export function getDisplayLanguage() {

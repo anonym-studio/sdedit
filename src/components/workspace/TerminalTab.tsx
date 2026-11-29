@@ -1,4 +1,4 @@
-import { useDisplayLanguage } from '../../services/displayLanguage';
+import { getDisplayLanguage, useDisplayLanguage } from '../../services/displayLanguage';
 import { formatShortcut, getEffectiveShortcut, matchesAppShortcut, type AppCommandId } from '../../services/keybindingService';
 import { getSettings, subscribeSettings } from '../../services/settings';
 import { terminalThemes } from '../../services/editorThemes';
@@ -503,7 +503,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     resize.observe(element);
     const controlNotice = window.__TAURI__ && listen<Attention & { pane: string }>(
       'control:terminal-notify', ({ payload }) => {
-        if (!disposed && payload.pane === sessionId) notify(payload.kind, payload.message || 'Terminal notification');
+        if (!disposed && payload.pane === sessionId) notify(payload.kind, payload.message || getDisplayLanguage().terminalNotification);
       },
     ).catch(() => undefined);
 
@@ -517,23 +517,23 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     ).catch(() => undefined);
 
     const subscriptions = [
-      terminal.onBell(() => notify('notice', 'Terminal bell')),
+      terminal.onBell(() => notify('notice', getDisplayLanguage().terminalBell)),
       terminal.parser.registerOscHandler(9, message => {
         if (message.startsWith('9;')) reportWindowsCwd(message.slice(2).replace(/^"(.*)"$/, '$1'));
-        else if (!message.startsWith('4;')) notify('notice', message.trim() || 'Terminal notification');
+        else if (!message.startsWith('4;')) notify('notice', message.trim() || getDisplayLanguage().terminalNotification);
         return true;
       }),
       terminal.parser.registerOscHandler(133, data => {
         const status = /^D;(\d+)(?:;|$)/.exec(data);
         if (status) {
           const code = Number(status[1]);
-          notify(code ? 'error' : 'completed', `Command exited with code ${code}`);
+          notify(code ? 'error' : 'completed', getDisplayLanguage().commandExitedWithCode.replace('{code}', String(code)));
         }
         return false;
       }),
       terminal.parser.registerOscHandler(777, data => {
         const [command, ...parts] = data.split(';');
-        if (command === 'notify') notify('notice', parts.filter(Boolean).join(' · ') || 'Terminal notification');
+        if (command === 'notify') notify('notice', parts.filter(Boolean).join(' · ') || getDisplayLanguage().terminalNotification);
         return true;
       }),
       terminalLinkProvider(terminal, target => {
@@ -764,7 +764,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       </div>
     )}
     {(terminalStatus || allowEnter || details?.gitWorktree || details?.gitBranch || Boolean(details?.ports?.length)) &&
-      <div className="terminal-details" aria-label="Terminal details">
+      <div className="terminal-details" aria-label={labels.terminalDetails}>
         {terminalStatus && (
           <span
             className="terminal-state-badge"

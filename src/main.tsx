@@ -819,7 +819,7 @@ function App() {
             }}>
             <div className="explorer-header">
               <h2>{labels.explorer}</h2>
-              <div className="explorer-actions" role="group" aria-label="Explorer actions">
+              <div className="explorer-actions" role="group" aria-label={labels.explorerActions}>
                 <button className="icon-button" title={shortcutTooltip(labels.newFile, 'new-file', mac)} aria-label={labels.newFile} aria-keyshortcuts={ariaShortcut('new-file', mac)} onClick={() => beginCreate('file')}><FilePlus2 aria-hidden="true" /></button>
                 <button className="icon-button" title={shortcutTooltip(labels.newFolder, 'new-folder', mac)} aria-label={labels.newFolder} aria-keyshortcuts={ariaShortcut('new-folder', mac)} onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
               </div>

@@ -1380,7 +1380,7 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
 
   return (
     <main>
-      <div className="workspace-actions" role="group" aria-label="Workspace actions">
+      <div className="workspace-actions" role="group" aria-label={labels.workspaceActions}>
         {root && <>
           <button className="terminal-button" title={shortcutTooltip(labels.terminal, 'terminal', mac)} aria-label={labels.terminal} aria-keyshortcuts={ariaShortcut('terminal', mac)} disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>{labels.terminal}</span></button>
           <button className="icon-button" title={shortcutTooltip(labels.search, 'search', mac)} aria-label={labels.search} aria-keyshortcuts={ariaShortcut('search', mac)} disabled={!api}
