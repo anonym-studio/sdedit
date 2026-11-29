@@ -7,6 +7,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
 import { copyLineDown, indentWithTab } from '@codemirror/commands';
 import { EditorView, keymap } from '@codemirror/view';
+import { openSearchPanel } from '@codemirror/search';
 import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
@@ -161,6 +162,38 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       if (isCurrent()) setLanguageMessage(errorMessage(error));
     }
   }
+
+  useEffect(() => {
+    const onPanelAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ panelId?: string; action?: string }>).detail;
+      if (!detail || detail.panelId !== api.id) return;
+      switch (detail.action) {
+        case 'find':
+          if (view.current) {
+            view.current.focus();
+            openSearchPanel(view.current);
+          }
+          break;
+        case 'rename-symbol':
+          if (service) startRename();
+          break;
+        case 'format-document':
+          if (service) void performLanguageAction('format');
+          break;
+        case 'quick-fix':
+          if (service) void requestQuickFixes();
+          break;
+        case 'go-to-definition':
+          if (service) void performLanguageAction('definition');
+          break;
+        case 'find-references':
+          if (service) void performLanguageAction('references');
+          break;
+      }
+    };
+    window.addEventListener('sdedit:panel-action', onPanelAction);
+    return () => window.removeEventListener('sdedit:panel-action', onPanelAction);
+  });
 
   useEffect(() => {
     if (!snapshot.loaded || !host.current) return;

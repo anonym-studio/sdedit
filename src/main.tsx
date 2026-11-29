@@ -386,6 +386,11 @@ function App() {
 
   useEffect(() => {
     if (!window.__TAURI__) return;
+    void invoke('set_recent_folders', { folders: recentFolders }).catch(() => undefined);
+  }, [recentFolders]);
+
+  useEffect(() => {
+    if (!window.__TAURI__) return;
     let disposed = false;
     const subscription = listen<string>('desktop:menu-action', ({ payload }) => {
       if (disposed || paletteOpen) return;
@@ -396,9 +401,23 @@ function App() {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
     };
-  }, [root, choosing, createEntry, quickOpen, paletteOpen]);
+  }, [root, choosing, createEntry, quickOpen, paletteOpen, recentFolders]);
+
+  function openHelpPage(path: string) {
+    const lang = getSettings().language === 'ja' ? 'ja' : 'en';
+    const url = path.startsWith('https://')
+      ? path
+      : `https://anonym-studio.github.io/sdedit/${lang}/${path}`;
+    void invoke('open_http_url', { url }).catch(error => setError(errorMessage(error)));
+  }
 
   function runCommand(id: string) {
+    if (id.startsWith('recent-folder:')) {
+      const index = Number(id.slice('recent-folder:'.length));
+      const target = Number.isInteger(index) ? recentFolders[index] : undefined;
+      if (target && !choosing) void openFolder(target);
+      return;
+    }
     if (id === 'open-folder') { if (!choosing) void chooseFolder(); }
     else if (id === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
     else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
@@ -406,6 +425,7 @@ function App() {
     else if (id === 'toggle-status-bar') { updateSettings({ showStatusBar: !getSettings().showStatusBar }); }
     else if (id === 'toggle-word-wrap') { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); }
     else if (id === 'toggle-whitespace') { updateSettings({ editorRenderWhitespace: !getSettings().editorRenderWhitespace }); }
+    else if (id === 'toggle-indent-guides') { updateSettings({ editorIndentGuides: !getSettings().editorIndentGuides }); }
     else if (id === 'zoom-in') {
       const [min, max] = terminalSettingLimits.editorFontSize;
       updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize + 1)) });
@@ -414,7 +434,13 @@ function App() {
       updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize - 1)) });
     } else if (id === 'zoom-reset') {
       updateSettings({ editorFontSize: 13 });
-    } else if (id === 'about') { setAboutOpen(true); }
+    } else if (id === 'help-manual') { openHelpPage('manual/'); }
+    else if (id === 'help-shortcuts') { openHelpPage('manual/shortcuts/'); }
+    else if (id === 'help-limitations') { openHelpPage('manual/limitations/'); }
+    else if (id === 'help-releases') { openHelpPage('https://github.com/anonym-studio/sdedit/releases/latest'); }
+    else if (id === 'help-report-issue') { openHelpPage('https://github.com/anonym-studio/sdedit/issues'); }
+    else if (id === 'help-error-log') { void invoke('reveal_error_log').catch(error => setError(errorMessage(error))); }
+    else if (id === 'about') { setAboutOpen(true); }
     else if (id === 'install-agent-skill') { setSkillDialogOpen(true); }
     else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {

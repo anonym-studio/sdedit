@@ -657,6 +657,26 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     panels[nextIndex]?.api.setActive();
   }
 
+  function splitTerminal(direction: 'right' | 'below') {
+    if (!api || !root) return;
+    const reference = api.activePanel;
+    if (!reference) {
+      addTab('terminal');
+      return;
+    }
+    const cwd = reference.params?.restoreCwd ?? reference.params?.cwd ?? root;
+    if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+    api.addPanel({
+      tabComponent: 'workspace',
+      id: String(++nextId.current),
+      component: 'terminal',
+      title: titles.terminal,
+      renderer: 'always',
+      position: { referencePanel: reference.id, direction },
+      params: panelParams('terminal', cwd),
+    });
+  }
+
   function runMenuAction(action: string) {
     if (!api) return;
     const panel = api.activePanel;
@@ -689,6 +709,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           if (document.getSnapshot().dirty) void document.save();
         }
         break;
+      case 'reveal-active-file': {
+        const activePath: string | undefined = panel?.params?.file?.path ?? panel?.params?.path;
+        if (activePath) void invoke('fs_reveal_in_os', { path: activePath }).catch(() => undefined);
+        break;
+      }
       case 'close-tab': if (panel) void closePanel(panel.api, api, panel.params?.file); break;
       case 'navigate-back': {
         const target = history.back();
@@ -700,14 +725,33 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         if (target) openFile({ path: target.path, name: target.name }, false, target.line ? { line: target.line, column: target.column ?? 1 } : undefined, undefined, undefined, false);
         break;
       }
+      case 'split-left': split('left'); break;
       case 'split-right': split('right'); break;
+      case 'split-above': split('above'); break;
       case 'split-below': split('below'); break;
+      case 'split-terminal-right': splitTerminal('right'); break;
+      case 'split-terminal-below': splitTerminal('below'); break;
       case 'previous-pane': focusAdjacentPane(true); break;
       case 'next-pane': focusAdjacentPane(false); break;
+      case 'previous-tab': focusAdjacentTab(true); break;
+      case 'next-tab': focusAdjacentTab(false); break;
       case 'zoom-pane': toggleMaximize(); break;
       case 'next-attention': nextAttention(); break;
       case 'terminal-status': if (root) addTab('terminals'); break;
       case 'settings': addTab('settings'); break;
+      case 'find':
+      case 'rename-symbol':
+      case 'format-document':
+      case 'quick-fix':
+      case 'go-to-definition':
+      case 'find-references':
+      case 'terminal-find':
+      case 'rename-terminal':
+      case 'clear-scrollback':
+        if (panel) {
+          window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: panel.id, action } }));
+        }
+        break;
       case 'terminal': case 'search': case 'diff': case 'problems': case 'output':
         if (root) addTab(action);
         break;

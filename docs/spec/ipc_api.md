@@ -79,7 +79,9 @@ type SavedWorkspace = {
 | `open_workspace_path` | `{ path }` | `string \| null` | 指定パスの既存ディレクトリをワークスペースとして開く（最近のフォルダー一覧等から使用）。切り替え時に旧ルートの PTY を終了し、監視対象を更新する |
 | `get_app_info` | `{}` | `{ version, os, arch, logPath }` | アプリのバージョン・OS・アーキテクチャ・エラーログ保存先を返す |
 | `log_client_error` | `{ source, message }` | `string` | 画面の未捕捉例外をサニタイズしてアプリログファイルへ追記（1 MiB でローテーション）し、ログパスを返す |
+| `reveal_error_log` | `{}` | `void` | アプリのエラーログファイル（未作成時はログディレクトリを作成してその場所）を OS のファイルマネージャーで表示する（MN1） |
 | `set_display_language` | `{ language }` | `void` | 表示言語（`en` / `ja`）を Rust 側へ反映し、ネイティブメニューと確認ダイアログの文言を切り替える（ST-03） |
+| `set_recent_folders` | `{ folders }` | `void` | 最近開いたフォルダー一覧（最大8件）を Rust 側へ反映し、ネイティブメニューの「最近開いたフォルダー」子メニューを更新する（MN1） |
 | `set_terminal_control_enabled` | `{ enabled }` | `void` | `wsctl` による端末間操作（`list` / `split` / `send`）の有効・無効を切り替える（AG-05） |
 | `set_terminal_allow_enter` | `{ sessionId, allow }` | `void` | 指定端末タブへの `wsctl send --enter` 許可を切り替える（保存せず、終了・再起動で解除）（AG-05） |
 | `set_terminal_title` | `{ sessionId, title, isCustom }` | `void` | タブ名と利用者が付けた名前かどうかを Rust 側へ同期する。`list` はどちらも表示し、`send --to` は利用者が付けた名前だけを対象にする（C1） |

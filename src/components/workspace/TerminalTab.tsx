@@ -601,6 +601,30 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     };
   }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout, params.openSource, params.attention, params.launch]);
 
+  useEffect(() => {
+    const onPanelAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ panelId?: string; action?: string }>).detail;
+      if (!detail || detail.panelId !== api.id) return;
+      switch (detail.action) {
+        case 'find':
+        case 'terminal-find':
+          setSearchOpen(true);
+          requestAnimationFrame(() => searchInputRef.current?.focus());
+          break;
+        case 'rename-terminal':
+          setRenameDraft(customTitleRef.current);
+          setRenameOpen(true);
+          requestAnimationFrame(() => renameInputRef.current?.focus());
+          break;
+        case 'clear-scrollback':
+          terminalRef.current?.clear();
+          break;
+      }
+    };
+    window.addEventListener('sdedit:panel-action', onPanelAction);
+    return () => window.removeEventListener('sdedit:panel-action', onPanelAction);
+  }, [api.id]);
+
   return <div className="terminal-panel" data-attention={attention?.kind} onKeyDown={event => {
     const mac = /Mac/.test(navigator.platform);
     if (matchesAppShortcut(event.nativeEvent, 'terminal-find', mac)) {

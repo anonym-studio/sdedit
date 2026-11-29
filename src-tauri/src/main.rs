@@ -89,6 +89,21 @@ struct InitialWorkspace(Mutex<Option<PathBuf>>);
 #[derive(Default)]
 struct InstanceHandle(Mutex<Option<core::instance_lock::InstanceServer>>);
 
+#[derive(Default)]
+struct AppRecentFolders(Mutex<Vec<String>>);
+
+fn rebuild_app_menu(
+    app: &tauri::AppHandle,
+    lang: &AppLanguage,
+    recent: &AppRecentFolders,
+) -> Result<(), String> {
+    let folders = recent.0.lock().map_err(|error| error.to_string())?.clone();
+    let menu =
+        desktop_menu::build_menu(app, lang.is_ja(), &folders).map_err(|error| error.to_string())?;
+    app.set_menu(menu).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 fn take_initial_workspace(initial: State<'_, InitialWorkspace>) -> Result<Option<PathBuf>, String> {
     Ok(initial.0.lock().map_err(|error| error.to_string())?.take())
@@ -116,16 +131,70 @@ fn log_client_error(
 }
 
 #[tauri::command]
+async fn reveal_error_log(app: tauri::AppHandle) -> Result<(), String> {
+    let log_dir = app_log_dir(&app)?;
+    std::fs::create_dir_all(&log_dir).map_err(|error| error.to_string())?;
+    let log_file = core::error_log::log_file_path(&log_dir);
+    let target = if log_file.exists() { log_file } else { log_dir };
+    #[cfg(target_os = "macos")]
+    {
+        let mut command = std::process::Command::new("/usr/bin/open");
+        if target.is_file() {
+            command.arg("-R");
+        }
+        command.arg(&target);
+        command.spawn().map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        let mut command = std::process::Command::new("explorer.exe");
+        if target.is_dir() {
+            command.arg(&target);
+        } else {
+            let mut arg = std::ffi::OsString::from("/select,");
+            arg.push(&target);
+            command.arg(arg);
+        }
+        command.spawn().map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let directory = if target.is_dir() {
+            target.as_path()
+        } else {
+            target.parent().unwrap_or(target.as_path())
+        };
+        open::that_detached(directory).map_err(|error| error.to_string())
+    }
+}
+
+#[tauri::command]
 fn set_display_language(
     app: tauri::AppHandle,
     lang: State<'_, AppLanguage>,
+    recent: State<'_, AppRecentFolders>,
     language: String,
 ) -> Result<(), String> {
     lang.set(&language);
-    let menu =
-        desktop_menu::build_for_language(&app, lang.is_ja()).map_err(|error| error.to_string())?;
-    app.set_menu(menu).map_err(|error| error.to_string())?;
-    Ok(())
+    rebuild_app_menu(&app, &lang, &recent)
+}
+
+#[tauri::command]
+fn set_recent_folders(
+    app: tauri::AppHandle,
+    lang: State<'_, AppLanguage>,
+    recent: State<'_, AppRecentFolders>,
+    folders: Vec<String>,
+) -> Result<(), String> {
+    let trimmed: Vec<String> = folders
+        .into_iter()
+        .filter(|path| !path.trim().is_empty())
+        .take(desktop_menu::MAX_RECENT_FOLDERS)
+        .collect();
+    *recent.0.lock().map_err(|error| error.to_string())? = trimmed;
+    rebuild_app_menu(&app, &lang, &recent)
 }
 
 #[tauri::command]
@@ -591,6 +660,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(Workspace::default())
         .manage(AppLanguage::default())
+        .manage(AppRecentFolders::default())
         .manage(InitialWorkspace(Mutex::new(initial_dir)))
         .manage(InstanceHandle::default())
         .manage(PtyManager::default())
@@ -665,7 +735,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             log_client_error,
+            reveal_error_log,
             set_display_language,
+            set_recent_folders,
             set_terminal_control_enabled,
             set_terminal_allow_enter,
             set_terminal_title,
