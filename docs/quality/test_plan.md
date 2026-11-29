@@ -49,7 +49,7 @@
 | `core/paths.rs` | 1 | Windows の UNC 表記の判定 |
 | `cli` | 1 | メッセージ長の上限 |
 | `tests/editorDocument.test.mjs` | 6 | 行差分、外部変更、競合、保存時の整形、名前変更 |
-| `tests/keybindingService.test.mjs` | 6 | ペイン操作とショートカットの判定 |
+| `tests/keybindingService.test.mjs` | 9 | ペイン操作、コマンド定義、ショートカットの判定 |
 | `tests/editorMeta.test.mjs` | 5 | 言語名、インデント、行指定の解析 |
 | `tests/settings.test.mjs`、`terminalPaste.test.mjs` | 各3 | 設定の検証、貼り付けの確認文と制御文字 |
 | `tests/editorConfig.test.mjs`、`languageService.test.mjs`、`pluginRegistry.test.mjs`、`workspaceChanges.test.mjs` | 各2 | `.editorconfig`、ワーカーの終了と再試行、権限、変更の分類 |

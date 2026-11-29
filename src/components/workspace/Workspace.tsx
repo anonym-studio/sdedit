@@ -1,4 +1,4 @@
-import { adjacentTabIndex, canHandleKey, matchesCommandShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
+import { adjacentTabIndex, canHandleKey, matchesAppShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { clearEditorConfigCache } from '../../services/editorConfig';
 import { NavigationHistory } from '../../services/navigationHistory';
@@ -702,11 +702,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       const paneShortcut = api?.activePanel
         ? matchPaneShortcut(event, mac, getSettings().terminalPaneShortcuts)
         : undefined;
-      if (root && matchesCommandShortcut(event, 'search', mac) && canHandleKey(event, { terminalIntercept: mac })) {
+      if (root && matchesAppShortcut(event, 'search', mac) && canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         addTab('search');
-      } else if (matchesCommandShortcut(event, 'next-attention', mac) && unread.size && canHandleKey(event, { terminalIntercept: true })) {
+      } else if (matchesAppShortcut(event, 'next-attention', mac) && unread.size && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         nextAttention();
@@ -715,31 +715,31 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.stopPropagation();
         if (paneShortcut.action === 'split') split(paneShortcut.direction);
         else focusAdjacentPane(paneShortcut.action === 'previous-pane');
-      } else if (matchesCommandShortcut(event, 'zoom-pane', mac) && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
+      } else if (matchesAppShortcut(event, 'zoom-pane', mac) && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         toggleMaximize();
-      } else if (matchesCommandShortcut(event, 'toggle-explorer', mac) && toggleSidebar &&
+      } else if (matchesAppShortcut(event, 'toggle-explorer', mac) && toggleSidebar &&
         canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         toggleSidebar();
-      } else if (matchesCommandShortcut(event, 'close-tab', mac) && api?.activePanel &&
+      } else if (matchesAppShortcut(event, 'close-tab', mac) && api?.activePanel &&
         canHandleKey(event, { terminalIntercept: false })) {
         event.preventDefault();
         event.stopPropagation();
         void closePanel(api.activePanel.api, api, api.activePanel.params?.file);
-      } else if (matchesCommandShortcut(event, 'save-all', mac) && root &&
+      } else if (matchesAppShortcut(event, 'save-all', mac) && root &&
         canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         runMenuAction('save-all');
-      } else if ((mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyN' && root &&
+      } else if (matchesAppShortcut(event, 'new-file', mac) && root &&
         canHandleKey(event, { terminalIntercept: false })) {
         event.preventDefault();
         event.stopPropagation();
         runMenuAction('new-file');
-      } else if ((mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && event.shiftKey && event.code === 'KeyS' && api?.activePanel?.params?.file &&
+      } else if (matchesAppShortcut(event, 'save-as', mac) && api?.activePanel?.params?.file &&
         canHandleKey(event, { terminalIntercept: false })) {
         event.preventDefault();
         event.stopPropagation();

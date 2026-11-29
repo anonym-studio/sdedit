@@ -1,4 +1,5 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { editorKeybindingDefaults, matchesAppShortcut } from '../../services/keybindingService';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { RefreshCw, Save } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -260,15 +261,15 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
         extensions: [
           keymap.of([
             indentWithTab,
-            { key: 'Mod-s', run: () => { void saveDocument(); return true; } },
-            { key: 'Mod-Shift-d', run: copyLineDown },
-            { key: 'Alt-z', run: () => { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); return true; } },
+            { key: editorKeybindingDefaults.save, run: () => { void saveDocument(); return true; } },
+            { key: editorKeybindingDefaults['duplicate-line'], run: copyLineDown },
+            { key: editorKeybindingDefaults['toggle-word-wrap'], run: () => { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); return true; } },
             ...(service ? [
-              { key: 'F2', run: () => { startRename(); return true; } },
-              { key: 'F12', run: () => { void performLanguageAction('definition'); return true; } },
-              { key: 'Shift-F12', run: () => { void performLanguageAction('references'); return true; } },
-              { key: 'Alt-Shift-f', run: () => { void performLanguageAction('format'); return true; } },
-              { key: 'Mod-.', run: () => { void requestQuickFixes(); return true; } },
+              { key: editorKeybindingDefaults['rename-symbol'], run: () => { startRename(); return true; } },
+              { key: editorKeybindingDefaults['go-to-definition'], run: () => { void performLanguageAction('definition'); return true; } },
+              { key: editorKeybindingDefaults['find-references'], run: () => { void performLanguageAction('references'); return true; } },
+              { key: editorKeybindingDefaults['format-document'], run: () => { void performLanguageAction('format'); return true; } },
+              { key: editorKeybindingDefaults['quick-fix'], run: () => { void requestQuickFixes(); return true; } },
             ] : []),
           ]),
           basicSetup, gitGutter(labels.revertChange, () => file.getSnapshot().readOnly), rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), guides.of(readGuides(currentIndent)), language.of([]),
@@ -434,7 +435,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   }, [file, snapshot.loaded, snapshot.readOnly, snapshot.dirty, snapshot.diskChanged, snapshot.saving, snapshot.content]);
 
   return <div className="editor-panel" onKeyDown={event => {
-    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key === 's' && !event.defaultPrevented) {
+    if (matchesAppShortcut(event.nativeEvent, 'save', /Mac/.test(navigator.platform))) {
       event.preventDefault();
       void saveDocument();
     }

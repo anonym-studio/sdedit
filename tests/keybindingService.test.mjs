@@ -4,11 +4,16 @@ import {
   adjacentTabIndex,
   captureCommandCombo,
   detectShortcutConflicts,
+  getCommandShortcuts,
+  getDefaultShortcut,
+  matchesAppShortcut,
   matchesCommandShortcut,
+  matchesFixedShortcut,
   matchNavigationShortcut,
   matchPaneShortcut,
   matchTabSwitchShortcut,
   matchZoomShortcut,
+  paletteCommands,
 } from '../src/services/keybindingService.ts';
 
 function keyEvent(overrides = {}) {
@@ -50,6 +55,23 @@ test('terminal focus allows pane split and navigation shortcuts by default', () 
     matchPaneShortcut(keyEvent({ key: 'PageDown', altKey: true, target: terminalTarget }), false),
     { action: 'next-pane' },
   );
+});
+
+test('palette command definitions have unique IDs and platform defaults (KB1)', () => {
+  const ids = paletteCommands.map(command => command.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(ids[0], 'open-folder');
+  assert.equal(paletteCommands.filter(command => command.availability === 'global').length, 11);
+  assert.equal(getDefaultShortcut('save-as', true), 'Meta+Shift+KeyS');
+  assert.equal(getDefaultShortcut('go-to-line', true), 'Control+KeyG');
+  assert.equal(getDefaultShortcut('terminal-find', false), null);
+  assert.deepEqual(getCommandShortcuts(), {
+    'quick-open': 'P', palette: 'Shift+P', search: 'Shift+F',
+    'next-attention': 'Shift+J', 'zoom-pane': 'Shift+M',
+    'toggle-explorer': 'B', 'close-tab': 'W', 'save-all': 'Alt+S',
+  });
+  assert.equal(matchesAppShortcut(keyEvent({ code: 'KeyN', metaKey: true }), 'new-file', true), true);
+  assert.equal(matchesAppShortcut(keyEvent({ code: 'KeyN', metaKey: true, isComposing: true }), 'new-file', true), false);
 });
 
 test('terminal pane shortcuts can be disabled to pass keys through to the shell', () => {
@@ -167,4 +189,16 @@ test('captureCommandCombo and detectShortcutConflicts catch reserved and duplica
   assert.deepEqual(conflicts.palette, ['quick-open']);
   assert.deepEqual(conflicts.search, ['Redo']);
   assert.equal(conflicts['zoom-pane'], undefined);
+});
+
+test('fixed app shortcuts use physical keys and preserve platform and composition behavior (KB1)', () => {
+  const macSave = keyEvent({ code: 'KeyS', metaKey: true });
+  assert.equal(matchesFixedShortcut(macSave, 'save', true), true);
+  assert.equal(matchesFixedShortcut(macSave, 'save', false), true);
+  assert.equal(matchesFixedShortcut(keyEvent({ code: 'KeyS', ctrlKey: true }), 'save', true), true);
+  assert.equal(matchesFixedShortcut(keyEvent({ code: 'KeyS', metaKey: true, shiftKey: true }), 'save-as', true), true);
+  assert.equal(matchesFixedShortcut(keyEvent({ code: 'KeyF', ctrlKey: true }), 'terminal-find', false), false);
+  assert.equal(matchesFixedShortcut({ ...macSave, isComposing: true }, 'save', true), false);
+  assert.equal(matchesFixedShortcut({ ...macSave, altKey: true }, 'save', true), false);
+  assert.equal(matchesFixedShortcut(keyEvent({ code: 'KeyG', ctrlKey: true }), 'go-to-line', true), true);
 });

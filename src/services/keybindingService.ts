@@ -1,3 +1,5 @@
+import type { DisplayLabelKey } from './displayLanguage';
+
 type KeybindingScope = {
   terminalIntercept?: boolean;
   editor?: boolean;
@@ -20,6 +22,109 @@ export type PaneKeyEventLike = KeyEventLike & {
 };
 
 export type PaneDirection = 'left' | 'right' | 'above' | 'below';
+
+// CodeMirror のアプリ独自操作。エディタ標準の keymap より先に登録する。
+export const editorKeybindingDefaults = {
+  save: 'Mod-s',
+  'duplicate-line': 'Mod-Shift-d',
+  'toggle-word-wrap': 'Alt-z',
+  'rename-symbol': 'F2',
+  'go-to-definition': 'F12',
+  'find-references': 'Shift-F12',
+  'format-document': 'Alt-Shift-f',
+  'quick-fix': 'Mod-.',
+} as const;
+
+export type CommandCategory = 'file' | 'edit' | 'view' | 'navigate' | 'terminal' | 'help';
+export type CommandAvailability = 'global' | 'workspace';
+export type TerminalShortcutHandling = 'never' | 'mac' | 'always' | 'setting';
+
+// The order is also the order shown by the command palette. The labels are
+// localized by the same IDs in displayLanguage.ts.
+export const paletteCommands = [
+  { id: 'open-folder', category: 'file', availability: 'global' },
+  { id: 'settings', category: 'file', availability: 'global' },
+  { id: 'restore-closed-tab', category: 'file', availability: 'global' },
+  { id: 'toggle-status-bar', category: 'view', availability: 'global' },
+  { id: 'toggle-word-wrap', category: 'view', availability: 'global' },
+  { id: 'toggle-whitespace', category: 'view', availability: 'global' },
+  { id: 'zoom-in', category: 'view', availability: 'global', mac: 'Meta+Equal', other: 'Control+Equal' },
+  { id: 'zoom-out', category: 'view', availability: 'global', mac: 'Meta+Minus', other: 'Control+Minus' },
+  { id: 'zoom-reset', category: 'view', availability: 'global', mac: 'Meta+Digit0', other: 'Control+Digit0' },
+  { id: 'install-agent-skill', category: 'help', availability: 'global' },
+  { id: 'about', category: 'help', availability: 'global' },
+  { id: 'new-file', category: 'file', availability: 'workspace', mac: 'Meta+KeyN', other: 'Control+KeyN', terminal: 'never' },
+  { id: 'quick-open', category: 'file', availability: 'workspace', mac: 'Meta+KeyP', other: 'Control+KeyP', terminal: 'mac' },
+  { id: 'toggle-explorer', category: 'view', availability: 'workspace', mac: 'Meta+KeyB', other: 'Control+KeyB', terminal: 'mac' },
+  { id: 'terminal', category: 'terminal', availability: 'workspace' },
+  { id: 'terminal-status', category: 'terminal', availability: 'workspace' },
+  { id: 'next-attention', category: 'terminal', availability: 'workspace', mac: 'Meta+Shift+KeyJ', other: 'Control+Shift+KeyJ', terminal: 'always' },
+  { id: 'search', category: 'file', availability: 'workspace', mac: 'Meta+Shift+KeyF', other: 'Control+Shift+KeyF', terminal: 'mac' },
+  { id: 'diff', category: 'view', availability: 'workspace' },
+  { id: 'problems', category: 'view', availability: 'workspace' },
+  { id: 'output', category: 'view', availability: 'workspace' },
+  { id: 'save', category: 'file', availability: 'workspace', mac: 'Meta+KeyS', other: 'Control+KeyS', terminal: 'never' },
+  { id: 'save-as', category: 'file', availability: 'workspace', mac: 'Meta+Shift+KeyS', other: 'Control+Shift+KeyS', terminal: 'never' },
+  { id: 'save-all', category: 'file', availability: 'workspace', mac: 'Meta+Alt+KeyS', other: 'Control+Alt+KeyS', terminal: 'mac' },
+  { id: 'go-to-line', category: 'navigate', availability: 'workspace', mac: 'Control+KeyG', other: 'Control+KeyG', terminal: 'never' },
+  { id: 'navigate-back', category: 'navigate', availability: 'workspace', mac: 'Control+Minus', other: 'Alt+ArrowLeft', terminal: 'never' },
+  { id: 'navigate-forward', category: 'navigate', availability: 'workspace', mac: 'Control+Shift+Minus', other: 'Alt+ArrowRight', terminal: 'never' },
+  { id: 'close-tab', category: 'file', availability: 'workspace', mac: 'Meta+KeyW', other: 'Control+KeyW', terminal: 'never' },
+  { id: 'split-right', category: 'view', availability: 'workspace', mac: 'Alt+Shift+ArrowRight', other: 'Alt+Shift+ArrowRight', terminal: 'setting' },
+  { id: 'split-below', category: 'view', availability: 'workspace', mac: 'Alt+Shift+ArrowDown', other: 'Alt+Shift+ArrowDown', terminal: 'setting' },
+  { id: 'previous-pane', category: 'navigate', availability: 'workspace', mac: 'Alt+PageUp', other: 'Alt+PageUp', terminal: 'setting' },
+  { id: 'next-pane', category: 'navigate', availability: 'workspace', mac: 'Alt+PageDown', other: 'Alt+PageDown', terminal: 'setting' },
+  { id: 'zoom-pane', category: 'view', availability: 'workspace', mac: 'Meta+Shift+KeyM', other: 'Control+Shift+KeyM', terminal: 'always' },
+] as const satisfies readonly { id: DisplayLabelKey; category: CommandCategory; availability: CommandAvailability; mac?: string; other?: string; terminal?: TerminalShortcutHandling }[];
+
+export type PaletteCommandId = (typeof paletteCommands)[number]['id'];
+
+// These commands run inside an editor or terminal and are not shown in the
+// workspace command palette yet. Their labels use the listed displayLanguage keys.
+export const embeddedCommands = [
+  { id: 'palette', labelKey: 'palette', category: 'navigate', scope: 'global', mac: 'Meta+Shift+KeyP', other: 'Control+Shift+KeyP' },
+  { id: 'terminal-find', labelKey: 'findInTerminal', category: 'terminal', scope: 'terminal', mac: 'Meta+KeyF' },
+  { id: 'duplicate-line', labelKey: 'duplicateLine', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['duplicate-line'] },
+  { id: 'rename-symbol', labelKey: 'renameSymbol', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['rename-symbol'] },
+  { id: 'go-to-definition', labelKey: 'goToDefinition', category: 'navigate', scope: 'editor', codeMirror: editorKeybindingDefaults['go-to-definition'] },
+  { id: 'find-references', labelKey: 'findReferences', category: 'navigate', scope: 'editor', codeMirror: editorKeybindingDefaults['find-references'] },
+  { id: 'format-document', labelKey: 'formatDocument', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['format-document'] },
+  { id: 'quick-fix', labelKey: 'quickFix', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['quick-fix'] },
+  { id: 'previous-tab', labelKey: 'previousTab', category: 'navigate', scope: 'workspace', mac: 'Control+Shift+Tab', other: 'Control+Shift+Tab' },
+  { id: 'next-tab', labelKey: 'nextTab', category: 'navigate', scope: 'workspace', mac: 'Control+Tab', other: 'Control+Tab' },
+] as const satisfies readonly { id: string; labelKey: DisplayLabelKey; category: CommandCategory; scope: string; mac?: string; other?: string; codeMirror?: string }[];
+
+export type EmbeddedCommandId = (typeof embeddedCommands)[number]['id'];
+export type AppCommandId = PaletteCommandId | EmbeddedCommandId;
+
+export type FixedShortcutId = 'new-file' | 'save-as' | 'save' | 'go-to-line' | 'terminal-find';
+
+export function getDefaultShortcut(id: AppCommandId, mac: boolean): string | null {
+  const command = [...paletteCommands, ...embeddedCommands].find(entry => entry.id === id);
+  if (!command) return null;
+  const key = mac ? 'mac' : 'other';
+  return key in command ? command[key as keyof typeof command] as string : null;
+}
+
+export function matchesFixedShortcut(
+  event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'isComposing'>,
+  id: FixedShortcutId,
+  mac: boolean,
+): boolean {
+  if (event.defaultPrevented || event.isComposing) return false;
+  if (id === 'save' && event.code === 'KeyS' && !event.altKey && !event.shiftKey) {
+    // EditorTab の従来のフォールバックは、どちらの OS でも Ctrl/Meta を受け付ける。
+    return event.metaKey || event.ctrlKey;
+  }
+  const binding = getDefaultShortcut(id, mac);
+  if (!binding) return false;
+  const parts = binding.split('+');
+  return event.code === parts.at(-1) &&
+    event.metaKey === parts.includes('Meta') &&
+    event.ctrlKey === parts.includes('Control') &&
+    event.altKey === parts.includes('Alt') &&
+    event.shiftKey === parts.includes('Shift');
+}
 
 const splitKeys: Partial<Record<string, PaneDirection>> = {
   ArrowLeft: 'left',
@@ -65,19 +170,23 @@ export function matchPaneShortcut(
   return { action: event.key === 'PageUp' ? 'previous-pane' : 'next-pane' };
 }
 
-const defaultShortcuts = {
-  'quick-open': 'P',
-  palette: 'Shift+P',
-  search: 'Shift+F',
-  'next-attention': 'Shift+J',
-  // Cmd/Ctrl+Shift+Z はエディタの Redo と衝突するため Shift+M を使う（N17）
-  'zoom-pane': 'Shift+M',
-  'toggle-explorer': 'B',
-  'close-tab': 'W',
-  'save-all': 'Alt+S',
-} as const;
+const configurableShortcutIds = [
+  'quick-open', 'palette', 'search', 'next-attention',
+  'zoom-pane', 'toggle-explorer', 'close-tab', 'save-all',
+] as const;
 
-export type CommandShortcutId = keyof typeof defaultShortcuts;
+export type CommandShortcutId = (typeof configurableShortcutIds)[number];
+
+function legacyDefaultCombo(id: CommandShortcutId): string {
+  const binding = getDefaultShortcut(id, true);
+  const match = /^Meta\+(Alt\+)?(Shift\+)?Key([A-Z])$/.exec(binding ?? '');
+  if (!match) throw new Error(`Invalid default shortcut for ${id}`);
+  return `${match[1] ?? ''}${match[2] ?? ''}${match[3]}`;
+}
+
+const defaultShortcuts: Record<CommandShortcutId, string> = Object.fromEntries(
+  configurableShortcutIds.map(id => [id, legacyDefaultCombo(id)]),
+) as Record<CommandShortcutId, string>;
 const SHORTCUTS_KEY = 'sdedit.shortcuts.v1';
 const shortcutListeners = new Set<() => void>();
 
@@ -186,6 +295,18 @@ export function matchesCommandShortcut(
     event.altKey === needsAlt &&
     event.shiftKey === needsShift &&
     event.code === 'Key' + shortcut.slice(-1);
+}
+
+export type AppShortcutId = CommandShortcutId | FixedShortcutId;
+
+export function matchesAppShortcut(
+  event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'isComposing'>,
+  id: AppShortcutId,
+  mac: boolean,
+): boolean {
+  if (event.defaultPrevented || event.isComposing) return false;
+  if (id in defaultShortcuts) return matchesCommandShortcut(event, id as CommandShortcutId, mac);
+  return matchesFixedShortcut(event, id as FixedShortcutId, mac);
 }
 
 export function matchTabSwitchShortcut(

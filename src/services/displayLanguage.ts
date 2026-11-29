@@ -35,6 +35,9 @@ const english = {
   'next-pane': 'Focus Next Pane',
   'zoom-pane': 'Maximize or Restore Pane',
   palette: 'Command Palette',
+  previousTab: 'Previous Tab',
+  nextTab: 'Next Tab',
+  duplicateLine: 'Duplicate Line',
   searchCommands: 'Search commands',
   noCommands: 'No matching commands',
   settingsFormat: 'Settings format',
@@ -294,7 +297,9 @@ const english = {
   revertChange: 'Revert Change',
 };
 
-const japanese: Record<keyof typeof english, string> = {
+export type DisplayLabelKey = keyof typeof english;
+
+const japanese: Record<DisplayLabelKey, string> = {
   'open-folder': 'フォルダーを開く…',
   'new-file': '無題の新規ファイル',
   settings: '設定',
@@ -328,6 +333,9 @@ const japanese: Record<keyof typeof english, string> = {
   'next-pane': '次のペインへ移動',
   'zoom-pane': 'ペインを最大化・復元',
   palette: 'コマンドパレット',
+  previousTab: '前のタブ',
+  nextTab: '次のタブ',
+  duplicateLine: '行を複製',
   searchCommands: 'コマンドを検索',
   noCommands: '一致するコマンドがありません',
   settingsFormat: '設定形式',

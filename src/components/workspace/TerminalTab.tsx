@@ -1,4 +1,5 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { matchesAppShortcut } from '../../services/keybindingService';
 import { getSettings, subscribeSettings } from '../../services/settings';
 import { terminalThemes } from '../../services/editorThemes';
 import { findTerminalMatches, stepMatchIndex } from '../../services/terminalSearch';
@@ -598,7 +599,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
   return <div className="terminal-panel" data-attention={attention?.kind} onKeyDown={event => {
     const mac = /Mac/.test(navigator.platform);
-    if (mac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.code === 'KeyF') {
+    if (matchesAppShortcut(event.nativeEvent, 'terminal-find', mac)) {
       event.preventDefault();
       event.stopPropagation();
       setSearchOpen(true);

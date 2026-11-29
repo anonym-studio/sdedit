@@ -16,7 +16,7 @@ import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitS
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceState } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
-import { canHandleKey, getCommandShortcuts, matchesCommandShortcut, matchZoomShortcut, subscribeShortcuts } from './services/keybindingService';
+import { canHandleKey, getCommandShortcuts, matchesAppShortcut, matchZoomShortcut, paletteCommands, subscribeShortcuts } from './services/keybindingService';
 import { baseName, joinChildPath, parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
@@ -123,45 +123,6 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
     </ul>
   );
 }
-
-const globalCommands = [
-  'open-folder',
-  'settings',
-  'restore-closed-tab',
-  'toggle-status-bar',
-  'toggle-word-wrap',
-  'toggle-whitespace',
-  'zoom-in',
-  'zoom-out',
-  'zoom-reset',
-  'install-agent-skill',
-  'about',
-] as const;
-
-const workspaceCommands = [
-  'new-file',
-  'quick-open',
-  'toggle-explorer',
-  'terminal',
-  'terminal-status',
-  'next-attention',
-  'search',
-  'diff',
-  'problems',
-  'output',
-  'save',
-  'save-as',
-  'save-all',
-  'go-to-line',
-  'navigate-back',
-  'navigate-forward',
-  'close-tab',
-  'split-right',
-  'split-below',
-  'previous-pane',
-  'next-pane',
-  'zoom-pane',
-] as const;
 
 function App() {
   const labels = useDisplayLanguage();
@@ -273,7 +234,7 @@ function App() {
     const onKey = (event: KeyboardEvent) => {
       const mac = /Mac/.test(navigator.platform);
       if (createEntry || choosing || quickOpen || paletteOpen || goToLineOpen) return;
-      if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.code === 'KeyG'
+      if (matchesAppShortcut(event, 'go-to-line', mac)
         && getStatusBarSnapshot().editor && canHandleKey(event)) {
         event.preventDefault();
         setGoToLineOpen(true);
@@ -285,8 +246,8 @@ function App() {
         runCommand(zoom === 'in' ? 'zoom-in' : zoom === 'out' ? 'zoom-out' : 'zoom-reset');
         return;
       }
-      const palette = matchesCommandShortcut(event, 'palette', mac);
-      if (!palette && (!root || !matchesCommandShortcut(event, 'quick-open', mac))) return;
+      const palette = matchesAppShortcut(event, 'palette', mac);
+      if (!palette && (!root || !matchesAppShortcut(event, 'quick-open', mac))) return;
       if (!canHandleKey(event, { terminalIntercept: mac || palette })) return;
       event.preventDefault();
       if (palette) setPaletteOpen(true);
@@ -746,7 +707,8 @@ function App() {
         />
       )}
       {paletteOpen && <CommandPalette commands={[
-        ...(root ? [...globalCommands, ...workspaceCommands] : globalCommands).map(id => ({ id, label: labels[id] })),
+        ...paletteCommands.filter(command => root || command.availability === 'global')
+          .map(command => ({ id: command.id, label: labels[command.id] })),
         ...pluginRegistry.getCommands().map(command => ({ id: command.id, label: command.title })),
       ]}
         onClose={() => setPaletteOpen(false)} onRun={runCommand} />}
