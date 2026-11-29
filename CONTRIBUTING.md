@@ -15,7 +15,7 @@ sdedit へのバグ報告・機能提案・プルリクエストを歓迎しま�
 
 ## 2. 開発環境のセットアップ
 
-必要なツール（Node.js 22.12+ / Rust stable / OS 別依存）は [README.md](README.md#ソースからのビルドと開発) を参照してください。
+必要なツール（Node.js 22.12+ / Rust stable / OS 別依存）は [README（日本語）](docs/README_JA.md#ソースからのビルドと開発) を参照してください。
 
 ```sh
 git clone https://github.com/anonym-studio/sdedit.git

@@ -138,8 +138,10 @@ def landing(lang):
     )
     hero_image = f'<img src="{root}assets/img/img05.webp" alt="{escape(c["hero_alt"])}" fetchpriority="high">'
     limits = ''.join(f'<li>{escape(item)}</li>' for item in c['limits_main'])
+    skill = ''.join(f'<li>{escape(item)}</li>' for item in c['skill_points'])
     body = f'''<section class="hero"><div class="wrap hero-grid"><div><p class="eyebrow">LOCAL DESKTOP WORKSPACE</p><h1>{escape(c['tagline'])}</h1><p class="lead">{escape(c['intro'])}</p><div class="actions"><a class="button primary" href="{PRODUCT['release']}">{escape(c['download'])}</a><a class="button secondary" href="manual/">{escape(c['read_manual'])}</a></div><p class="note">{escape(fill(c['meta_line']))}<br>{escape(c['provisional'])}</p></div><figure class="hero-image">{hero_image}<figcaption>{escape(c['hero_caption'])}</figcaption></figure></div></section>
 <section class="wrap section" aria-labelledby="features"><h2 id="features">{escape(c['features_title'])}</h2><ul class="cards">{cards}</ul></section>
+<section class="wrap section" aria-labelledby="agent-skill"><h2 id="agent-skill">{escape(c['skill_title'])}</h2><p class="prose">{escape(c['skill_lead'])}</p><ul class="limit-list">{skill}</ul><a class="text-link" href="manual/terminals-and-agents/#skill">{escape(c['skill_link'])}</a></section>
 <section class="band" aria-labelledby="start"><div class="wrap"><h2 id="start">{escape(c['start_title'])}</h2><ol class="steps">{steps}</ol></div></section>
 <section class="wrap section" aria-labelledby="platforms"><h2 id="platforms">{escape(c['platforms_title'])}</h2><div class="table-wrap" role="region" aria-labelledby="platforms" tabindex="0"><table><thead><tr>{head_cells}</tr></thead><tbody>{rows}</tbody></table></div><p><a class="button primary" href="{PRODUCT['release']}">{escape(c['download'])}</a></p></section>
 <section class="wrap section" aria-labelledby="limits"><h2 id="limits">{escape(c['limits_title'])}</h2><p class="prose">{escape(c['limits_lead'])}</p><ul class="limit-list">{limits}</ul><a class="text-link" href="manual/limitations/">{escape(c['limits_link'])}</a></section>
@@ -280,7 +282,7 @@ def check_parity():
     for code, copy in COPY.items():
         if set(copy) != set(base):
             errors.append(f'{code}: top-level keys differ: {sorted(set(copy) ^ set(base))}')
-        for key in ('cards', 'steps', 'platforms', 'tasks', 'limits_main'):
+        for key in ('cards', 'skill_points', 'steps', 'platforms', 'tasks', 'limits_main'):
             if len(copy[key]) != len(base[key]):
                 errors.append(f'{code}: "{key}" length differs')
         for key in ('steps', 'tasks'):
