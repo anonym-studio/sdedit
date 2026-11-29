@@ -20,11 +20,12 @@ COPY = {
     'meta_line': '{version} · MIT License · macOS / Windows / Linux',
     'provisional': '“sdedit” is a provisional name.',
     'hero_alt': 'sdedit with Explorer, three terminal panes, and a pane of editor and terminal tabs',
-    'hero_caption': 'Example on macOS. The text in the lower middle terminal is sample content.',
+    'hero_caption': 'Example on macOS (a version before v0.1.3, without the tab group bar). The text in the lower middle terminal is sample content.',
     'features_title': 'Features',
     'cards': [
         ('Tabbed layout', 'The main views other than the Explorer (editors, terminals, search, Git changes, problems, output, settings, and more) are tabs. Drag to split or move tabs, and maximize a pane.'),
-        ('Runs locally', 'Built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 5–7 MB (v0.1.2).'),
+        ('Tab groups', 'Group tabs and split layouts by task and switch with the keyboard. Terminals in hidden groups keep running, and layouts are restored.'),
+        ('Runs locally', 'Built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 6–9 MB (v0.1.3).'),
         ('Multiple terminals', 'Each terminal keeps a state (running, waiting, completed, or error) with its reason, listed by waiting time. States come from terminal signals and wsctl notifications.'),
         ('External edits and unsaved work', 'A file changed outside reloads if unedited. With unsaved changes it is not overwritten; you compare and choose. Unsaved content is backed up and restored, within limits.'),
         ('wsctl and permissions', 'From a terminal in the app: open files, split panes, notify, read states, and send text. Running sent text requires permission on the receiving terminal. Git does not run in untrusted folders.'),
@@ -121,7 +122,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <p>Git features also need the <code>git</code> command.</p>'''),
                 ('language', 'Switch the display language', '''<p>The interface starts in English. To use Japanese:</p>
 <ol><li>Press the Settings button at the right end of the toolbar.</li><li>Choose <strong>日本語</strong> under <strong>Language</strong>.</li><li>Press <strong>Save Settings</strong>.</li></ol>
-<p>Menus, confirmation dialogs, and most of the interface switch to Japanese. The settings button tooltip, terminal notifications, some accessibility labels, and some error messages remain in English.</p>'''),
+<p>Menus, confirmation dialogs, the interface, and terminal notifications switch to Japanese. Some error messages remain in English.</p>'''),
                 ('open-folder', 'Open a folder', '''<p>Choose <strong>Open Folder…</strong> on the start screen, or reopen one of up to eight recent folders.</p>
 <figure><img src="{assets}/img/img01.webp" alt="Start screen with the Open Folder button and recent folders" loading="lazy"><figcaption>Start screen on macOS</figcaption></figure>
 <p>You can also pass a folder on the command line. If sdedit is already running, that window opens the folder and comes to the front. It asks before closing running terminals.</p>
@@ -134,11 +135,11 @@ sdedit /path/to/project
         },
         'workspace-layout': {
             'title': 'Workspace and tabs',
-            'summary': 'Screen layout, splitting and maximizing panes, tabs, Explorer, and restored layouts.',
+            'summary': 'Screen layout, panes, tabs, tab groups, Explorer, menus, and restored layouts.',
             'sections': [
                 ('overview', 'Screen layout', '''<p>Explorer is on the left and the tab area is beside it. Editors, terminals, Search, Git Changes, Problems, Output, Terminal Status, and Settings are all tabs.</p>
-<figure><img src="{assets}/img/img05.webp" alt="Three terminal panes beside a pane of editor and terminal tabs" loading="lazy"><figcaption>A split layout on macOS</figcaption></figure>
-<p>The toolbar adds terminals, opens search, Git changes, problems, and output, jumps to the next terminal notification, splits and maximizes panes, and opens settings. Every command is in the command palette (<kbd>Cmd/Ctrl+Shift+P</kbd>).</p>'''),
+<figure><img src="{assets}/img/img05.webp" alt="Three terminal panes beside a pane of editor and terminal tabs" loading="lazy"><figcaption>A split layout on macOS (a version before v0.1.3; the tab group bar is not shown)</figcaption></figure>
+<p>The toolbar adds terminals, opens search, Git changes, problems, and output, jumps to the next terminal notification, splits and maximizes panes, and opens settings. The bar below the toolbar switches <a href="#tab-groups">tab groups</a>. Search commands in the command palette (<kbd>Cmd/Ctrl+Shift+P</kbd>). Button tooltips show assigned keys.</p>'''),
                 ('panes', 'Split and move panes', '''<ul>
 <li>Drag a tab to reorder it, or drop it at a pane edge to split.</li>
 <li>You can also use <strong>Split Pane</strong> in the toolbar or a tab’s context menu. Splitting an editor shows the same file twice; splitting a terminal opens a new one.</li>
@@ -149,16 +150,27 @@ sdedit /path/to/project
                 ('tabs', 'Preview, pin, and restore tabs', '''<ul>
 <li>A single click in Explorer opens a <strong>preview tab</strong>, which the next preview replaces.</li>
 <li>Double-click the file or its tab, or edit the file, to keep the tab.</li>
-<li>A tab’s context menu pins it, closes it, or closes other, left, or right tabs. Pinned tabs are skipped by the bulk close actions.</li>
+<li>A tab’s context menu splits, pins, or closes it; closes other, left, right, saved, or all tabs; copies paths; and <a href="#tab-groups">moves the tab to another group</a>. Pinned tabs are skipped by the bulk close actions.</li>
 <li>Reopen a closed tab with <strong>Restore Closed Tab</strong> in the command palette or context menu.</li>
 <li>Closing an unsaved file asks whether to save it; closing a running terminal asks for confirmation.</li>
 </ul>'''),
+                ('tab-groups', 'Tab groups', '''<p>Tab groups keep separate sets of tabs and split layouts for different tasks. The bar is shown even with a single group.</p>
+<ul>
+<li><strong>Add:</strong> use <strong>+</strong> on the bar, the command palette, or <strong>Tab Group</strong> in the View menu.</li>
+<li><strong>Rename:</strong> double-click the name or use its context menu (up to 40 characters; <kbd>Enter</kbd> confirms, <kbd>Esc</kbd> cancels). The context menu also moves a group left or right.</li>
+<li><strong>Switch:</strong> click the bar or use the <a href="{manual}shortcuts/#tab-groups">keys</a>. Terminals in hidden groups keep running.</li>
+<li><strong>Indicators:</strong> a group with unsaved files shows <strong>●</strong>, and a group with terminals that have notifications, are waiting, or failed shows a count.</li>
+<li><strong>Move tabs:</strong> editor and tool tabs move through <strong>Move to Tab Group</strong> in the tab’s context menu. Terminal tabs cannot be moved.</li>
+<li><strong>Close:</strong> closing a group that has tabs asks for confirmation. Unsaved files and running terminals are confirmed individually. The last group cannot be closed.</li>
+</ul>'''),
                 ('explorer', 'Explorer', '''<p>Toggle it with <kbd>Cmd/Ctrl+B</kbd>. Hold <kbd>Cmd</kbd>, <kbd>Ctrl</kbd>, or <kbd>Shift</kbd> while clicking to select several items.</p>
-<p>The context menu creates files and folders, duplicates, renames, deletes, reveals items in your file manager, copies absolute or relative paths, and shows or hides hidden files.</p>
+<p>The context menu creates files and folders, opens a file to the side, opens a terminal or searches in a folder, duplicates, renames, deletes, reveals items in your file manager, copies absolute or relative paths, collapses all folders, refreshes, and shows or hides hidden files. In trusted folders, changed items can also be shown, staged, unstaged, or discarded after confirmation.</p>
 <p>Delete asks for confirmation and moves the item to the trash. Where no trash is available, it asks again before deleting permanently.</p>
 <p>Drag files onto a terminal to type their quoted paths.</p>'''),
-                ('restore', 'Saved layouts', '''<p>Window position and size, each folder’s tab layout and pins, and the Explorer width are saved automatically and restored next time.</p>
-<p>Terminals <strong>start a new shell</strong> in the previous working directory with the same name and color. Running processes and scrollback are not restored.</p>'''),
+                ('menus', 'Menus', '''<p>The OS menu bar has <strong>File</strong>, <strong>Edit</strong>, <strong>Go</strong>, <strong>View</strong>, <strong>Terminal</strong>, <strong>Window</strong>, and <strong>Help</strong> (and <strong>sdedit</strong> on macOS). Unavailable items are disabled, and view toggles show a check mark. App-specific items in the menu bar do not show keys (standard OS items and Quit do).</p>
+<p>Context menus are available on tabs, Explorer, the editor, the terminal body, diffs, previews, images, the <strong>Git Changes</strong> file list, search results, Problems, Output, the terminal status list, and recent folders. The tab, editor, and terminal menus show assigned keys.</p>'''),
+                ('restore', 'Saved layouts', '''<p>Window position and size, the Explorer width, and each folder’s tab groups with their names, tab layouts, pins, and active group are saved automatically and restored next time. A layout from <code>v0.1.2</code> or earlier becomes the first group.</p>
+<p>Terminals <strong>start a new shell</strong> in the previous working directory with the same name and color, including terminals in groups that are not shown. Running processes and scrollback are not restored.</p>'''),
             ],
         },
         'editor-and-files': {
@@ -178,6 +190,7 @@ sdedit /path/to/project
 <li><code>.editorconfig</code> is applied. The status bar switches indentation, line ending (<code>LF</code> / <code>CRLF</code> / <code>CR</code>), and language mode by hand. Mixed line endings are normalized on save.</li>
 <li>Syntax highlighting for common languages (including PHP, SCSS / Sass, Vue, Svelte, C#, Swift, and Kotlin), colored bracket pairs, and toggleable indent guides</li>
 <li>Explorer supports drag-and-drop move as well as cut, copy, and paste from the context menu (open tabs follow moved paths).</li>
+<li>The editor context menu includes undo, redo, find, go to line, toggle line comment, copying a path or “path:line”, and showing Git changes.</li>
 </ul>'''),
                 ('language-features', 'TypeScript and JavaScript', '''<p>Besides diagnostics, completion with auto-imports, hover, and signature help:</p>
 <table><thead><tr><th>Action</th><th>Key</th></tr></thead><tbody>
@@ -241,7 +254,7 @@ sdedit /path/to/project
 <p>The default shell is your own shell on macOS and Linux and PowerShell on Windows. You can set an absolute shell path in Settings.</p>
 <p>Above each terminal you see its state and, when available, the Git branch and worktree (trusted folders only) and listening ports.</p>'''),
                 ('terminal-menu', 'Terminal context menu', '''<p>Right-click the terminal <strong>body</strong> to:</p>
-<ul><li>search the terminal (<kbd>Cmd+F</kbd> also works on macOS)</li><li>rename the terminal</li><li>allow or disable <code>wsctl send --enter</code></li><li>set the tab color (default, blue, green, amber, rose, or purple)</li><li>copy the selection, paste, select all, or clear scrollback</li></ul>'''),
+<ul><li>search the terminal (<kbd>Cmd+F</kbd> also works on macOS; on other systems you can assign a key in Settings)</li><li>split right or down, or close the terminal</li><li>copy the terminal ID or working directory path, or show the directory in your file manager</li><li>rename the terminal</li><li>allow or disable <code>wsctl send --enter</code></li><li>set the tab color (default, blue, green, amber, rose, or purple)</li><li>copy the selection, paste, select all, or clear scrollback</li></ul>'''),
                 ('input', 'Pasting and links', '''<ul>
 <li>Text with line breaks is shown for confirmation before pasting. Text containing terminal control characters is not pasted.</li>
 <li>Dropping files types their quoted paths.</li>
@@ -256,7 +269,7 @@ sdedit /path/to/project
 <tr><td>OSC 133;D with another code, the terminal process fails, <code>wsctl notify error</code></td><td>Error</td></tr>
 </tbody></table>
 <ul>
-<li>Tabs you are not looking at are highlighted. <kbd>Cmd/Ctrl+Shift+J</kbd> jumps to the next notification.</li>
+<li>Tabs you are not looking at are highlighted, and the tab group bar shows a count. <kbd>Cmd/Ctrl+Shift+J</kbd> jumps to the next notification, switching groups if needed.</li>
 <li>While the app window is inactive, sdedit sends OS notifications, at most one of each kind per terminal every 3 seconds.</li>
 <li><strong>Terminal Status</strong> in the command palette lists waiting, error, running, then completed terminals, longest first within each state. Select one to focus it.</li>
 </ul>'''),
@@ -317,15 +330,15 @@ sdedit /path/to/project
 <table><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>wsctl --help</code> / <code>--version</code></td><td>Prints usage or version.</td></tr>
 <tr><td><code>wsctl ping</code></td><td>Checks the connection to the app.</td></tr>
-<tr><td><code>wsctl list</code></td><td>Lists terminal IDs, tab titles, Enter permission, and trailing <code>state=…</code>.</td></tr>
+<tr><td><code>wsctl list</code></td><td>Lists terminal IDs, tab titles, Enter permission, and trailing <code>state=…</code> (up to 256 terminals).</td></tr>
 <tr><td><code>wsctl status [PANE]</code></td><td>Prints the terminal state and elapsed time (current terminal if omitted).</td></tr>
 <tr><td><code>wsctl wait PANE [--state S] [--timeout SEC]</code></td><td>Waits until the specified terminal reaches the target state.</td></tr>
-<tr><td><code>wsctl open FILE [LINE [COLUMN]]</code></td><td>Opens a file beside the calling terminal. The file must be inside the workspace.</td></tr>
+<tr><td><code>wsctl open FILE [LINE [COLUMN]]</code></td><td>Opens a file beside the calling terminal. If that terminal is in another tab group, the file opens there without switching the visible group. The file must be inside the workspace.</td></tr>
 <tr><td><code>wsctl notify KIND MESSAGE [PANE]</code></td><td>Sends a <code>notice</code>, <code>completed</code>, or <code>error</code> notification, up to 300 characters.</td></tr>
 <tr><td><code>wsctl hook AGENT EVENT</code></td><td>Hook notification command (<code>claude</code> / <code>gemini</code> / <code>codex</code>, <code>waiting</code> / <code>completed</code> / <code>error</code>). Exits 0 outside sdedit.</td></tr>
 <tr><td><code>wsctl split DIRECTION [PROGRAM [ARGS...]]</code></td><td>Splits a terminal <code>left</code>, <code>right</code>, <code>up</code>, or <code>down</code>, waits until registration completes, and prints the new ID. The working directory must be inside the workspace.</td></tr>
 <tr><td><code>wsctl send [--enter] PANE TEXT</code></td><td>Sends text to the terminal with that ID.</td></tr>
-<tr><td><code>wsctl send [--enter] --to TITLE TEXT</code></td><td>Sends text to the terminal with that tab title.</td></tr>
+<tr><td><code>wsctl send [--enter] --to TITLE TEXT</code></td><td>Sends text to the terminal that you gave that name.</td></tr>
 </tbody></table>
 <p>On success it prints the result (a list, an ID, or <code>ok</code>). On failure it prints a message starting with <code>wsctl:</code> and exits with a nonzero status.</p>'''),
                 ('examples', 'Examples', '''<pre><code>wsctl open README.md 12 3
@@ -342,7 +355,7 @@ wsctl send "$APP_PANE_ID" "echo hello"</code></pre>
 </ol>
 <pre><code>wsctl send --to agent "npm test"           # paste only
 wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></pre>
-<p><code>--to</code> ignores letter case. If several terminals match, use an ID from <code>wsctl list</code>. The Enter permission is per terminal and is off again when the terminal is reopened.</p>
+<p><code>--to</code> matches only names you gave terminals, not automatic tab titles. It ignores letter case. If several terminals match, use an ID from <code>wsctl list</code>. The Enter permission is per terminal and is off again when the terminal is reopened.</p>
 <p><strong>Caution:</strong> allowing <code>--enter</code> lets processes in other terminals run commands there. Allow it only where you need it.</p>'''),
                 ('permissions', 'Permissions and safety', '''<table><thead><tr><th>Commands</th><th>Terminal control setting</th><th>Caller check (macOS / Linux)</th></tr></thead><tbody>
 <tr><td><code>ping</code>, <code>open</code>, <code>notify</code>, <code>hook</code></td><td>Not affected</td><td>None</td></tr>
@@ -355,7 +368,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td><code>Inter-terminal control is disabled in Settings.</code></td><td>Enable terminal control in Settings.</td></tr>
 <tr><td><code>Only processes running inside an sdedit terminal may run this command.</code></td><td>Run it from a process started in a terminal. Detached background processes may be refused.</td></tr>
 <tr><td><code>Enter submission is not allowed for the target terminal. …</code></td><td>Allow Enter on the receiving terminal.</td></tr>
-<tr><td><code>No active terminal matches title "…".</code></td><td>Check titles with <code>wsctl list</code>.</td></tr>
+<tr><td><code>No named terminal matches "…". …</code></td><td>Name the receiving terminal from its context menu, or use the terminal ID.</td></tr>
 <tr><td><code>Multiple active terminals match title "…". …</code></td><td>Use the terminal ID.</td></tr>
 <tr><td><code>Select a file inside the workspace.</code></td><td>Choose a file inside the opened folder.</td></tr>
 <tr><td><code>The workspace has changed.</code></td><td>Run it again from a terminal opened after switching folders.</td></tr>
@@ -366,7 +379,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
             'title': 'Keyboard shortcuts',
             'summary': 'Keys for each action and what happens while a terminal has focus.',
             'sections': [
-                ('general', 'General', '''<p>“In terminal” says whether the app handles the key while a terminal has focus. Otherwise the shell or program receives it.</p>
+                ('general', 'General', '''<p>The tables in this chapter list the default keys, which you can <a href="#customize">change in Settings</a>. “In terminal” says whether the app handles the key while a terminal has focus. Otherwise the shell or program receives it.</p>
 <table><thead><tr><th>Action</th><th>Key</th><th>In terminal</th></tr></thead><tbody>
 <tr><td>Command palette</td><td><kbd>Cmd/Ctrl+Shift+P</kbd></td><td>Yes</td></tr>
 <tr><td>Quick open</td><td><kbd>Cmd/Ctrl+P</kbd></td><td>macOS only</td></tr>
@@ -387,6 +400,12 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Navigate back or forward (Windows / Linux)</td><td><kbd>Alt+←</kbd> / <kbd>Alt+→</kbd></td><td>No</td></tr>
 </tbody></table>
 <p>Keys marked “Setting” also work in terminals by default.</p>'''),
+                ('tab-groups', 'Tab groups', '''<table><thead><tr><th>Action</th><th>macOS</th><th>Windows / Linux</th></tr></thead><tbody>
+<tr><td>Switch to group 1–9</td><td><kbd>Cmd+1</kbd>–<kbd>9</kbd></td><td><kbd>Ctrl+Alt+1</kbd>–<kbd>9</kbd></td></tr>
+<tr><td>Previous or next group</td><td><kbd>Cmd+Option+←</kbd> / <kbd>→</kbd></td><td><kbd>Ctrl+Alt+PageUp</kbd> / <kbd>PageDown</kbd></td></tr>
+<tr><td>Switch by name</td><td><kbd>Cmd+Shift+E</kbd></td><td><kbd>Ctrl+Shift+E</kbd></td></tr>
+</tbody></table>
+<p>These keys also work while a terminal has focus. Key conflicts on Windows and Linux machines have not been checked. Adding, renaming, and closing groups have no default keys.</p>'''),
                 ('editor', 'Editor', '''<table><thead><tr><th>Action</th><th>Key</th></tr></thead><tbody>
 <tr><td>Save</td><td><kbd>Cmd/Ctrl+S</kbd></td></tr>
 <tr><td>Find in file</td><td><kbd>Cmd/Ctrl+F</kbd></td></tr>
@@ -400,11 +419,17 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 </tbody></table>'''),
                 ('terminal', 'Terminal', '''<table><thead><tr><th>Action</th><th>Key</th></tr></thead><tbody>
 <tr><td>Search the terminal (macOS)</td><td><kbd>Cmd+F</kbd></td></tr>
-<tr><td>Search the terminal (Windows / Linux)</td><td>Terminal body context menu</td></tr>
+<tr><td>Search the terminal (Windows / Linux)</td><td>Terminal body context menu (no default key)</td></tr>
 <tr><td>Open a URL or file path</td><td><kbd>Cmd/Ctrl</kbd> + click</td></tr>
 </tbody></table>'''),
-                ('customize', 'Reassign shortcuts', '''<p>Under <strong>Keyboard shortcuts</strong> in Settings you can reassign or reset quick open, command palette, search, next notification, maximize pane, toggle Explorer, close tab, and save all.</p>
-<p>A combination is <kbd>Cmd/Ctrl</kbd> plus one letter, optionally with <kbd>Alt</kbd> and <kbd>Shift</kbd>. Duplicates and conflicts with standard actions such as save and copy are shown.</p>'''),
+                ('customize', 'Reassign shortcuts', '''<p>Under <strong>Keyboard shortcuts</strong> in Settings you can reassign, clear, or reset the listed commands. Search by command name or key, and filter by category. Changes apply immediately.</p>
+<ul>
+<li>Press a key button, then the new combination (<kbd>Esc</kbd> cancels). A combination needs <kbd>Cmd</kbd>, <kbd>Ctrl</kbd>, or <kbd>Alt</kbd>, or is a function key (F1–F12).</li>
+<li>If the keys belong to another command, you choose whether to move them.</li>
+<li>Copy, paste, cut, undo, redo, select all, find, terminal control keys such as <kbd>Ctrl+C</kbd>, and <kbd>Cmd+Q</kbd> on macOS cannot be assigned. The screen lists the reserved keys.</li>
+<li><code>shortcuts</code> in JSON mode exports and imports assignments.</li>
+<li>The current keys appear in the command palette, the tab, editor, and terminal context menus, and button tooltips.</li>
+</ul>'''),
             ],
         },
         'settings-and-faq': {
@@ -433,11 +458,12 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td><code>shellPath</code></td><td>Shell for new terminals (absolute path)</td><td>Empty (system default)</td></tr>
 <tr><td><code>terminalPaneShortcuts</code></td><td>Pane split and navigation keys inside terminals</td><td><code>true</code></td></tr>
 <tr><td><code>terminalControlEnabled</code></td><td>Terminal control through <code>wsctl</code></td><td><code>true</code></td></tr>
+<tr><td><code>shortcuts</code></td><td>Changed key assignments (read and written in JSON mode)</td><td>None</td></tr>
 </tbody></table>'''),
                 ('faq', 'Common questions', '''<h3>Git information is missing</h3><p><a href="{manual}git-and-trust/#trust">Trust the folder</a> and make sure the <code>git</code> command works.</p>
 <h3>An agent is waiting but the state does not change</h3><p><a href="{manual}terminals-and-agents/#hooks">Set up hooks</a>. A program that sends no signal cannot be detected as waiting.</p>
 <h3>No OS notification appears</h3><p>Notifications are sent while the app window is inactive. Check that your OS allows notifications from sdedit. Failures are logged under System in the Output tab.</p>
-<h3>Ctrl+F does not search terminals on Windows or Linux</h3><p>Right-click the terminal body and choose <strong>Find in Terminal</strong>.</p>
+<h3>Ctrl+F does not search terminals on Windows or Linux</h3><p>Right-click the terminal body and choose <strong>Find in Terminal</strong>. You can also <a href="{manual}shortcuts/#customize">assign a key</a>.</p>
 <h3>Problems shows “Partial results”</h3><p>Large files, and anything beyond the analysis limits, are left out.</p>
 <h3>A file cannot be edited</h3><p>Text files over 1 MiB are read-only.</p>
 <h3>A feature seems to be missing</h3><p>See <a href="{manual}limitations/">current limitations</a>.</p>'''),
@@ -485,7 +511,6 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Add or open files and folders by dropping them from the OS</td><td>Dropping on a terminal types the path. Use Open Folder for folders.</td></tr>
 <tr><td>Several windows, or several folders open at once</td><td>Switch folders in the single window.</td></tr>
 <tr><td>Per-workspace settings</td><td><code>.editorconfig</code> is applied.</td></tr>
-<tr><td>Reassign every shortcut</td><td>Only <a href="{manual}shortcuts/#customize">eight main actions</a> can change.</td></tr>
 </tbody></table>'''),
                 ('preview', 'Preview', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
 <tr><td>Images and relative links in Markdown preview</td><td>Images show their alternative text. Only web links and headings in the same document open.</td></tr>
@@ -505,11 +530,11 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Install the agent skill to custom paths, uninstall it from the app, or auto-edit agent hook configs</td><td>The skill installs to five fixed locations with confirmation; hook configs are copied from the preview and applied by hand.</td></tr>
 <tr><td>A timeline of agent changes, checkpoints to restore, or tracking of unreviewed changes</td><td>Use Git commits and diffs.</td></tr>
 <tr><td>Comment on diff or editor lines and send the comments to an agent</td><td>Paste into a terminal, or drop files on it.</td></tr>
-<tr><td>Open terminal search with a key on Windows / Linux</td><td>Use the terminal body context menu.</td></tr>
+<tr><td>Move a terminal tab to another tab group</td><td>Editor and tool tabs can move. Open a terminal in the target group.</td></tr>
 </tbody></table>'''),
                 ('app', 'Application and distribution', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
 <tr><td>Extensions or external plugins</td><td>No substitute in the app.</td></tr>
-<tr><td>A fully Japanese interface when Japanese is selected</td><td>The settings button tooltip, terminal notifications, some accessibility labels, and some error messages remain in English.</td></tr>
+<tr><td>A fully Japanese interface when Japanese is selected</td><td>Some error messages remain in English.</td></tr>
 <tr><td>Automatic updates or new-version notices</td><td>Download from <a href="{release}">GitHub Releases</a>.</td></tr>
 <tr><td>A Windows installer or an Intel Mac build</td><td>On Windows, extract the ZIP.</td></tr>
 </tbody></table>'''),

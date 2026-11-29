@@ -15,22 +15,23 @@
 
 sdedit is a desktop app for viewing, editing, and previewing code while CLI-based AI agents run in multiple terminals. It is built with Tauri v2, React, TypeScript, and Rust.
 
-> **Status**: a prerelease published under the MIT License (latest: `v0.1.2`).
+> **Status**: a prerelease published under the MIT License (latest: `v0.1.3`).
 > - **macOS signing**: signed with an Apple Developer ID and notarized since `v0.1.1` (`v0.1.0` is ad hoc signed).
-> - **Provisional name**: “sdedit” is a provisional name. The final name is not decided yet. The new app icon is included from `v0.1.3`.
+> - **Provisional name**: “sdedit” is a provisional name. The final name is not decided yet.
 > - **Missing features**: some features common in editors are not available. See [Current limitations](#current-limitations).
-> - **Verification**: automated tests and builds for all three OSes passed for the `v0.1.2` release. Some manual checks on real desktops and performance measurements have not been done. See [the status document](docs/status.md) (Japanese).
+> - **Verification**: automated tests and builds for all three OSes passed for the `v0.1.3` release, and main operations were checked on macOS before release. Other manual checks, hands-on checks on Windows and Linux, and performance measurements have not been done. See [the status document](docs/status.md) (Japanese).
 
 ![sdedit with a file tree on the left, three terminal panes, and a pane that holds editor and terminal tabs](assets/img/img05.png)
 
-*Editor and terminal tabs split into panes (macOS). The text in the lower middle terminal is sample content.*
+*Editor and terminal tabs split into panes (macOS, a version before `v0.1.3`; the tab group bar is not shown). The text in the lower middle terminal is sample content.*
 
 ---
 
 ## Features
 
 - **Tabbed layout**: the main views other than the Explorer (editors, terminals, `Search`, `Git Changes`, `Problems`, `Output`, `Terminal Status`, `Settings`) are tabs. Drag and drop to split and reorder tabs, and maximize a pane.
-- **Runs locally**: built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 5–7 MB (`v0.1.2`).
+- **Tab groups**: group tabs and split layouts by task and switch with the keyboard. Terminals in hidden groups keep running, and layouts are restored.
+- **Runs locally**: built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 6–9 MB (`v0.1.3`).
 - **Multiple terminals**: run Claude Code, Codex CLI, Gemini CLI, and other tools in separate panes. Each terminal keeps a state (running, waiting, completed, or error) and the reason for it, and a list ordered by waiting time takes you to each one. States come from terminal signals and `wsctl` notifications.
 - **External edits and unsaved work**: a file changed outside the app reloads, keeping the cursor position, if it has no unsaved changes. Otherwise it is not overwritten, and you compare and choose. Unsaved content is backed up and restored on the next launch, within limits. The Explorer also marks folders that contain changes.
 - **Control CLI (`wsctl`) and permissions**: from a terminal in the app you can open files, split panes, send notifications, list terminals and read their states, and send text. `send --enter` works only on tabs that allow it. Git does not run in folders you have not trusted.
@@ -94,17 +95,19 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
   ```sh
   sdedit /path/to/project
   ```
-- The window position and size, and the tab layout of each folder, are saved and restored.
+- The window position and size, and the tab groups and tab layouts of each folder, are saved and restored. A layout from `v0.1.2` or earlier becomes the first group.
 
 | 1. Start screen | 2. Choose a folder | 3. Workspace |
 | :---: | :---: | :---: |
 | [![Start screen with the Open Folder button and recent folders](assets/img/img01.png)](assets/img/img01.png) | [![The macOS folder selection dialog](assets/img/img02.png)](assets/img/img02.png) | [![Workspace with the Explorer on the left and the Quick Open hint in the center](assets/img/img03.png)](assets/img/img03.png) |
 
-Screenshots are from macOS. Click to enlarge.
+Screenshots are from macOS, from a version before `v0.1.3`. Click to enlarge.
 
 ### 2. Panes and the editor
 
 - **Split and move panes**: drag tabs to split or reorder them. `Cmd/Ctrl+Shift+M` maximizes or restores the active pane.
+- **Tab groups**: add a group with **+** on the bar below the toolbar, and rename it by double-clicking (up to 40 characters). Terminals in hidden groups keep running; the bar marks unsaved files and counts terminals that need attention. Editor and tool tabs can move to another group from their context menu (terminal tabs cannot).
+- **Menus**: the OS menu bar (`File`, `Edit`, `Go`, `View`, `Terminal`, `Window`, `Help`) and context menus on tabs, Explorer, the editor, terminals, and lists give access to commands. The tab, editor, and terminal menus and button tooltips show assigned keys.
 - **Open and create files**:
   - `Cmd/Ctrl+P` opens Quick Open. It lists recent files when empty, and `path/to/file.ts:42:5` jumps to a line and column.
   - `Cmd/Ctrl+N` creates an untitled file. `Cmd/Ctrl+S` or `Cmd/Ctrl+Shift+S` saves it to a location you choose.
@@ -125,11 +128,11 @@ Screenshots are from macOS. Click to enlarge.
 
 - Add terminals with **New Terminal** on the toolbar, the menu, or the command palette, and run agents such as Claude Code, Codex, or Gemini CLI in parallel.
 - The top of a terminal shows the branch, worktree, and listening ports of its working directory when available (Git information only in trusted folders).
-- The context menu of the terminal body offers **scrollback search** (also `Cmd+F` on macOS), **rename, and tab colors** (six, including the default).
+- The context menu of the terminal body offers **scrollback search** (also `Cmd+F` on macOS; assign a key in Settings elsewhere), **split and close**, **rename and tab colors** (six, including the default), and copying the terminal ID or working directory.
 - `Cmd/Ctrl+click` opens HTTP(S) URLs and file paths such as `src/main.ts:12:3` in the output.
 - Each terminal keeps a state (running, waiting, completed, or error) and its reason. The **Terminal Status** tab orders them by waiting time. Settings provides `wsctl hook` templates for Claude Code, Gemini CLI, and Codex CLI with a diff preview that appends without removing existing hooks.
 - The templates have not been verified with the agents themselves. The Codex CLI template reports completion only.
-- The bundled **`wsctl`** lets scripts and AI agents in a terminal operate the workspace. It is added to `PATH` in the app's terminals, and `APP_PANE_ID` holds the terminal ID. `list`, `status`, `wait`, `split`, and `send` can be disabled together in Settings, and on macOS and Linux they are accepted only from processes started in an sdedit terminal. `send --enter` works only after you allow it from the context menu of the receiving terminal.
+- The bundled **`wsctl`** lets scripts and AI agents in a terminal operate the workspace. It is added to `PATH` in the app's terminals, and `APP_PANE_ID` holds the terminal ID. `list`, `status`, `wait`, `split`, and `send` can be disabled together in Settings, and on macOS and Linux they are accepted only from processes started in an sdedit terminal. `send --enter` works only after you allow it from the context menu of the receiving terminal. `--to` matches only names you gave terminals, and `list` returns up to 256 terminals. `open` and `split` act in the tab group of the calling terminal without switching the visible group.
   ```sh
   wsctl ping                                  # check the connection
   wsctl list                                  # list terminals (ID, tab name, Enter permission, state)
@@ -141,7 +144,7 @@ Screenshots are from macOS. Click to enlarge.
   wsctl notify completed "Build done"         # notify for the current terminal
   wsctl hook claude completed                 # notification for agent hooks (exits 0 and does nothing outside the app)
   wsctl send "$APP_PANE_ID" "echo hello"      # paste one line into a terminal
-  wsctl send --enter --to agent "npm test"    # send by tab name to a permitted terminal and press Enter
+  wsctl send --enter --to agent "npm test"    # send to a permitted terminal you named, and press Enter
   ```
   `wsctl` is added to `PATH` only in sdedit terminals. If you put a hook in a user-wide config and also run the agent outside sdedit, `wsctl` must be on your `PATH`.
 
@@ -153,9 +156,9 @@ Screenshots are from macOS. Click to enlarge.
 
 ### 5. Settings
 
-- **Appearance**: UI themes `System` (follows the OS), `Dark`, `Light`, and `Midnight`; five editor and terminal themes; fonts; English and Japanese display (some text stays in English when Japanese is selected).
+- **Appearance**: UI themes `System` (follows the OS), `Dark`, `Light`, and `Midnight`; five editor and terminal themes; fonts; English and Japanese display (some error messages stay in English when Japanese is selected).
 - **Saving and editing**: auto save (on focus change or after a delay), formatting on save (trailing whitespace, final newline, TS/JS formatting), `.editorconfig`, switching the language mode and line endings (`LF` / `CRLF` / `CR`) from the status bar, indent guides, and bracket pair colors.
-- **Shortcuts**: edit and reset the shortcuts of main commands in Settings. Conflicts with standard operations and duplicates are reported.
+- **Shortcuts**: reassign, clear, and reset the listed commands in Settings, with search and category filters. Reserved keys are rejected, duplicates can be moved, and assignments can be exported and imported in JSON mode.
 
 ---
 
@@ -188,7 +191,7 @@ How the skill is picked up depends on the agent. Claude Code loads it automatica
 
 - The app writes only this file. It does not change agent permissions, sandboxes, or hook settings.
 - It does not write if the target or a directory on the way is a symbolic link.
-- In `v0.1.2`, any file with different content is shown as modified by the user and is overwritten only after confirmation.
+- In `v0.1.3`, any file with different content is shown as modified by the user and is overwritten only after confirmation.
 - Behavior with individual agents, and whether `wsctl` can connect from inside an agent sandbox, have not been verified.
 - To install by hand, copy [`skills/wsctl-terminals/`](skills/wsctl-terminals/) into a destination.
 
@@ -238,7 +241,6 @@ The main features common in editors that sdedit does not have yet. The list was 
 - Dragging onto a file with the same name fails instead of overwriting (there is no overwrite confirmation). Several items cannot be deleted or duplicated at once.
 - Files and folders dropped from the OS cannot be added or opened (dropping on a terminal types the path).
 - Multiple windows or multiple folders cannot be opened at once. There are no per-workspace settings.
-- Only eight main commands can have their key bindings changed.
 
 ### Preview
 
@@ -256,12 +258,12 @@ The main features common in editors that sdedit does not have yet. The list was 
 - To protect secrets, `wsctl` cannot read another terminal's output or notification text (`reason`). States and waiting are available through `wsctl status` and `wait`.
 - The agent skill installs only to five fixed locations, with no custom path and no uninstall from the app. Hook settings are not edited automatically; apply the preview by hand.
 - No timeline of agent changes, restore from checkpoints, tracking of unreviewed changes, or sending line comments to agents.
-- On Windows and Linux, terminal search cannot be opened with a key (use the context menu).
+- Terminal tabs cannot be moved to another tab group.
 
 ### Application and distribution
 
 - Extensions and external plugins cannot be added.
-- When Japanese is selected, the settings button tooltip, terminal notifications, some accessibility labels, and some error messages remain in English.
+- When Japanese is selected, some error messages remain in English.
 - No automatic updates or new version notices.
 - No Windows installer and no build for Intel Macs.
 
@@ -272,6 +274,8 @@ VS Code extension compatibility, AI completion and chat inside the app (agents i
 ---
 
 ## Keyboard shortcuts
+
+These are the default keys. You can change them in Settings.
 
 | Action | Shortcut |
 | --- | --- |
@@ -284,7 +288,7 @@ VS Code extension compatibility, AI completion and chat inside the app (agents i
 | Navigate back / forward | macOS: `Ctrl+-` / `Ctrl+Shift+-`<br>Windows / Linux: `Alt+Left` / `Alt+Right` |
 | Search in the workspace | `Cmd/Ctrl+Shift+F` |
 | Find in file | `Cmd/Ctrl+F` |
-| Search terminal scrollback | macOS: `Cmd+F`<br>Windows / Linux: terminal context menu |
+| Search terminal scrollback | macOS: `Cmd+F`<br>Windows / Linux: terminal context menu (no default key) |
 | Go to line / duplicate line | `Ctrl+G` / `Cmd/Ctrl+Shift+D` |
 | Toggle word wrap | `Alt+Z` |
 | Editor font larger / smaller / reset | `Cmd/Ctrl+=` / `Cmd/Ctrl+-` / `Cmd/Ctrl+0` |
@@ -293,6 +297,9 @@ VS Code extension compatibility, AI completion and chat inside the app (agents i
 | Maximize or restore pane | `Cmd/Ctrl+Shift+M` |
 | Go to the next terminal notification | `Cmd/Ctrl+Shift+J` |
 | Show or hide the Explorer | `Cmd/Ctrl+B` |
+| Switch to tab group 1–9 | macOS: `Cmd+1`–`9`<br>Windows / Linux: `Ctrl+Alt+1`–`9` |
+| Previous / next tab group | macOS: `Cmd+Option+Left` / `Right`<br>Windows / Linux: `Ctrl+Alt+PageUp` / `PageDown` |
+| Switch tab group by name | `Cmd/Ctrl+Shift+E` |
 
 > When a terminal has focus, shell input takes priority. To disable the pane split and focus shortcuts inside terminals, turn off `terminalPaneShortcuts` in Settings.
 
@@ -363,8 +370,8 @@ Development continues in the areas below. See the [roadmap](docs/roadmap.md) (Ja
 
 | Phase | Content | Status |
 | --- | --- | --- |
-| M0 Foundation | CI, Git and file operation fixes, real machine checks, performance baselines | CI and fixes done (real machine checks and PF01/PF02 measurements not done) |
-| M1 First release (0.1) | MIT release for three OSes, macOS signing and notarization, Hot Exit, Trash, large file viewing, terminal search and colors, key settings, Japanese display, trusted folder management | **`v0.1.2` released (macOS signed and notarized)** |
+| M0 Foundation | CI, Git and file operation fixes, real machine checks, performance baselines | CI and fixes done (real machine checks partly done; PF01/PF02 measurements not done) |
+| M1 First release (0.1) | MIT release for three OSes, macOS signing and notarization, Hot Exit, Trash, large file viewing, terminal search and colors, key settings, Japanese display, trusted folder management | **`v0.1.3` released (macOS signed and notarized)** |
 | M2 Editor | Side-by-side diff, Git gutter, TS/JS completion, merge conflicts, bundled and external formatters, language servers, tasks | Partly done ahead of schedule (main M2a items) |
 | M3 Agent collaboration | Terminal states, hooks, `wsctl` permissions, skill distribution, change tracking and checkpoints, sending comments back | Partly done ahead of schedule (AG-01 to 05) |
 | M4 Extensions and distribution | Plugin system, automatic updates, package distribution (the online manual is published) | Planned |
