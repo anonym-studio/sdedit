@@ -83,11 +83,11 @@ export const paletteCommands = [
   { id: 'go-to-line', category: 'navigate', availability: 'workspace', mac: 'Control+KeyG', other: 'Control+KeyG', terminal: 'never' },
   { id: 'navigate-back', category: 'navigate', availability: 'workspace', mac: 'Control+Minus', other: 'Alt+ArrowLeft', terminal: 'never' },
   { id: 'navigate-forward', category: 'navigate', availability: 'workspace', mac: 'Control+Shift+Minus', other: 'Alt+ArrowRight', terminal: 'never' },
-  { id: 'go-to-definition', category: 'navigate', availability: 'workspace' },
-  { id: 'find-references', category: 'navigate', availability: 'workspace' },
-  { id: 'rename-symbol', category: 'edit', availability: 'workspace' },
-  { id: 'format-document', category: 'edit', availability: 'workspace' },
-  { id: 'quick-fix', category: 'edit', availability: 'workspace' },
+  { id: 'go-to-definition', category: 'navigate', availability: 'workspace', mac: 'F12', other: 'F12' },
+  { id: 'find-references', category: 'navigate', availability: 'workspace', mac: 'Shift+F12', other: 'Shift+F12' },
+  { id: 'rename-symbol', category: 'edit', availability: 'workspace', mac: 'F2', other: 'F2' },
+  { id: 'format-document', category: 'edit', availability: 'workspace', mac: 'Alt+Shift+KeyF', other: 'Alt+Shift+KeyF' },
+  { id: 'quick-fix', category: 'edit', availability: 'workspace', mac: 'Meta+Period', other: 'Control+Period' },
   { id: 'close-tab', category: 'file', availability: 'workspace', mac: 'Meta+KeyW', other: 'Control+KeyW', terminal: 'never' },
   { id: 'split-left', category: 'view', availability: 'workspace', mac: 'Alt+Shift+ArrowLeft', other: 'Alt+Shift+ArrowLeft', terminal: 'setting' },
   { id: 'split-right', category: 'view', availability: 'workspace', mac: 'Alt+Shift+ArrowRight', other: 'Alt+Shift+ArrowRight', terminal: 'setting' },
@@ -116,7 +116,7 @@ export const embeddedCommands = [
   { id: 'reload-file', labelKey: 'reloadFromDisk', category: 'file', scope: 'editor' },
   { id: 'image-zoom-in', labelKey: 'zoom-in', category: 'view', scope: 'image' },
   { id: 'image-zoom-out', labelKey: 'zoom-out', category: 'view', scope: 'image' },
-  { id: 'duplicate-line', labelKey: 'duplicateLine', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['duplicate-line'] },
+  { id: 'duplicate-line', labelKey: 'duplicateLine', category: 'edit', scope: 'editor', mac: 'Meta+Shift+KeyD', other: 'Control+Shift+KeyD', codeMirror: editorKeybindingDefaults['duplicate-line'] },
   { id: 'workset-select-1', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit1', other: 'Control+Alt+Digit1' },
   { id: 'workset-select-2', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit2', other: 'Control+Alt+Digit2' },
   { id: 'workset-select-3', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit3', other: 'Control+Alt+Digit3' },
@@ -182,26 +182,36 @@ export function canHandleKey(event: KeyEventLike, scope: KeybindingScope = {}) {
 
 // 端末フォーカス時は設定で許可されている場合のみペイン分割・移動をアプリ側で処理する
 export function matchPaneShortcut(
-  event: PaneKeyEventLike,
+  event: PaneKeyEventLike & { code?: string },
   mac: boolean,
   terminalPaneShortcuts = true,
 ): PaneShortcut | undefined {
   if (event.defaultPrevented || event.isComposing) return undefined;
-  const command = mac ? event.metaKey : event.ctrlKey;
-  if (command || !event.altKey) return undefined;
-  if (event.shiftKey) {
-    const direction = splitKeys[event.key];
-    if (!direction) return undefined;
-    // エディタ内では Alt+Shift+上下（行複製）および左右（macOS 単語選択）を優先する（N18）
+  const code = event.code || event.key;
+  const checkEvent = { ...event, code };
+  const splitCommands: Array<[AppCommandId, PaneDirection]> = [
+    ['split-left', 'left'],
+    ['split-right', 'right'],
+    ['split-above', 'above'],
+    ['split-below', 'below'],
+  ];
+  for (const [id, direction] of splitCommands) {
+    const binding = getEffectiveShortcut(id, mac);
+    if (!binding || !matchesBinding(checkEvent, binding)) continue;
+    const isAltShiftArrow = binding.startsWith('Alt+Shift+Arrow');
     if (!canHandleKey(event, {
       terminalIntercept: terminalPaneShortcuts,
-      editor: false,
+      editor: !isAltShiftArrow,
     })) return undefined;
     return { action: 'split', direction };
   }
-  if (event.key !== 'PageUp' && event.key !== 'PageDown') return undefined;
-  if (!canHandleKey(event, { terminalIntercept: terminalPaneShortcuts })) return undefined;
-  return { action: event.key === 'PageUp' ? 'previous-pane' : 'next-pane' };
+  for (const [id, action] of [['previous-pane', 'previous-pane'], ['next-pane', 'next-pane']] as const) {
+    const binding = getEffectiveShortcut(id, mac);
+    if (!binding || !matchesBinding(checkEvent, binding)) continue;
+    if (!canHandleKey(event, { terminalIntercept: terminalPaneShortcuts })) return undefined;
+    return { action };
+  }
+  return undefined;
 }
 
 const configurableShortcutIds = [
@@ -222,17 +232,312 @@ const defaultShortcuts: Record<CommandShortcutId, string> = Object.fromEntries(
   configurableShortcutIds.map(id => [id, legacyDefaultCombo(id)]),
 ) as Record<CommandShortcutId, string>;
 const SHORTCUTS_KEY = 'sdedit.shortcuts.v1';
+const SHORTCUTS_KEY_V2 = 'sdedit.shortcuts.v2';
 const shortcutListeners = new Set<() => void>();
 let shortcutRevision = 0;
+
+export type ShortcutScope = 'global' | 'workspace' | 'editor' | 'terminal' | 'image';
+
+export type ShortcutCommandInfo = {
+  id: AppCommandId;
+  labelKey: DisplayLabelKey;
+  category: CommandCategory;
+  scope: ShortcutScope;
+  terminal?: TerminalShortcutHandling;
+};
+
+const MODIFIER_ORDER = ['Meta', 'Control', 'Alt', 'Shift'] as const;
+const ALLOWED_NAMED_KEYS = new Set([
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'PageUp', 'PageDown', 'Tab',
+  'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash',
+  'Semicolon', 'Quote', 'Comma', 'Period', 'Slash', 'Backquote',
+]);
+
+export function isAllowedShortcutCode(code: string): boolean {
+  return /^Key[A-Z]$/.test(code)
+    || /^Digit[0-9]$/.test(code)
+    || /^F(?:[1-9]|1[0-2])$/.test(code)
+    || ALLOWED_NAMED_KEYS.has(code);
+}
+
+export function normalizeShortcutBinding(binding: string): string | null {
+  const rawParts = binding.split('+').map(part => part.trim()).filter(Boolean);
+  if (rawParts.length === 0) return null;
+  const code = rawParts[rawParts.length - 1];
+  if (!isAllowedShortcutCode(code)) return null;
+  const mods = new Set<string>();
+  for (let i = 0; i < rawParts.length - 1; i += 1) {
+    const part = rawParts[i];
+    if (!(MODIFIER_ORDER as readonly string[]).includes(part)) return null;
+    mods.add(part);
+  }
+  const isFunctionKey = /^F(?:[1-9]|1[0-2])$/.test(code);
+  if (!isFunctionKey && !mods.has('Meta') && !mods.has('Control') && !mods.has('Alt')) {
+    return null;
+  }
+  const orderedMods = MODIFIER_ORDER.filter(mod => mods.has(mod));
+  return [...orderedMods, code].join('+');
+}
+
+export function isValidShortcutBinding(binding: string): boolean {
+  return normalizeShortcutBinding(binding) !== null;
+}
+
+export function captureShortcutBinding(
+  event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing'>,
+): string | undefined {
+  if (event.isComposing) return undefined;
+  if (!isAllowedShortcutCode(event.code)) return undefined;
+  const parts: string[] = [];
+  if (event.metaKey) parts.push('Meta');
+  if (event.ctrlKey) parts.push('Control');
+  if (event.altKey) parts.push('Alt');
+  if (event.shiftKey) parts.push('Shift');
+  parts.push(event.code);
+  return normalizeShortcutBinding(parts.join('+')) ?? undefined;
+}
+
+export function getAllShortcutCommands(): ShortcutCommandInfo[] {
+  const fromPalette: ShortcutCommandInfo[] = paletteCommands.map(cmd => ({
+    id: cmd.id,
+    labelKey: cmd.id,
+    category: cmd.category,
+    scope: cmd.availability,
+    terminal: 'terminal' in cmd ? cmd.terminal : undefined,
+  }));
+  const fromEmbedded: ShortcutCommandInfo[] = embeddedCommands.map(cmd => ({
+    id: cmd.id,
+    labelKey: cmd.labelKey,
+    category: cmd.category,
+    scope: cmd.scope as ShortcutScope,
+  }));
+  return [...fromPalette, ...fromEmbedded];
+}
+
+const allCommandIds = new Set<string>([
+  ...paletteCommands.map(c => c.id),
+  ...embeddedCommands.map(c => c.id),
+]);
+
+function readV2Storage(): Record<string, string | null> | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(SHORTCUTS_KEY_V2);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { version?: unknown; bindings?: unknown } | null;
+    if (parsed?.version !== 2 || !parsed.bindings || typeof parsed.bindings !== 'object' || Array.isArray(parsed.bindings)) {
+      return null;
+    }
+    const result: Record<string, string | null> = {};
+    for (const [id, value] of Object.entries(parsed.bindings as Record<string, unknown>)) {
+      if (!allCommandIds.has(id)) continue;
+      if (value === null) {
+        result[id] = null;
+      } else if (typeof value === 'string') {
+        const normalized = normalizeShortcutBinding(value);
+        if (normalized) result[id] = normalized;
+      }
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+function readShortcutOverridesV2(mac: boolean): Record<string, string | null> {
+  const v2 = readV2Storage();
+  if (v2 !== null) return v2;
+  // 版 2 がない場合は版 1（8 コマンド）の割り当てを引き継ぐ
+  const v1 = readShortcutOverrides();
+  const migrated: Record<string, string | null> = {};
+  for (const [id, combo] of Object.entries(v1)) {
+    if (!combo) continue;
+    const binding = `${mac ? 'Meta' : 'Control'}+${combo.replace(/([A-Z])$/, 'Key$1')}`;
+    const normalized = normalizeShortcutBinding(binding);
+    if (normalized) migrated[id] = normalized;
+  }
+  return migrated;
+}
+
+function writeShortcutOverridesV2(overrides: Record<string, string | null>) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (Object.keys(overrides).length > 0) {
+        localStorage.setItem(SHORTCUTS_KEY_V2, JSON.stringify({ version: 2, bindings: overrides }));
+      } else {
+        localStorage.removeItem(SHORTCUTS_KEY_V2);
+      }
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  shortcutRevision += 1;
+  for (const listener of shortcutListeners) listener();
+}
 
 export function getShortcutRevision() { return shortcutRevision; }
 
 export function getEffectiveShortcut(id: AppCommandId, mac: boolean): string | null {
-  if (id in defaultShortcuts) {
-    const combo = getCommandShortcuts()[id as CommandShortcutId];
-    return `${mac ? 'Meta' : 'Control'}+${combo.replace(/([A-Z])$/, 'Key$1')}`;
+  const overrides = readShortcutOverridesV2(mac);
+  if (Object.hasOwn(overrides, id)) {
+    return overrides[id];
   }
   return getDefaultShortcut(id, mac);
+}
+
+export function isShortcutCustomized(id: AppCommandId, mac: boolean): boolean {
+  const overrides = readShortcutOverridesV2(mac);
+  return Object.hasOwn(overrides, id);
+}
+
+export function setAppShortcut(id: AppCommandId, binding: string | null, mac: boolean) {
+  const normalized = binding === null ? null : normalizeShortcutBinding(binding);
+  if (binding !== null && !normalized) return;
+  const overrides = readShortcutOverridesV2(mac);
+  const def = getDefaultShortcut(id, mac);
+  if (normalized === def) {
+    delete overrides[id];
+  } else {
+    overrides[id] = normalized;
+  }
+  writeShortcutOverridesV2(overrides);
+}
+
+export function resetAppShortcut(id: AppCommandId, mac: boolean) {
+  const overrides = readShortcutOverridesV2(mac);
+  delete overrides[id];
+  writeShortcutOverridesV2(overrides);
+}
+
+export function resetAllAppShortcuts() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SHORTCUTS_KEY_V2);
+      localStorage.removeItem(SHORTCUTS_KEY);
+    }
+  } catch {
+    // ignore
+  }
+  shortcutRevision += 1;
+  for (const listener of shortcutListeners) listener();
+}
+
+export function getReservedShortcuts(mac: boolean): Array<{ binding: string; reason: string }> {
+  const mod = mac ? 'Meta' : 'Control';
+  const list: Array<{ binding: string; reason: string }> = [
+    { binding: `${mod}+KeyC`, reason: 'Copy' },
+    { binding: `${mod}+KeyV`, reason: 'Paste' },
+    { binding: `${mod}+KeyX`, reason: 'Cut' },
+    { binding: `${mod}+KeyZ`, reason: 'Undo' },
+    { binding: `${mod}+Shift+KeyZ`, reason: 'Redo' },
+    { binding: `${mod}+KeyA`, reason: 'Select All' },
+    { binding: `${mod}+KeyF`, reason: 'Find' },
+  ];
+  if (mac) {
+    list.push({ binding: 'Meta+KeyQ', reason: 'Quit App' });
+  }
+  const terminalControls: Array<[string, string]> = [
+    ['Control+KeyC', 'Terminal SIGINT (Ctrl+C)'],
+    ['Control+KeyD', 'Terminal EOF (Ctrl+D)'],
+    ['Control+KeyZ', 'Terminal Suspend (Ctrl+Z)'],
+    ['Control+KeyL', 'Terminal Clear (Ctrl+L)'],
+    ['Control+KeyA', 'Terminal Line Start (Ctrl+A)'],
+    ['Control+KeyE', 'Terminal Line End (Ctrl+E)'],
+    ['Control+KeyK', 'Terminal Kill Line (Ctrl+K)'],
+    ['Control+KeyU', 'Terminal Kill Back (Ctrl+U)'],
+    ['Control+KeyW', 'Terminal Kill Word (Ctrl+W)'],
+    ['Control+KeyR', 'Terminal Reverse Search (Ctrl+R)'],
+    ['Control+BracketLeft', 'Terminal Escape (Ctrl+[)'],
+  ];
+  for (const [binding, reason] of terminalControls) {
+    if (!list.some(entry => entry.binding === binding)) {
+      list.push({ binding, reason });
+    }
+  }
+  return list;
+}
+
+export function getReservedShortcutReason(binding: string, mac: boolean): string | null {
+  const normalized = normalizeShortcutBinding(binding);
+  if (!normalized) return null;
+  const hit = getReservedShortcuts(mac).find(entry => entry.binding === normalized);
+  return hit ? hit.reason : null;
+}
+
+function scopesOverlap(a: ShortcutScope, b: ShortcutScope): boolean {
+  if (a === 'global' || b === 'global' || a === 'workspace' || b === 'workspace') return true;
+  return a === b;
+}
+
+export function findShortcutConflicts(
+  id: AppCommandId,
+  binding: string,
+  mac: boolean,
+): AppCommandId[] {
+  const normalized = normalizeShortcutBinding(binding);
+  if (!normalized) return [];
+  const commands = getAllShortcutCommands();
+  const target = commands.find(c => c.id === id);
+  if (!target) return [];
+  const conflicts: AppCommandId[] = [];
+  for (const cmd of commands) {
+    if (cmd.id === id) continue;
+    if (!scopesOverlap(target.scope, cmd.scope)) continue;
+    if (getEffectiveShortcut(cmd.id, mac) === normalized) {
+      conflicts.push(cmd.id);
+    }
+  }
+  return conflicts;
+}
+
+export function reassignAppShortcut(
+  id: AppCommandId,
+  binding: string,
+  conflictIds: readonly AppCommandId[],
+  mac: boolean,
+) {
+  const normalized = normalizeShortcutBinding(binding);
+  if (!normalized) return;
+  const overrides = readShortcutOverridesV2(mac);
+  for (const conflictId of conflictIds) {
+    if (conflictId === id) continue;
+    const def = getDefaultShortcut(conflictId, mac);
+    if (def === null) delete overrides[conflictId];
+    else overrides[conflictId] = null;
+  }
+  const def = getDefaultShortcut(id, mac);
+  if (normalized === def) delete overrides[id];
+  else overrides[id] = normalized;
+  writeShortcutOverridesV2(overrides);
+}
+
+const CM_SYMBOL_KEYS: Record<string, string> = {
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Backquote: '`',
+};
+
+export function bindingToCodeMirrorKey(binding: string | null): string | null {
+  if (!binding) return null;
+  const parts = binding.split('+');
+  const code = parts.pop();
+  if (!code) return null;
+  let key: string;
+  if (/^Key[A-Z]$/.test(code)) key = code.slice(3).toLowerCase();
+  else if (/^Digit[0-9]$/.test(code)) key = code.slice(5);
+  else if (CM_SYMBOL_KEYS[code]) key = CM_SYMBOL_KEYS[code];
+  else key = code;
+  const mods = parts.map(mod => (mod === 'Meta' ? 'Cmd' : mod === 'Control' ? 'Ctrl' : mod));
+  return [...mods, key].join('-');
 }
 
 export function formatShortcut(binding: string | null, mac: boolean): string | null {
@@ -241,11 +546,20 @@ export function formatShortcut(binding: string | null, mac: boolean): string | n
   const key = parts.pop()!.replace(/^Key(?=[A-Z]$)/, '').replace(/^Digit/, '');
   if (mac) {
     const symbols: Record<string, string> = { Control: '⌃', Alt: '⌥', Shift: '⇧', Meta: '⌘' };
-    const named: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', PageUp: '⇞', PageDown: '⇟', Tab: '⇥', Equal: '+', Minus: '−' };
+    const named: Record<string, string> = {
+      ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+      PageUp: '⇞', PageDown: '⇟', Tab: '⇥', Equal: '+', Minus: '−',
+      Period: '.', Comma: ',', Slash: '/', Backslash: '\\',
+      BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`',
+    };
     return parts.map(part => symbols[part] ?? part).join('') + (named[key] ?? key);
   }
   const names: Record<string, string> = { Control: 'Ctrl', Meta: 'Win', Alt: 'Alt', Shift: 'Shift' };
-  const named: Record<string, string> = { Equal: '+', Minus: '-', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
+  const named: Record<string, string> = {
+    Equal: '+', Minus: '-', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down',
+    Period: '.', Comma: ',', Slash: '/', Backslash: '\\',
+    BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`',
+  };
   return [...parts.map(part => names[part] ?? part), named[key] ?? key].join('+');
 }
 
@@ -375,7 +689,7 @@ export function matchesCommandShortcut(
     event.code === 'Key' + shortcut.slice(-1);
 }
 
-export type AppShortcutId = CommandShortcutId | FixedShortcutId;
+export type AppShortcutId = AppCommandId;
 
 export function matchesAppShortcut(
   event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'isComposing'>,
@@ -383,17 +697,20 @@ export function matchesAppShortcut(
   mac: boolean,
 ): boolean {
   if (event.defaultPrevented || event.isComposing) return false;
-  if (id in defaultShortcuts) return matchesCommandShortcut(event, id as CommandShortcutId, mac);
-  return matchesFixedShortcut(event, id as FixedShortcutId, mac);
+  if (id === 'save' && !isShortcutCustomized('save', mac) && event.code === 'KeyS' && !event.altKey && !event.shiftKey) {
+    return event.metaKey || event.ctrlKey;
+  }
+  return matchesBinding(event, getEffectiveShortcut(id, mac));
 }
 
 export function matchTabSwitchShortcut(
-  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'defaultPrevented' | 'isComposing'>,
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'defaultPrevented' | 'isComposing'> & { code?: string },
+  mac = false,
 ): 'previous' | 'next' | undefined {
   if (event.defaultPrevented || event.isComposing) return undefined;
-  if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'Tab') {
-    return event.shiftKey ? 'previous' : 'next';
-  }
+  const checkEvent = { ...event, code: event.code || event.key };
+  if (matchesBinding(checkEvent, getEffectiveShortcut('previous-tab', mac))) return 'previous';
+  if (matchesBinding(checkEvent, getEffectiveShortcut('next-tab', mac))) return 'next';
   return undefined;
 }
 
@@ -459,12 +776,19 @@ export function matchZoomShortcut(
   event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'code' | 'defaultPrevented' | 'isComposing'>,
   mac: boolean,
 ): 'in' | 'out' | 'reset' | undefined {
-  if (event.defaultPrevented || event.isComposing || event.altKey) return undefined;
-  const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (!command) return undefined;
-  if (event.code === 'Equal' || event.key === '+' || event.key === '=') return 'in';
-  if (event.code === 'Minus' || event.key === '-') return 'out';
-  if (!event.shiftKey && (event.code === 'Digit0' || event.key === '0')) return 'reset';
+  if (event.defaultPrevented || event.isComposing) return undefined;
+  if (matchesBinding(event, getEffectiveShortcut('zoom-in', mac))) return 'in';
+  if (matchesBinding(event, getEffectiveShortcut('zoom-out', mac))) return 'out';
+  if (matchesBinding(event, getEffectiveShortcut('zoom-reset', mac))) return 'reset';
+  // 未変更時のみ、JIS 配列などで Shift++ になる入力を救済する
+  if (!event.altKey) {
+    const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    if (command) {
+      if (!isShortcutCustomized('zoom-in', mac) && (event.key === '+' || event.key === '=')) return 'in';
+      if (!isShortcutCustomized('zoom-out', mac) && event.key === '-') return 'out';
+      if (!isShortcutCustomized('zoom-reset', mac) && !event.shiftKey && event.key === '0') return 'reset';
+    }
+  }
   return undefined;
 }
 
@@ -474,15 +798,33 @@ export function matchNavigationShortcut(
   mac: boolean,
 ): 'back' | 'forward' | undefined {
   if (event.defaultPrevented || event.isComposing) return undefined;
-  if (mac) {
-    if (event.ctrlKey && !event.metaKey && !event.altKey && (event.code === 'Minus' || event.key === '-' || event.key === '_')) {
-      return event.shiftKey ? 'forward' : 'back';
-    }
-    return undefined;
+  const checkEvent = { ...event, code: event.code || event.key };
+  if (matchesBinding(checkEvent, getEffectiveShortcut('navigate-back', mac))) return 'back';
+  if (matchesBinding(checkEvent, getEffectiveShortcut('navigate-forward', mac))) return 'forward';
+  if (mac && event.ctrlKey && !event.metaKey && !event.altKey && (event.key === '-' || event.key === '_')) {
+    if (event.shiftKey && !isShortcutCustomized('navigate-forward', mac)) return 'forward';
+    if (!event.shiftKey && !isShortcutCustomized('navigate-back', mac)) return 'back';
   }
-  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-    if (event.key === 'ArrowLeft') return 'back';
-    if (event.key === 'ArrowRight') return 'forward';
+  return undefined;
+}
+
+// 利用者が任意のパレットコマンドに割り当てたショートカットを判定する（KB2）
+export function matchPaletteCommandShortcut(
+  event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'isComposing' | 'target'>,
+  mac: boolean,
+  hasWorkspace: boolean,
+  handledIds: ReadonlySet<string>,
+): PaletteCommandId | undefined {
+  if (event.defaultPrevented || event.isComposing) return undefined;
+  for (const cmd of paletteCommands) {
+    if (handledIds.has(cmd.id)) continue;
+    if (cmd.availability === 'workspace' && !hasWorkspace) continue;
+    const binding = getEffectiveShortcut(cmd.id, mac);
+    if (!binding || !matchesBinding(event, binding)) continue;
+    const terminalMode = 'terminal' in cmd ? cmd.terminal : 'never';
+    const terminalIntercept = terminalMode === 'always' || (terminalMode === 'mac' && mac);
+    if (!canHandleKey(event, { terminalIntercept })) continue;
+    return cmd.id;
   }
   return undefined;
 }

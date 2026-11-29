@@ -16,13 +16,21 @@ import {
   type UiTheme,
 } from '../../services/settings';
 import {
-  captureCommandCombo,
-  detectShortcutConflicts,
-  platformShortcuts,
-  resetCommandShortcut,
-  setCommandShortcut,
+  captureShortcutBinding,
+  findShortcutConflicts,
+  formatShortcut,
+  getAllShortcutCommands,
+  getEffectiveShortcut,
+  getReservedShortcutReason,
+  getReservedShortcuts,
+  isShortcutCustomized,
+  reassignAppShortcut,
+  resetAllAppShortcuts,
+  resetAppShortcut,
+  setAppShortcut,
   subscribeShortcuts,
-  type CommandShortcutId,
+  type AppCommandId,
+  type CommandCategory,
 } from '../../services/keybindingService';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { InstallSkillDialog } from './InstallSkillDialog';
@@ -56,7 +64,15 @@ export function SettingsTab() {
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
   const [trustedFolders, setTrustedFolders] = useState<string[]>([]);
-  const [capturingShortcut, setCapturingShortcut] = useState<CommandShortcutId>();
+  const [capturingShortcut, setCapturingShortcut] = useState<AppCommandId>();
+  const [shortcutFilter, setShortcutFilter] = useState('');
+  const [shortcutCategory, setShortcutCategory] = useState<'all' | CommandCategory>('all');
+  const [shortcutError, setShortcutError] = useState<string>();
+  const [pendingConflict, setPendingConflict] = useState<{
+    id: AppCommandId;
+    binding: string;
+    conflicts: AppCommandId[];
+  }>();
   const [, setShortcutVersion] = useState(0);
   const [hookPreset, setHookPreset] = useState<AgentHookPresetId>('claude-code');
   const [existingHookText, setExistingHookText] = useState('');
@@ -445,56 +461,188 @@ export function SettingsTab() {
 
         <section className="settings-group" aria-label={labels.shortcuts}>
           <h3>{labels.shortcuts}</h3>
-          <dl className="settings-shortcuts">
-            {(() => {
-              const conflicts = detectShortcutConflicts();
-              return platformShortcuts(/Mac/.test(navigator.platform)).map(({ id, shortcut, isDefault }) => {
-                const isCapturing = capturingShortcut === id;
-                const conflictList = conflicts[id];
-                return (
-                  <div key={id}>
-                    <dt>
-                      {labels[id]}
-                      {conflictList && (
-                        <span className="shortcut-conflict" role="alert">
-                          {' '}({labels.shortcutConflict}: {conflictList.join(', ')})
-                        </span>
-                      )}
-                    </dt>
-                    <dd className="shortcut-row-actions">
+          {(() => {
+            const mac = /Mac/.test(navigator.platform);
+            const allCommands = getAllShortcutCommands();
+            const commandLabel = (cmdId: AppCommandId) => {
+              const info = allCommands.find(c => c.id === cmdId);
+              if (!info) return cmdId;
+              const match = /^workset-select-(\d+)$/.exec(cmdId);
+              if (match) return `${labels[info.labelKey]} #${match[1]}`;
+              return labels[info.labelKey];
+            };
+            const q = shortcutFilter.trim().toLowerCase();
+            const filtered = allCommands.filter(cmd => {
+              if (shortcutCategory !== 'all' && cmd.category !== shortcutCategory) return false;
+              if (!q) return true;
+              const title = commandLabel(cmd.id).toLowerCase();
+              const formatted = (formatShortcut(getEffectiveShortcut(cmd.id, mac), mac) ?? '').toLowerCase();
+              return title.includes(q) || cmd.id.toLowerCase().includes(q) || formatted.includes(q);
+            });
+            const reservedList = getReservedShortcuts(mac);
+            return (
+              <>
+                <div className="shortcut-controls">
+                  <input
+                    type="search"
+                    aria-label={labels.shortcutSearchPlaceholder}
+                    placeholder={labels.shortcutSearchPlaceholder}
+                    value={shortcutFilter}
+                    onChange={event => setShortcutFilter(event.target.value)}
+                  />
+                  <select
+                    aria-label={labels.shortcuts}
+                    value={shortcutCategory}
+                    onChange={event => setShortcutCategory(event.target.value as 'all' | CommandCategory)}
+                  >
+                    <option value="all">{labels.shortcutCategoryAll}</option>
+                    <option value="file">{labels.shortcutCategoryFile}</option>
+                    <option value="edit">{labels.shortcutCategoryEdit}</option>
+                    <option value="view">{labels.shortcutCategoryView}</option>
+                    <option value="navigate">{labels.shortcutCategoryNavigate}</option>
+                    <option value="terminal">{labels.shortcutCategoryTerminal}</option>
+                    <option value="help">{labels.shortcutCategoryHelp}</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={() => {
+                      resetAllAppShortcuts();
+                      setCapturingShortcut(undefined);
+                      setPendingConflict(undefined);
+                      setShortcutError(undefined);
+                    }}
+                  >
+                    {labels.resetAllShortcuts}
+                  </button>
+                </div>
+                {shortcutError && <p className="shortcut-conflict" role="alert">{shortcutError}</p>}
+                {pendingConflict && (
+                  <div className="shortcut-conflict-banner" role="alert">
+                    <span>
+                      <kbd>{formatShortcut(pendingConflict.binding, mac)}</kbd>{' '}
+                      {labels.shortcutConflictPrompt}:{' '}
+                      {pendingConflict.conflicts.map(cid => commandLabel(cid)).join(', ')}
+                    </span>
+                    <div className="shortcut-row-actions">
+                      <button
+                        type="button"
+                        className="button-primary"
+                        onClick={() => {
+                          reassignAppShortcut(pendingConflict.id, pendingConflict.binding, pendingConflict.conflicts, mac);
+                          setPendingConflict(undefined);
+                          setShortcutError(undefined);
+                        }}
+                      >
+                        {labels.shortcutReassign}
+                      </button>
                       <button
                         type="button"
                         className="button-secondary"
-                        aria-pressed={isCapturing}
-                        onClick={() => setCapturingShortcut(isCapturing ? undefined : id)}
-                        onKeyDown={event => {
-                          if (!isCapturing) return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                          if (event.key === 'Escape') {
-                            setCapturingShortcut(undefined);
-                            return;
-                          }
-                          const combo = captureCommandCombo(event);
-                          if (combo) {
-                            setCommandShortcut(id, combo);
-                            setCapturingShortcut(undefined);
-                          }
-                        }}
+                        onClick={() => setPendingConflict(undefined)}
                       >
-                        {isCapturing ? labels.pressShortcut : <kbd>{shortcut}</kbd>}
+                        {labels.shortcutCancel}
                       </button>
-                      {!isDefault && (
-                        <button type="button" onClick={() => resetCommandShortcut(id)}>
-                          {labels.resetShortcut}
-                        </button>
-                      )}
-                    </dd>
+                    </div>
                   </div>
-                );
-              });
-            })()}
-          </dl>
+                )}
+                <dl className="settings-shortcuts">
+                  {filtered.map(cmd => {
+                    const isCapturing = capturingShortcut === cmd.id;
+                    const effective = getEffectiveShortcut(cmd.id, mac);
+                    const formatted = formatShortcut(effective, mac);
+                    const customized = isShortcutCustomized(cmd.id, mac);
+                    return (
+                      <div key={cmd.id}>
+                        <dt>
+                          <span>{commandLabel(cmd.id)}</span>
+                        </dt>
+                        <dd className="shortcut-row-actions">
+                          <button
+                            type="button"
+                            className="button-secondary"
+                            aria-pressed={isCapturing}
+                            onClick={() => {
+                              setPendingConflict(undefined);
+                              setShortcutError(undefined);
+                              setCapturingShortcut(isCapturing ? undefined : cmd.id);
+                            }}
+                            onKeyDown={event => {
+                              if (!isCapturing) return;
+                              if (event.nativeEvent.isComposing) return;
+                              event.preventDefault();
+                              event.stopPropagation();
+                              if (event.key === 'Escape') {
+                                setCapturingShortcut(undefined);
+                                return;
+                              }
+                              const captured = captureShortcutBinding(event.nativeEvent);
+                              if (!captured) return;
+                              const reservedReason = getReservedShortcutReason(captured, mac);
+                              if (reservedReason) {
+                                setShortcutError(`${labels.shortcutReservedError} (${formatShortcut(captured, mac)}: ${reservedReason})`);
+                                setCapturingShortcut(undefined);
+                                return;
+                              }
+                              const conflicts = findShortcutConflicts(cmd.id, captured, mac);
+                              setCapturingShortcut(undefined);
+                              if (conflicts.length > 0) {
+                                setPendingConflict({ id: cmd.id, binding: captured, conflicts });
+                                return;
+                              }
+                              setAppShortcut(cmd.id, captured, mac);
+                              setShortcutError(undefined);
+                            }}
+                          >
+                            {isCapturing
+                              ? labels.pressShortcut
+                              : formatted
+                                ? <kbd>{formatted}</kbd>
+                                : <span className="settings-muted">{labels.shortcutUnassigned}</span>}
+                          </button>
+                          {effective && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAppShortcut(cmd.id, null, mac);
+                                setPendingConflict(undefined);
+                                setShortcutError(undefined);
+                              }}
+                            >
+                              {labels.clearShortcut}
+                            </button>
+                          )}
+                          {customized && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                resetAppShortcut(cmd.id, mac);
+                                setPendingConflict(undefined);
+                                setShortcutError(undefined);
+                              }}
+                            >
+                              {labels.resetShortcut}
+                            </button>
+                          )}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+                <details className="shortcut-reserved-details">
+                  <summary>{labels.reservedShortcutsHeading}</summary>
+                  <dl className="settings-shortcuts">
+                    {reservedList.map(entry => (
+                      <div key={entry.binding}>
+                        <dt>{entry.reason}</dt>
+                        <dd><kbd>{formatShortcut(entry.binding, mac)}</kbd></dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              </>
+            );
+          })()}
         </section>
       </div>
       {skillDialogOpen && <InstallSkillDialog onClose={() => setSkillDialogOpen(false)} />}

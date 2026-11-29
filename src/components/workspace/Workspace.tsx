@@ -1177,7 +1177,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           runMenuAction(nav === 'back' ? 'navigate-back' : 'navigate-forward');
           return;
         }
-        const tabSwitch = matchTabSwitchShortcut(event);
+        const tabSwitch = matchTabSwitchShortcut(event, mac);
         if (tabSwitch && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
           event.preventDefault();
           event.stopPropagation();

@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   adjacentTabIndex,
+  bindingToCodeMirrorKey,
   captureCommandCombo,
+  captureShortcutBinding,
   detectShortcutConflicts,
+  findShortcutConflicts,
   formatShortcut,
   getCommandShortcuts,
   getDefaultShortcut,
   getEffectiveShortcut,
+  getReservedShortcutReason,
   getShortcutRevision,
   matchesAppShortcut,
   matchesCommandShortcut,
@@ -18,7 +22,11 @@ import {
   matchWorksetShortcut,
   matchZoomShortcut,
   paletteCommands,
+  reassignAppShortcut,
+  resetAllAppShortcuts,
+  resetAppShortcut,
   shortcutTooltip,
+  setAppShortcut,
   setCommandShortcut,
   resetCommandShortcut,
 } from '../src/services/keybindingService.ts';
@@ -134,6 +142,68 @@ test('matchWorksetShortcut handles platform defaults, physical digits, and AltGr
   );
   // IME 変換中は切り替えない
   assert.equal(matchWorksetShortcut(keyEvent({ code: 'Digit1', metaKey: true, isComposing: true }), true), undefined);
+});
+
+test('v2 shortcuts support capture, reservation, conflict reassignment, clearing, and v1 migration (KB2)', () => {
+  const store = new Map();
+  const original = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: key => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)); },
+    removeItem: key => { store.delete(key); },
+    clear: () => { store.clear(); },
+  };
+  try {
+    // v1 の割り当てを v2 が引き継ぐ
+    store.set('sdedit.shortcuts.v1', JSON.stringify({ 'quick-open': 'Alt+O', invalid: 'nope' }));
+    assert.equal(getEffectiveShortcut('quick-open', true), 'Meta+Alt+KeyO');
+    assert.equal(getEffectiveShortcut('quick-open', false), 'Control+Alt+KeyO');
+
+    // captureShortcutBinding は修飾キー必須（F キーは単独可）かつ IME 変換中は無視
+    assert.equal(captureShortcutBinding(keyEvent({ code: 'KeyK' })), undefined);
+    assert.equal(captureShortcutBinding(keyEvent({ code: 'F2' })), 'F2');
+    assert.equal(captureShortcutBinding(keyEvent({ code: 'KeyK', metaKey: true, shiftKey: true })), 'Meta+Shift+KeyK');
+    assert.equal(captureShortcutBinding(keyEvent({ code: 'KeyK', metaKey: true, isComposing: true })), undefined);
+
+    // 予約キー・端末制御キーの判定
+    assert.ok(getReservedShortcutReason('Meta+KeyC', true));
+    assert.ok(getReservedShortcutReason('Control+KeyC', true));
+    assert.ok(getReservedShortcutReason('Control+KeyD', false));
+    assert.equal(getReservedShortcutReason('Meta+Shift+KeyK', true), null);
+
+    // 任意コマンド（初期値なし）への割り当て・解除・元キー無効化
+    setAppShortcut('settings', 'Meta+Comma', true);
+    assert.equal(getEffectiveShortcut('settings', true), 'Meta+Comma');
+    assert.equal(matchesAppShortcut(keyEvent({ code: 'Comma', metaKey: true }), 'settings', true), true);
+
+    setAppShortcut('save', null, true);
+    assert.equal(getEffectiveShortcut('save', true), null);
+    assert.equal(matchesAppShortcut(keyEvent({ code: 'KeyS', metaKey: true }), 'save', true), false);
+
+    // 重複検出と移し替え
+    const conflicts = findShortcutConflicts('output', 'Meta+Comma', true);
+    assert.deepEqual(conflicts, ['settings']);
+    reassignAppShortcut('output', 'Meta+Comma', conflicts, true);
+    assert.equal(getEffectiveShortcut('output', true), 'Meta+Comma');
+    assert.equal(getEffectiveShortcut('settings', true), null);
+
+    // CodeMirror キー変換
+    assert.equal(bindingToCodeMirrorKey('Meta+KeyS'), 'Cmd-s');
+    assert.equal(bindingToCodeMirrorKey('Alt+Shift+KeyF'), 'Alt-Shift-f');
+    assert.equal(bindingToCodeMirrorKey('Meta+Period'), 'Cmd-.');
+    assert.equal(bindingToCodeMirrorKey('F2'), 'F2');
+    assert.equal(bindingToCodeMirrorKey(null), null);
+
+    // 個別リセットと全リセット
+    resetAppShortcut('save', true);
+    assert.equal(getEffectiveShortcut('save', true), 'Meta+KeyS');
+    resetAllAppShortcuts();
+    assert.equal(getEffectiveShortcut('output', true), null);
+    assert.equal(getEffectiveShortcut('quick-open', true), 'Meta+KeyP');
+  } finally {
+    if (original === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = original;
+  }
 });
 
 test('terminal pane shortcuts can be disabled to pass keys through to the shell', () => {

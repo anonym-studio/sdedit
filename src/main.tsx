@@ -16,7 +16,7 @@ import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitS
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceWorksets } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
-import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
+import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchPaletteCommandShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
 import { baseName, joinChildPath, parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
@@ -246,11 +246,28 @@ function App() {
         return;
       }
       const palette = matchesAppShortcut(event, 'palette', mac);
-      if (!palette && (!root || !matchesAppShortcut(event, 'quick-open', mac))) return;
-      if (!canHandleKey(event, { terminalIntercept: mac || palette })) return;
-      event.preventDefault();
-      if (palette) setPaletteOpen(true);
-      else setQuickOpen(true);
+      if (palette || (root && matchesAppShortcut(event, 'quick-open', mac))) {
+        if (!canHandleKey(event, { terminalIntercept: mac || palette })) return;
+        event.preventDefault();
+        if (palette) setPaletteOpen(true);
+        else setQuickOpen(true);
+        return;
+      }
+      const handledByWorkspaceOrEditor = new Set([
+        'search', 'next-attention', 'zoom-pane', 'toggle-explorer', 'close-tab',
+        'save-all', 'new-file', 'save-as', 'save', 'navigate-back', 'navigate-forward',
+        'split-left', 'split-right', 'split-above', 'split-below', 'previous-pane', 'next-pane',
+        'previous-tab', 'next-tab', 'workset-prev', 'workset-next', 'workset-switch',
+        'go-to-line', 'zoom-in', 'zoom-out', 'zoom-reset', 'terminal-find',
+        'rename-symbol', 'go-to-definition', 'find-references', 'format-document', 'quick-fix',
+        'toggle-word-wrap', 'quick-open',
+      ]);
+      const customMatch = matchPaletteCommandShortcut(event, mac, Boolean(root), handledByWorkspaceOrEditor);
+      if (customMatch) {
+        event.preventDefault();
+        event.stopPropagation();
+        runCommand(customMatch);
+      }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);

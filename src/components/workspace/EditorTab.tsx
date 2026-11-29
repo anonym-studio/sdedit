@@ -1,12 +1,12 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
-import { ariaShortcut, editorKeybindingDefaults, getShortcutRevision, matchesAppShortcut, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
+import { ariaShortcut, bindingToCodeMirrorKey, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { RefreshCw, Save } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
 import { copyLineDown, indentWithTab } from '@codemirror/commands';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, keymap, type KeyBinding } from '@codemirror/view';
 import { openSearchPanel } from '@codemirror/search';
 import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
@@ -203,6 +203,26 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     const appearance = new Compartment();
     const indentation = new Compartment();
     const guides = new Compartment();
+    const appKeymap = new Compartment();
+    const readAppKeymap = () => {
+      const entries: Array<[string | null, KeyBinding['run']]> = [
+        [bindingToCodeMirrorKey(getEffectiveShortcut('save', mac)), () => { void saveDocument(); return true; }],
+        [bindingToCodeMirrorKey(getEffectiveShortcut('duplicate-line', mac)), copyLineDown],
+        [bindingToCodeMirrorKey(getEffectiveShortcut('toggle-word-wrap', mac)), () => { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); return true; }],
+        ...(service ? [
+          [bindingToCodeMirrorKey(getEffectiveShortcut('rename-symbol', mac)), () => { startRename(); return true; }] as [string | null, KeyBinding['run']],
+          [bindingToCodeMirrorKey(getEffectiveShortcut('go-to-definition', mac)), () => { void performLanguageAction('definition'); return true; }] as [string | null, KeyBinding['run']],
+          [bindingToCodeMirrorKey(getEffectiveShortcut('find-references', mac)), () => { void performLanguageAction('references'); return true; }] as [string | null, KeyBinding['run']],
+          [bindingToCodeMirrorKey(getEffectiveShortcut('format-document', mac)), () => { void performLanguageAction('format'); return true; }] as [string | null, KeyBinding['run']],
+          [bindingToCodeMirrorKey(getEffectiveShortcut('quick-fix', mac)), () => { void requestQuickFixes(); return true; }] as [string | null, KeyBinding['run']],
+        ] : []),
+      ];
+      const bindings: KeyBinding[] = [indentWithTab];
+      for (const [key, run] of entries) {
+        if (key) bindings.push({ key, run });
+      }
+      return keymap.of(bindings);
+    };
     let currentIndent: IndentSetting = detectIndentation(file.getSnapshot().content, name);
     let currentLanguageId = 'auto';
     const indentExtension = (indent: IndentSetting) => [
@@ -296,19 +316,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       state: EditorState.create({
         doc: file.getSnapshot().content,
         extensions: [
-          keymap.of([
-            indentWithTab,
-            { key: editorKeybindingDefaults.save, run: () => { void saveDocument(); return true; } },
-            { key: editorKeybindingDefaults['duplicate-line'], run: copyLineDown },
-            { key: editorKeybindingDefaults['toggle-word-wrap'], run: () => { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); return true; } },
-            ...(service ? [
-              { key: editorKeybindingDefaults['rename-symbol'], run: () => { startRename(); return true; } },
-              { key: editorKeybindingDefaults['go-to-definition'], run: () => { void performLanguageAction('definition'); return true; } },
-              { key: editorKeybindingDefaults['find-references'], run: () => { void performLanguageAction('references'); return true; } },
-              { key: editorKeybindingDefaults['format-document'], run: () => { void performLanguageAction('format'); return true; } },
-              { key: editorKeybindingDefaults['quick-fix'], run: () => { void requestQuickFixes(); return true; } },
-            ] : []),
-          ]),
+          appKeymap.of(readAppKeymap()),
           basicSetup, gitGutter(labels.revertChange, () => file.getSnapshot().readOnly), rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), guides.of(readGuides(currentIndent)), language.of([]),
           snapshot.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
           service && !snapshot.readOnly ? projectLanguageFeatures(service, file) : [],
@@ -335,6 +343,11 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           appearance.reconfigure(readAppearance()),
           guides.reconfigure(readGuides(currentIndent)),
         ],
+      });
+    });
+    const unsubscribeShortcuts = subscribeShortcuts(() => {
+      editor.dispatch({
+        effects: appKeymap.reconfigure(readAppKeymap()),
       });
     });
     const activeChange = api.onDidActiveChange(event => {
@@ -414,6 +427,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       unsubscribeWorkset?.();
       unsubscribeDoc();
       unsubscribeSettings();
+      unsubscribeShortcuts();
       focus.dispose();
       unsubscribe();
       clearActiveEditorStatus(api.id);
