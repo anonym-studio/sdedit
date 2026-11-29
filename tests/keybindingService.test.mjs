@@ -4,8 +4,11 @@ import {
   adjacentTabIndex,
   captureCommandCombo,
   detectShortcutConflicts,
+  formatShortcut,
   getCommandShortcuts,
   getDefaultShortcut,
+  getEffectiveShortcut,
+  getShortcutRevision,
   matchesAppShortcut,
   matchesCommandShortcut,
   matchesFixedShortcut,
@@ -14,6 +17,9 @@ import {
   matchTabSwitchShortcut,
   matchZoomShortcut,
   paletteCommands,
+  shortcutTooltip,
+  setCommandShortcut,
+  resetCommandShortcut,
 } from '../src/services/keybindingService.ts';
 
 function keyEvent(overrides = {}) {
@@ -55,6 +61,35 @@ test('terminal focus allows pane split and navigation shortcuts by default', () 
     matchPaneShortcut(keyEvent({ key: 'PageDown', altKey: true, target: terminalTarget }), false),
     { action: 'next-pane' },
   );
+});
+
+test('tooltip shortcuts use current bindings and platform notation (KB4)', () => {
+  assert.equal(shortcutTooltip('Maximize Pane', 'zoom-pane', true), 'Maximize Pane (⌘⇧M)');
+  assert.equal(shortcutTooltip('Maximize Pane', 'zoom-pane', false), 'Maximize Pane (Ctrl+Shift+M)');
+  assert.equal(shortcutTooltip('Settings', 'settings', true), 'Settings');
+  assert.equal(getEffectiveShortcut('go-to-line', true), 'Control+KeyG');
+  assert.equal(formatShortcut(getEffectiveShortcut('navigate-back', false), false), 'Alt+Left');
+});
+
+test('tooltip shortcut updates immediately when a configurable binding changes (KB4)', () => {
+  const original = globalThis.localStorage;
+  const values = new Map();
+  globalThis.localStorage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  try {
+    const revision = getShortcutRevision();
+    setCommandShortcut('zoom-pane', 'Alt+Shift+M');
+    assert.equal(shortcutTooltip('Maximize Pane', 'zoom-pane', true), 'Maximize Pane (⌘⌥⇧M)');
+    assert.equal(getShortcutRevision(), revision + 1);
+    resetCommandShortcut('zoom-pane');
+    assert.equal(shortcutTooltip('Maximize Pane', 'zoom-pane', true), 'Maximize Pane (⌘⇧M)');
+  } finally {
+    if (original === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = original;
+  }
 });
 
 test('palette command definitions have unique IDs and platform defaults (KB1)', () => {

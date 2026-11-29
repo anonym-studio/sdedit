@@ -22,7 +22,7 @@
 
 ### 次の取り組み
 
-1. **`v0.1.3`**: `feat/v0.1.3` で開発中。[開発計画](plans/plan_v0.1.3.md)の C1、C3、C4 のコードと単体テスト、R2/R3 の設定画面の説明を変更した。KB1 ではコマンド一覧、初期キー、キー判定を `keybindingService.ts` に集めた。画面操作と Windows／Linux の確認は未実施。記録は [2026-11-29 の検証結果](test_results/2026-11-29_macOS.md)を参照。KB4、TG、SB、MN など残りの項目は未着手。
+1. **`v0.1.3`**: `feat/v0.1.3` で開発中。[開発計画](plans/plan_v0.1.3.md)の C1、C3、C4 のコードと単体テスト、R2/R3 の設定画面の説明を変更した。KB1 ではコマンド一覧、初期キー、キー判定を `keybindingService.ts` に集めた。KB4 では既存の対象ボタンにキー表示を追加し、タブグループの帯は TG1 と同時に扱う。画面操作と Windows／Linux の確認は未実施。記録は [2026-11-29 の検証結果](test_results/2026-11-29_macOS.md)を参照。TG、SB、MN など残りの項目は未着手。
 2. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](process/release_signing.md)）。
 
 ## 2. 実装済みの機能

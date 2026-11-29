@@ -1,5 +1,5 @@
 import { Braces, ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
 import { ErrorBoundary, reportClientError } from './components/ErrorBoundary';
@@ -16,7 +16,7 @@ import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitS
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceState } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
-import { canHandleKey, getCommandShortcuts, matchesAppShortcut, matchZoomShortcut, paletteCommands, subscribeShortcuts } from './services/keybindingService';
+import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
 import { baseName, joinChildPath, parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
@@ -126,6 +126,8 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
 
 function App() {
   const labels = useDisplayLanguage();
+  const mac = /Mac/.test(navigator.platform);
+  useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const [root, setRoot] = useState<string>();
   const [recentFolders, setRecentFolders] = useState<string[]>(() => readRecentWorkspaces());
   const [context, setContext] = useState<ContextMenuState>();
@@ -151,11 +153,8 @@ function App() {
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
-  const [quickOpenShortcut, setQuickOpenShortcut] = useState(() => getCommandShortcuts()['quick-open']);
   const workspace = useRef<WorkspaceHandle>(null);
   const generation = useRef(0);
-
-  useEffect(() => subscribeShortcuts(() => setQuickOpenShortcut(getCommandShortcuts()['quick-open'])), []);
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -614,13 +613,14 @@ function App() {
           <strong data-tauri-drag-region>sdedit</strong>
           {root && <span data-tauri-drag-region className="app-project" title={root}>{rootName}</span>}
         </div>
-        {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}>
-          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{(/Mac/.test(navigator.platform) ? '⌘ ' : 'Ctrl ') + quickOpenShortcut.replace(/\+/g, ' ')}</kbd>
+        {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}
+          title={shortcutTooltip(labels['quick-open'], 'quick-open', mac)} aria-keyshortcuts={ariaShortcut('quick-open', mac)}>
+          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{formatShortcut(getEffectiveShortcut('quick-open', mac), mac)}</kbd>
         </button>}
         <div className="app-actions" data-tauri-drag-region>
-          {root && <button className="icon-button" title={labels.explorer} aria-label={labels.explorer} aria-pressed={sidebar}
+          {root && <button className="icon-button" title={shortcutTooltip(labels.explorer, 'toggle-explorer', mac)} aria-label={labels.explorer} aria-keyshortcuts={ariaShortcut('toggle-explorer', mac)} aria-pressed={sidebar}
             onClick={() => setSidebar(value => !value)}><PanelLeft aria-hidden="true" /></button>}
-          {root && <button className="button-secondary" aria-label={labels['open-folder']} title={labels['open-folder']} onClick={chooseFolder} disabled={choosing}>
+          {root && <button className="button-secondary" aria-label={labels['open-folder']} title={shortcutTooltip(labels['open-folder'], 'open-folder', mac)} aria-keyshortcuts={ariaShortcut('open-folder', mac)} onClick={chooseFolder} disabled={choosing}>
             <FolderOpen aria-hidden="true" /><span>{labels['open-folder']}</span>
           </button>}
         </div>
@@ -657,8 +657,8 @@ function App() {
             <div className="explorer-header">
               <h2>{labels.explorer}</h2>
               <div className="explorer-actions" role="group" aria-label="Explorer actions">
-                <button className="icon-button" title={labels.newFile} aria-label={labels.newFile} onClick={() => beginCreate('file')}><FilePlus2 aria-hidden="true" /></button>
-                <button className="icon-button" title={labels.newFolder} aria-label={labels.newFolder} onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
+                <button className="icon-button" title={shortcutTooltip(labels.newFile, 'new-file', mac)} aria-label={labels.newFile} aria-keyshortcuts={ariaShortcut('new-file', mac)} onClick={() => beginCreate('file')}><FilePlus2 aria-hidden="true" /></button>
+                <button className="icon-button" title={shortcutTooltip(labels.newFolder, 'new-folder', mac)} aria-label={labels.newFolder} aria-keyshortcuts={ariaShortcut('new-folder', mac)} onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
               </div>
             </div>
             {gitTrusted === false && (

@@ -1,5 +1,5 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
-import { editorKeybindingDefaults, matchesAppShortcut } from '../../services/keybindingService';
+import { ariaShortcut, editorKeybindingDefaults, getShortcutRevision, matchesAppShortcut, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { RefreshCw, Save } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -63,6 +63,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   api: IDockviewPanelProps['api'];
 }) {
   const labels = useDisplayLanguage();
+  const mac = /Mac/.test(navigator.platform);
+  useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
   const service = isTypeScriptOrJavaScript(name) ? languageService : undefined;
   const revision = useSyncExternalStore(service?.subscribe ?? (() => () => {}), service?.getRevision ?? (() => 0));
@@ -483,7 +485,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           <button disabled={snapshot.readOnly || !snapshot.dirty || snapshot.saving} onClick={() => void saveDocument()}>
             <Save aria-hidden="true" />{snapshot.saving ? labels.saving : labels.save}
           </button>
-          <button className="icon-button" disabled={snapshot.saving} title={labels.reloadFromDisk} aria-label={labels.reloadFromDisk}
+          <button className="icon-button" disabled={snapshot.saving} title={shortcutTooltip(labels.reloadFromDisk, 'reload-file', mac)} aria-label={labels.reloadFromDisk} aria-keyshortcuts={ariaShortcut('reload-file', mac)}
             onClick={() => void file.reload()}>
             <RefreshCw aria-hidden="true" />
           </button>

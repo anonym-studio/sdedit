@@ -46,7 +46,7 @@ export const paletteCommands = [
   { id: 'settings', category: 'file', availability: 'global' },
   { id: 'restore-closed-tab', category: 'file', availability: 'global' },
   { id: 'toggle-status-bar', category: 'view', availability: 'global' },
-  { id: 'toggle-word-wrap', category: 'view', availability: 'global' },
+  { id: 'toggle-word-wrap', category: 'view', availability: 'global', mac: 'Alt+KeyZ', other: 'Alt+KeyZ' },
   { id: 'toggle-whitespace', category: 'view', availability: 'global' },
   { id: 'zoom-in', category: 'view', availability: 'global', mac: 'Meta+Equal', other: 'Control+Equal' },
   { id: 'zoom-out', category: 'view', availability: 'global', mac: 'Meta+Minus', other: 'Control+Minus' },
@@ -84,6 +84,10 @@ export type PaletteCommandId = (typeof paletteCommands)[number]['id'];
 export const embeddedCommands = [
   { id: 'palette', labelKey: 'palette', category: 'navigate', scope: 'global', mac: 'Meta+Shift+KeyP', other: 'Control+Shift+KeyP' },
   { id: 'terminal-find', labelKey: 'findInTerminal', category: 'terminal', scope: 'terminal', mac: 'Meta+KeyF' },
+  { id: 'new-folder', labelKey: 'newFolder', category: 'file', scope: 'workspace' },
+  { id: 'reload-file', labelKey: 'reloadFromDisk', category: 'file', scope: 'editor' },
+  { id: 'image-zoom-in', labelKey: 'zoom-in', category: 'view', scope: 'image' },
+  { id: 'image-zoom-out', labelKey: 'zoom-out', category: 'view', scope: 'image' },
   { id: 'duplicate-line', labelKey: 'duplicateLine', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['duplicate-line'] },
   { id: 'rename-symbol', labelKey: 'renameSymbol', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['rename-symbol'] },
   { id: 'go-to-definition', labelKey: 'goToDefinition', category: 'navigate', scope: 'editor', codeMirror: editorKeybindingDefaults['go-to-definition'] },
@@ -92,6 +96,8 @@ export const embeddedCommands = [
   { id: 'quick-fix', labelKey: 'quickFix', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['quick-fix'] },
   { id: 'previous-tab', labelKey: 'previousTab', category: 'navigate', scope: 'workspace', mac: 'Control+Shift+Tab', other: 'Control+Shift+Tab' },
   { id: 'next-tab', labelKey: 'nextTab', category: 'navigate', scope: 'workspace', mac: 'Control+Tab', other: 'Control+Tab' },
+  { id: 'split-left', labelKey: 'splitLeft', category: 'view', scope: 'workspace', mac: 'Alt+Shift+ArrowLeft', other: 'Alt+Shift+ArrowLeft' },
+  { id: 'split-above', labelKey: 'splitUp', category: 'view', scope: 'workspace', mac: 'Alt+Shift+ArrowUp', other: 'Alt+Shift+ArrowUp' },
 ] as const satisfies readonly { id: string; labelKey: DisplayLabelKey; category: CommandCategory; scope: string; mac?: string; other?: string; codeMirror?: string }[];
 
 export type EmbeddedCommandId = (typeof embeddedCommands)[number]['id'];
@@ -189,6 +195,49 @@ const defaultShortcuts: Record<CommandShortcutId, string> = Object.fromEntries(
 ) as Record<CommandShortcutId, string>;
 const SHORTCUTS_KEY = 'sdedit.shortcuts.v1';
 const shortcutListeners = new Set<() => void>();
+let shortcutRevision = 0;
+
+export function getShortcutRevision() { return shortcutRevision; }
+
+export function getEffectiveShortcut(id: AppCommandId, mac: boolean): string | null {
+  if (id in defaultShortcuts) {
+    const combo = getCommandShortcuts()[id as CommandShortcutId];
+    return `${mac ? 'Meta' : 'Control'}+${combo.replace(/([A-Z])$/, 'Key$1')}`;
+  }
+  return getDefaultShortcut(id, mac);
+}
+
+export function formatShortcut(binding: string | null, mac: boolean): string | null {
+  if (!binding) return null;
+  const parts = binding.split('+');
+  const key = parts.pop()!.replace(/^Key(?=[A-Z]$)/, '').replace(/^Digit/, '');
+  if (mac) {
+    const symbols: Record<string, string> = { Control: '⌃', Alt: '⌥', Shift: '⇧', Meta: '⌘' };
+    const named: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', PageUp: '⇞', PageDown: '⇟', Tab: '⇥', Equal: '+', Minus: '−' };
+    return parts.map(part => symbols[part] ?? part).join('') + (named[key] ?? key);
+  }
+  const names: Record<string, string> = { Control: 'Ctrl', Meta: 'Win', Alt: 'Alt', Shift: 'Shift' };
+  const named: Record<string, string> = { Equal: '+', Minus: '-', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
+  return [...parts.map(part => names[part] ?? part), named[key] ?? key].join('+');
+}
+
+export function shortcutTooltip(label: string, id: AppCommandId, mac: boolean): string {
+  const key = formatShortcut(getEffectiveShortcut(id, mac), mac);
+  return key ? `${label} (${key})` : label;
+}
+
+export function shortcutGroupTooltip(label: string, ids: readonly AppCommandId[], mac: boolean): string {
+  const keys = ids.map(id => formatShortcut(getEffectiveShortcut(id, mac), mac)).filter((key): key is string => Boolean(key));
+  return keys.length ? `${label} (${keys.join(' / ')})` : label;
+}
+
+export function ariaShortcut(id: AppCommandId, mac: boolean): string | undefined {
+  return getEffectiveShortcut(id, mac)?.replace(/Key(?=[A-Z]$)/, '');
+}
+
+export function ariaShortcuts(ids: readonly AppCommandId[], mac: boolean): string | undefined {
+  return ids.map(id => ariaShortcut(id, mac)).filter(Boolean).join(' ') || undefined;
+}
 
 // エディタ・OS の標準操作と衝突する組み合わせ（ST-02）
 const reservedCombos: Record<string, string> = {
@@ -247,6 +296,7 @@ export function setCommandShortcut(id: CommandShortcutId, combo: string) {
   } catch {
     // ignore storage quota errors
   }
+  shortcutRevision += 1;
   for (const listener of shortcutListeners) listener();
 }
 

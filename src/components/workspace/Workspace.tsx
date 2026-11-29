@@ -1,4 +1,4 @@
-import { adjacentTabIndex, canHandleKey, matchesAppShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
+import { adjacentTabIndex, ariaShortcut, ariaShortcuts, canHandleKey, getShortcutRevision, matchesAppShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut, shortcutGroupTooltip, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { clearEditorConfigCache } from '../../services/editorConfig';
 import { NavigationHistory } from '../../services/navigationHistory';
@@ -150,6 +150,7 @@ const components = {
 };
 
 const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
+const splitShortcutIds = ['split-left', 'split-right', 'split-above', 'split-below'] as const;
 
 export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, openRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
@@ -164,6 +165,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   toggleSidebar?: () => void;
 }) {
   const labels = useDisplayLanguage();
+  const mac = /Mac/.test(navigator.platform);
+  useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const [api, setApi] = useState<DockviewApi>();
   const [hasPanel, setHasPanel] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -768,23 +771,23 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     <main>
       <div className="workspace-actions" role="group" aria-label="Workspace actions">
         {root && <>
-          <button className="terminal-button" title={labels.terminal} aria-label={labels.terminal} disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>{labels.terminal}</span></button>
-          <button className="icon-button" title={labels.search} aria-label={labels.search} disabled={!api}
+          <button className="terminal-button" title={shortcutTooltip(labels.terminal, 'terminal', mac)} aria-label={labels.terminal} aria-keyshortcuts={ariaShortcut('terminal', mac)} disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>{labels.terminal}</span></button>
+          <button className="icon-button" title={shortcutTooltip(labels.search, 'search', mac)} aria-label={labels.search} aria-keyshortcuts={ariaShortcut('search', mac)} disabled={!api}
             onClick={() => addTab('search')}><Search aria-hidden="true" /></button>
-          <button className="icon-button" title={labels.diff} aria-label={labels.diff} disabled={!api}
+          <button className="icon-button" title={shortcutTooltip(labels.diff, 'diff', mac)} aria-label={labels.diff} aria-keyshortcuts={ariaShortcut('diff', mac)} disabled={!api}
             onClick={() => addTab('diff')}><FileDiff aria-hidden="true" /></button>
-          <button className="icon-button" title={labels.problems} aria-label={labels.problems} disabled={!api}
+          <button className="icon-button" title={shortcutTooltip(labels.problems, 'problems', mac)} aria-label={labels.problems} aria-keyshortcuts={ariaShortcut('problems', mac)} disabled={!api}
             onClick={() => addTab('problems')}><CircleAlert aria-hidden="true" /></button>
-          <button className="icon-button" title={labels.output} aria-label={labels.output} disabled={!api}
+          <button className="icon-button" title={shortcutTooltip(labels.output, 'output', mac)} aria-label={labels.output} aria-keyshortcuts={ariaShortcut('output', mac)} disabled={!api}
             onClick={() => addTab('output')}><ListTree aria-hidden="true" /></button>
-          <button className="icon-button attention-button" title={labels['next-attention']} aria-label={labels['next-attention']}
+          <button className="icon-button attention-button" title={shortcutTooltip(labels['next-attention'], 'next-attention', mac)} aria-label={labels['next-attention']} aria-keyshortcuts={ariaShortcut('next-attention', mac)}
             data-unread={unread.size > 0} disabled={!unread.size} onClick={nextAttention}>
             <BellRing aria-hidden="true" />
           </button>
           <span className="toolbar-divider" aria-hidden="true" />
           <label className="split-control">
             <PanelsTopLeft aria-hidden="true" />
-            <select aria-label={labels.splitPane} disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
+            <select aria-label={labels.splitPane} aria-keyshortcuts={ariaShortcuts(splitShortcutIds, mac)} title={shortcutGroupTooltip(labels.splitPane, splitShortcutIds, mac)} disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
               <option value="" disabled>{labels.splitPane}</option>
               <option value="left">{labels.splitLeft}</option>
               <option value="right">{labels.splitRight}</option>
@@ -794,11 +797,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             <ChevronDown aria-hidden="true" />
           </label>
           <button className="icon-button" disabled={!hasPanel} onClick={toggleMaximize}
-            title={maximized ? labels.restorePane : labels.maximizePane} aria-label={maximized ? labels.restorePane : labels.maximizePane}>
+            title={shortcutTooltip(maximized ? labels.restorePane : labels.maximizePane, 'zoom-pane', mac)} aria-label={maximized ? labels.restorePane : labels.maximizePane} aria-keyshortcuts={ariaShortcut('zoom-pane', mac)}>
             {maximized ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
           </button>
         </>}
-        <button className="settings-button icon-button" title="Settings" aria-label="Settings" disabled={!api} onClick={() => addTab('settings')}>
+        <button className="settings-button icon-button" title={shortcutTooltip(labels.settings, 'settings', mac)} aria-label={labels.settings} aria-keyshortcuts={ariaShortcut('settings', mac)} disabled={!api} onClick={() => addTab('settings')}>
           <Settings2 aria-hidden="true" />
         </button>
       </div>

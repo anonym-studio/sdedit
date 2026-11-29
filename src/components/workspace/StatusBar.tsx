@@ -1,6 +1,7 @@
 import { GitBranch, WrapText } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { ariaShortcut, getShortcutRevision, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
 import { languageOptions } from '../../services/editorLanguage';
 import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
 import {
@@ -27,6 +28,8 @@ export function StatusBar({
   onOpenGoToLine(): void;
 }) {
   const labels = useDisplayLanguage();
+  const mac = /Mac/.test(navigator.platform);
+  useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const settings = useSyncExternalStore(subscribeSettings, getSettings);
   const { editor } = useSyncExternalStore(subscribeStatusBar, getStatusBarSnapshot);
 
@@ -54,7 +57,7 @@ export function StatusBar({
             <span>{labels.gitUntrusted}</span>
           </button>
         ) : (
-          <button type="button" className="status-item" onClick={onOpenGit} title={labels.diff}>
+          <button type="button" className="status-item" onClick={onOpenGit} title={shortcutTooltip(labels.diff, 'diff', mac)} aria-keyshortcuts={ariaShortcut('diff', mac)}>
             <GitBranch aria-hidden="true" />
             <span>{gitBranch ?? 'Git'}</span>
           </button>
@@ -62,7 +65,7 @@ export function StatusBar({
       </div>
       <div className="status-bar-right">
         {editor && <>
-          <button type="button" className="status-item" onClick={onOpenGoToLine} title={labels['go-to-line']}>
+          <button type="button" className="status-item" onClick={onOpenGoToLine} title={shortcutTooltip(labels['go-to-line'], 'go-to-line', mac)} aria-keyshortcuts={ariaShortcut('go-to-line', mac)}>
             {cursorLabel}
           </button>
           <button type="button" className="status-item" onClick={cycleActiveEditorIndent} title={labels.changeIndentation}>
@@ -97,7 +100,8 @@ export function StatusBar({
             type="button"
             className="status-item"
             onClick={() => updateSettings({ editorWordWrap: !settings.editorWordWrap })}
-            title={labels['toggle-word-wrap']}
+            title={shortcutTooltip(labels['toggle-word-wrap'], 'toggle-word-wrap', mac)}
+            aria-keyshortcuts={ariaShortcut('toggle-word-wrap', mac)}
           >
             <WrapText aria-hidden="true" />
             <span>{settings.editorWordWrap ? labels.wrapOn : labels.wrapOff}</span>

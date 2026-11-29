@@ -1,6 +1,7 @@
 import { RefreshCw, ZoomIn, ZoomOut } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { ariaShortcut, getShortcutRevision, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 
 type ImageFile = {
@@ -17,6 +18,8 @@ function formatBytes(bytes: number) {
 
 export function ImagePreview({ path, name }: { path: string; name: string }) {
   const labels = useDisplayLanguage();
+  const mac = /Mac/.test(navigator.platform);
+  useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const [image, setImage] = useState<ImageFile>();
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
   const [zoom, setZoom] = useState<'fit' | number>('fit');
@@ -53,15 +56,15 @@ export function ImagePreview({ path, name }: { path: string; name: string }) {
     <div className="editor-panel image-preview">
       <div className="editor-toolbar">
         <div className="editor-toolbar-primary">
-          <button type="button" onClick={() => void load()} title={labels.reloadFromDisk} aria-label={labels.reloadFromDisk}>
+          <button type="button" onClick={() => void load()} title={shortcutTooltip(labels.reloadFromDisk, 'reload-file', mac)} aria-label={labels.reloadFromDisk} aria-keyshortcuts={ariaShortcut('reload-file', mac)}>
             <RefreshCw aria-hidden="true" />
           </button>
           <button type="button" aria-pressed={zoom === 'fit'} onClick={() => setZoom('fit')}>{labels.zoomFit}</button>
           <button type="button" aria-pressed={zoom === 1} onClick={() => setZoom(1)}>100%</button>
-          <button type="button" onClick={() => stepZoom(-0.25)} title={labels['zoom-out']} aria-label={labels['zoom-out']}>
+          <button type="button" onClick={() => stepZoom(-0.25)} title={shortcutTooltip(labels['zoom-out'], 'image-zoom-out', mac)} aria-label={labels['zoom-out']} aria-keyshortcuts={ariaShortcut('image-zoom-out', mac)}>
             <ZoomOut aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => stepZoom(0.25)} title={labels['zoom-in']} aria-label={labels['zoom-in']}>
+          <button type="button" onClick={() => stepZoom(0.25)} title={shortcutTooltip(labels['zoom-in'], 'image-zoom-in', mac)} aria-label={labels['zoom-in']} aria-keyshortcuts={ariaShortcut('image-zoom-in', mac)}>
             <ZoomIn aria-hidden="true" />
           </button>
         </div>
