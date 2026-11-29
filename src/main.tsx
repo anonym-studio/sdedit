@@ -21,6 +21,7 @@ import { baseName, joinChildPath, parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
+import { getWorkspaceMenuContext, subscribeWorkspaceMenuContext } from './services/menuStateStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
@@ -408,6 +409,32 @@ function App() {
     window.addEventListener('sdedit:open-go-to-line', onOpenGoToLine);
     return () => window.removeEventListener('sdedit:open-go-to-line', onOpenGoToLine);
   }, []);
+
+  const lastMenuStateJson = useRef('');
+  const menuContext = useSyncExternalStore(subscribeWorkspaceMenuContext, getWorkspaceMenuContext);
+  const currentSettings = useSyncExternalStore(subscribeSettings, getSettings);
+
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    const state = {
+      hasWorkspace: Boolean(root),
+      hasPanel: menuContext.hasPanel,
+      hasEditor: menuContext.hasEditor,
+      hasActiveFile: menuContext.hasActiveFile,
+      hasLanguageService: menuContext.hasLanguageService,
+      hasTerminal: menuContext.hasTerminal,
+      canCloseWorkset: menuContext.canCloseWorkset,
+      explorerVisible: Boolean(root && sidebar),
+      statusBarVisible: currentSettings.showStatusBar,
+      wordWrap: currentSettings.editorWordWrap,
+      renderWhitespace: currentSettings.editorRenderWhitespace,
+      indentGuides: currentSettings.editorIndentGuides,
+    };
+    const serialized = JSON.stringify(state);
+    if (serialized === lastMenuStateJson.current) return;
+    lastMenuStateJson.current = serialized;
+    void invoke('set_menu_state', { state }).catch(() => undefined);
+  }, [root, sidebar, menuContext, currentSettings]);
 
   useEffect(() => {
     if (!window.__TAURI__) return;

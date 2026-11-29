@@ -92,14 +92,23 @@ struct InstanceHandle(Mutex<Option<core::instance_lock::InstanceServer>>);
 #[derive(Default)]
 struct AppRecentFolders(Mutex<Vec<String>>);
 
+#[derive(Default)]
+struct AppMenuState(Mutex<desktop_menu::MenuState>);
+
 fn rebuild_app_menu(
     app: &tauri::AppHandle,
     lang: &AppLanguage,
     recent: &AppRecentFolders,
+    menu_state: &AppMenuState,
 ) -> Result<(), String> {
     let folders = recent.0.lock().map_err(|error| error.to_string())?.clone();
-    let menu =
-        desktop_menu::build_menu(app, lang.is_ja(), &folders).map_err(|error| error.to_string())?;
+    let state = menu_state
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    let menu = desktop_menu::build_menu(app, lang.is_ja(), &folders, &state)
+        .map_err(|error| error.to_string())?;
     app.set_menu(menu).map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -175,10 +184,11 @@ fn set_display_language(
     app: tauri::AppHandle,
     lang: State<'_, AppLanguage>,
     recent: State<'_, AppRecentFolders>,
+    menu_state: State<'_, AppMenuState>,
     language: String,
 ) -> Result<(), String> {
     lang.set(&language);
-    rebuild_app_menu(&app, &lang, &recent)
+    rebuild_app_menu(&app, &lang, &recent, &menu_state)
 }
 
 #[tauri::command]
@@ -186,6 +196,7 @@ fn set_recent_folders(
     app: tauri::AppHandle,
     lang: State<'_, AppLanguage>,
     recent: State<'_, AppRecentFolders>,
+    menu_state: State<'_, AppMenuState>,
     folders: Vec<String>,
 ) -> Result<(), String> {
     let trimmed: Vec<String> = folders
@@ -194,7 +205,25 @@ fn set_recent_folders(
         .take(desktop_menu::MAX_RECENT_FOLDERS)
         .collect();
     *recent.0.lock().map_err(|error| error.to_string())? = trimmed;
-    rebuild_app_menu(&app, &lang, &recent)
+    rebuild_app_menu(&app, &lang, &recent, &menu_state)
+}
+
+#[tauri::command]
+fn set_menu_state(
+    app: tauri::AppHandle,
+    lang: State<'_, AppLanguage>,
+    recent: State<'_, AppRecentFolders>,
+    menu_state: State<'_, AppMenuState>,
+    state: desktop_menu::MenuState,
+) -> Result<(), String> {
+    {
+        let mut guard = menu_state.0.lock().map_err(|error| error.to_string())?;
+        if *guard == state {
+            return Ok(());
+        }
+        *guard = state;
+    }
+    rebuild_app_menu(&app, &lang, &recent, &menu_state)
 }
 
 #[tauri::command]
@@ -680,6 +709,7 @@ fn main() {
         .manage(Workspace::default())
         .manage(AppLanguage::default())
         .manage(AppRecentFolders::default())
+        .manage(AppMenuState::default())
         .manage(InitialWorkspace(Mutex::new(initial_dir)))
         .manage(InstanceHandle::default())
         .manage(PtyManager::default())
@@ -757,6 +787,7 @@ fn main() {
             reveal_error_log,
             set_display_language,
             set_recent_folders,
+            set_menu_state,
             set_terminal_control_enabled,
             set_terminal_allow_enter,
             set_terminal_title,

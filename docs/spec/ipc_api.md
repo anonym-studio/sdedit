@@ -92,6 +92,7 @@ type SavedWorkspaceV2 = {
 | `reveal_error_log` | `{}` | `void` | アプリのエラーログファイル（未作成時はログディレクトリを作成してその場所）を OS のファイルマネージャーで表示する（MN1） |
 | `set_display_language` | `{ language }` | `void` | 表示言語（`en` / `ja`）を Rust 側へ反映し、ネイティブメニューと確認ダイアログの文言を切り替える（ST-03） |
 | `set_recent_folders` | `{ folders }` | `void` | 最近開いたフォルダー一覧（最大8件）を Rust 側へ反映し、ネイティブメニューの「最近開いたフォルダー」子メニューを更新する（MN1） |
+| `set_menu_state` | `{ state }` | `void` | フォルダー・アクティブタブ・言語機能・トグル設定（エクスプローラー、ステータスバー、折り返し、空白、インデントガイド）の状態を Rust 側へ同期し、変化時にネイティブメニューの有効／無効とチェック表示を更新する（MN2） |
 | `set_terminal_control_enabled` | `{ enabled }` | `void` | `wsctl` による端末間操作（`list` / `split` / `send`）の有効・無効を切り替える（AG-05） |
 | `set_terminal_allow_enter` | `{ sessionId, allow }` | `void` | 指定端末タブへの `wsctl send --enter` 許可を切り替える（保存せず、終了・再起動で解除）（AG-05） |
 | `set_terminal_title` | `{ sessionId, title, isCustom }` | `void` | タブ名と利用者が付けた名前かどうかを Rust 側へ同期する。`list` はどちらも表示し、`send --to` は利用者が付けた名前だけを対象にする（C1） |

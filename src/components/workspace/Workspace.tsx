@@ -32,6 +32,8 @@ import {
 } from '../../services/worksetModel';
 import { WorkspaceLanguageService } from '../../services/languageService';
 import { clearActiveEditorStatus } from '../../services/statusBarStore';
+import { updateWorkspaceMenuContext } from '../../services/menuStateStore';
+import { isTypeScriptOrJavaScript } from '../../services/languageProtocol';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
 import { readHotExitDraft } from '../../services/hotExit';
@@ -343,8 +345,20 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
     if (!currentApi?.activePanel || currentApi.activePanel.view.contentComponent !== 'editor') {
       clearActiveEditorStatus();
     }
+    const activePanel = currentApi?.activePanel;
+    const activeFilePath: string | undefined = activePanel?.params?.file?.path ?? activePanel?.params?.path;
+    const isEditor = Boolean(activePanel?.view.contentComponent === 'editor' && activePanel?.params?.file);
+    const activeName: string = activePanel?.params?.name ?? activeFilePath ?? '';
+    updateWorkspaceMenuContext({
+      hasPanel: Boolean(activePanel),
+      hasEditor: isEditor,
+      hasActiveFile: Boolean(activeFilePath),
+      hasLanguageService: Boolean(isEditor && languageService && isTypeScriptOrJavaScript(activeName)),
+      hasTerminal: activePanel?.view.contentComponent === 'terminal',
+      canCloseWorkset: worksets.length > 1,
+    });
     persistLayout();
-  }, [activeWorksetId, worksets, apiReadyVersion]);
+  }, [activeWorksetId, worksets, apiReadyVersion, badgeTick, languageService]);
 
   useEffect(() => {
     if (switcherOpen) {
