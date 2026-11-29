@@ -22,8 +22,8 @@ export const agentHookTemplates: readonly AgentHookTemplate[] = [
     name: 'Claude Code',
     targetPath: '.claude/settings.local.json',
     format: 'json',
-    descriptionEn: 'Sends waiting / completed notifications to sdedit via wsctl hook (safe no-op outside sdedit).',
-    descriptionJa: 'Claude Code の入力待ち・完了時に wsctl hook で sdedit へ通知を送ります（sdedit 外では何もしません）。',
+    descriptionEn: 'Claude Code hook behavior is not verified. Outside sdedit, wsctl must be on PATH; otherwise the hook command fails. When found, wsctl hook exits 0 without notifying.',
+    descriptionJa: 'Claude Code のフック動作は未確認です。sdedit の外では wsctl に PATH が通っていないとフックが失敗します。見つかれば通知せず終了 0 になります。',
     snippet: JSON.stringify(
       {
         hooks: {
@@ -50,8 +50,8 @@ export const agentHookTemplates: readonly AgentHookTemplate[] = [
     name: 'Gemini CLI',
     targetPath: '.gemini/settings.json',
     format: 'json',
-    descriptionEn: 'Sends notifications via wsctl hook and outputs valid JSON ({}) required by Gemini CLI hooks.',
-    descriptionJa: 'Gemini CLI の AfterAgent / Notification フックで通知し、仕様どおり JSON（{}）を出力します。',
+    descriptionEn: 'Gemini CLI hook behavior is not verified. Outside sdedit, wsctl must be on PATH; otherwise the hook command fails. When found, wsctl hook emits {} and exits 0.',
+    descriptionJa: 'Gemini CLI のフック動作は未確認です。sdedit の外では wsctl に PATH が通っていないとフックが失敗します。見つかれば {} を出力して終了 0 になります。',
     snippet: JSON.stringify(
       {
         hooks: {
@@ -76,8 +76,8 @@ export const agentHookTemplates: readonly AgentHookTemplate[] = [
     name: 'Codex CLI',
     targetPath: '~/.codex/config.toml',
     format: 'toml',
-    descriptionEn: 'Calls wsctl hook when Codex CLI completes a turn (ignores the trailing JSON argument).',
-    descriptionJa: 'Codex CLI のターン完了時に wsctl hook を呼び出します（末尾に付与される JSON 引数は安全に無視します）。',
+    descriptionEn: 'Codex CLI hook behavior is not verified. The template only covers turn completion. Outside sdedit, wsctl must be on PATH; otherwise the notify command fails.',
+    descriptionJa: 'Codex CLI のフック動作は未確認です。テンプレートはターン完了のみです。sdedit の外では wsctl に PATH が通っていないと通知コマンドが失敗します。',
     snippet: 'notify = ["wsctl", "hook", "codex", "completed"]',
   },
 ];
