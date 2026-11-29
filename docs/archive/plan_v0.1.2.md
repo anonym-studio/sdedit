@@ -1,10 +1,12 @@
 # v0.1.2 開発計画（引き継ぎ）
 
+> **記録（更新しません）。** `v0.1.2` の開発前に作成した計画です。`v0.1.2` は 2026-11-28（UTC）に公開しました。本文の状態や予定は作成時点のものです。残った作業は [v0.1.3 開発計画](../plan_v0.1.3.md)、現在の状態は [現状](../status.md) を参照してください。
+
 - 作成日: 2026-11-28
 - 作業ブランチ: `feat/v0.1.2`（基点は `main` の `374bb46`）
 - 公開中の版: `v0.1.1`。アプリのコードは `v0.1.1` から変わっていません。
 - 状態: **計画のみ。実装は未着手です。**
-- 前提の文書: [現状](status.md)、[ロードマップ](roadmap.md)、[テスト計画](test_plan.md)、[IPC](ipc_api.md)、[署名と公開](release_signing.md)
+- 前提の文書: [現状](../status.md)、[ロードマップ](../roadmap.md)、[テスト計画](../test_plan.md)、[IPC](../ipc_api.md)、[署名と公開](../release_signing.md)
 
 ## 1. 目的と範囲
 
@@ -44,21 +46,21 @@
 | Q4 | `sitemap.xml` の登録 | P1 | 利用者の操作 | — |
 | Q5 | 実機確認と性能の計測 | P0／P1 | 中 | RL-04、RL-05 |
 
-本書の対象は、[ロードマップ](roadmap.md) の提案のうち着手する項目です。ここにないロードマップの項目は実装しません。
+本書の対象は、[ロードマップ](../roadmap.md) の提案のうち着手する項目です。ここにないロードマップの項目は実装しません。
 
 ## 2. 作業の進め方
 
-- [AGENTS.md](../AGENTS.md) に従います。**コミットとプッシュは、利用者の指示があったときに行います。**
+- [AGENTS.md](../../AGENTS.md) に従います。**コミットとプッシュは、利用者の指示があったときに行います。**
 - 不具合（B1〜B4）は、再現する失敗するテストを先に追加します。再現しない場合は、修正せずに結果を記録します。
 - 本書の「推定」「未確認」は、ソースや公式文書を読んだ段階です。実装の前に確かめます。
-- IPC を変えたら [ipc_api.md](ipc_api.md)、画面の文言は `displayLanguage.ts` の英日、利用者に影響する変更は `CHANGELOG.md` の `Unreleased` を更新します。
+- IPC を変えたら [ipc_api.md](../ipc_api.md)、画面の文言は `displayLanguage.ts` の英日、利用者に影響する変更は `CHANGELOG.md` の `Unreleased` を更新します。
 - 依存を追加する場合は、版、ライセンス、バンドルの増加を確認します。基準は `sdedit` 9.8 MB、`wsctl` 377 KB、`dist/` 8.9 MB（`v0.1.1` の PF09）です。使わない機能は遅延読み込みにします。
 - 検証の結果は `docs/test_results/` に記録します。ファイルや Git、ホームディレクトリを使う試験は、一時ディレクトリで行います。
 - CI は `main` 向けのプルリクエストと `main` への反映で動きます。`feat/v0.1.2` から分けたブランチ同士の PR では動きません。早めに確認する場合は、利用者の指示を受けて `main` 向けの下書き PR を作るか、ワークフローを手動実行します。
 
 ### サイトと README の扱い
 
-`site/**` の変更を `main` にマージすると、その時点でサイトが公開されます。マニュアルは公開中の版を対象にします（[公開方針](product_site_plan.md)）。
+`site/**` の変更を `main` にマージすると、その時点でサイトが公開されます。マニュアルは公開中の版を対象にします（[公開方針](../product_site_plan.md)）。
 
 - 機能の説明（`site/content_*.py`、`README.md` の機能と「現在できないこと」）は、**`v0.1.2` の公開後に別の PR** で更新します。
 - 実装した項目ごとに、外す・直すべき記述を 8章の一覧に追記しておきます。
@@ -206,7 +208,7 @@ Run `wsctl ping`. If `APP_PANE_ID` is empty or the command fails, do not use thi
 - 一時ファイルから置き換える。ほかのファイルは変更しない。
 - エージェントの権限、サンドボックス、フックの設定は変更しない。
 - テストはホームディレクトリを差し替え、利用者の実際の設定に書き込まない。
-- 追加する IPC（例: `agent_skill_status`、`agent_skill_install`）を [ipc_api.md](ipc_api.md) に書く。
+- 追加する IPC（例: `agent_skill_status`、`agent_skill_install`）を [ipc_api.md](../ipc_api.md) に書く。
 
 **実機で確認すること**:
 
@@ -229,7 +231,7 @@ Run `wsctl ping`. If `APP_PANE_ID` is empty or the command fails, do not use thi
 | E7 | 行番号の横に追加・変更・削除を表示し、変更箇所ごとに戻す。比較元は `core/git.rs` 経由で取得する | 信頼していないフォルダーでは Git を実行しない。戻す操作は元に戻せる |
 | E8 | ドラッグ移動、切り取り・コピー・貼り付け | 移動先の衝突を確認し、開いているタブが追従する。ワークスペース外に出られない |
 
-画面を変える項目は、[AGENTS.md](../AGENTS.md) のレイアウトと端末の確認も行います。
+画面を変える項目は、[AGENTS.md](../../AGENTS.md) のレイアウトと端末の確認も行います。
 
 ## 6. 仕上げと対象外
 
@@ -273,7 +275,7 @@ Run `wsctl ping`. If `APP_PANE_ID` is empty or the command fails, do not use thi
 
 1. `release` 系のラベルを付けずに、`main` へマージする。
 2. `main` で `release.yml` を手動実行する（`bump` は `patch`、`dry_run` はオフ）。
-3. `release-signing` の承認は利用者が行う（[手順](release_signing.md)）。
+3. `release-signing` の承認は利用者が行う（[手順](../release_signing.md)）。
 4. 公開した成果物の起動を確認する。
 5. 別の PR で、`site/content.py` の `version`、マニュアル、README を更新してマージする。
 
