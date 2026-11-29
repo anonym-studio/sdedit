@@ -233,7 +233,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (api.title !== label) api.setTitle(label);
       params.statuses?.updateTitle(api.id, label);
       if (window.__TAURI__) {
-        void invoke('set_terminal_title', { sessionId, title: custom || label }).catch(() => undefined);
+        void invoke('set_terminal_title', { sessionId, title: label, isCustom: Boolean(custom) }).catch(() => undefined);
       }
       if (api.getParameters()?.restoreCwd !== terminalCwd) {
         api.updateParameters({ restoreCwd: terminalCwd });

@@ -16,7 +16,7 @@ const MAX_LIST_ENTRIES: usize = 256;
 pub struct TerminalControl {
     enabled: AtomicBool,
     enter_allowed: Mutex<HashSet<String>>,
-    titles: Mutex<HashMap<String, String>>,
+    titles: Mutex<HashMap<String, (String, bool)>>,
     statuses: Mutex<HashMap<String, (String, Instant)>>,
 }
 
@@ -67,13 +67,13 @@ impl TerminalControl {
         }
     }
 
-    pub fn set_title(&self, session_id: &str, title: &str) {
+    pub fn set_title(&self, session_id: &str, title: &str, is_custom: bool) {
         let clean = sanitize_title(title);
         if let Ok(mut map) = self.titles.lock() {
             if clean.is_empty() {
                 map.remove(session_id);
             } else {
-                map.insert(session_id.to_owned(), clean);
+                map.insert(session_id.to_owned(), (clean, is_custom));
             }
         }
     }
@@ -129,7 +129,7 @@ impl TerminalControl {
                 let title = titles
                     .as_ref()
                     .and_then(|map| map.get(id))
-                    .cloned()
+                    .map(|(title, _)| title.clone())
                     .unwrap_or_else(|| "Terminal".into());
                 let allow_enter = allowed.as_ref().is_some_and(|set| set.contains(id));
                 let (state, elapsed_secs) = statuses
@@ -160,7 +160,7 @@ impl TerminalControl {
             .titles
             .lock()
             .ok()
-            .and_then(|map| map.get(session_id).cloned())
+            .and_then(|map| map.get(session_id).map(|(title, _)| title.clone()))
             .unwrap_or_else(|| "Terminal".into());
         let allow_enter = self.is_enter_allowed(session_id);
         let (state, elapsed_secs) = self
@@ -190,13 +190,13 @@ impl TerminalControl {
         let matches: Vec<&String> = active_ids
             .iter()
             .filter(|id| {
-                titles
-                    .get(*id)
-                    .is_some_and(|title| title.eq_ignore_ascii_case(&needle))
+                titles.get(*id).is_some_and(|(title, is_custom)| {
+                    *is_custom && title.eq_ignore_ascii_case(&needle)
+                })
             })
             .collect();
         match matches.len() {
-            0 => Err(format!("No active terminal matches title \"{needle}\".")),
+            0 => Err(format!("No named terminal matches \"{needle}\". Name a terminal from its context menu or specify its pane ID.")),
             1 => Ok(matches[0].clone()),
             _ => Err(format!(
                 "Multiple active terminals match title \"{needle}\". Specify a pane ID instead."
@@ -318,9 +318,9 @@ mod tests {
     #[test]
     fn lists_sanitized_titles_and_resolves_unique_title_only() {
         let control = TerminalControl::default();
-        control.set_title("a", "agent\x1b[31m-1\n");
-        control.set_title("b", "Agent-2");
-        control.set_title("c", "agent-2");
+        control.set_title("a", "agent\x1b[31m-1\n", true);
+        control.set_title("b", "Agent-2", true);
+        control.set_title("c", "agent-2", true);
         control.set_enter_allowed("a", true);
 
         let active = vec!["a".into(), "b".into(), "c".into()];
@@ -345,5 +345,18 @@ mod tests {
         let control = TerminalControl::default();
         let active: Vec<String> = (0..65).map(|index| format!("pane-{index:03}")).collect();
         assert_eq!(control.list_terminals(&active).len(), 65);
+    }
+
+    #[test]
+    fn only_explicit_names_are_send_targets() {
+        let control = TerminalControl::default();
+        let active = vec!["a".into()];
+        control.set_title("a", "agent · /tmp", false);
+        assert_eq!(control.list_terminals(&active)[0].title, "agent · /tmp");
+        assert!(control.resolve_by_title(&active, "agent · /tmp").is_err());
+        control.set_title("a", "agent", true);
+        assert_eq!(control.resolve_by_title(&active, "AGENT").unwrap(), "a");
+        control.set_title("a", "agent · /tmp", false);
+        assert!(control.resolve_by_title(&active, "agent").is_err());
     }
 }

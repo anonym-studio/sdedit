@@ -150,8 +150,9 @@ fn set_terminal_title(
     control: State<'_, core::terminal_control::TerminalControl>,
     session_id: String,
     title: String,
+    is_custom: bool,
 ) {
-    control.set_title(&session_id, &title);
+    control.set_title(&session_id, &title, is_custom);
 }
 
 #[tauri::command]
