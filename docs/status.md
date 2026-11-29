@@ -11,25 +11,24 @@
 | 確認 | 状況 |
 | --- | --- |
 | macOS の `npm run check` | 成功（2026-11-29、`7970f05`）。テスト 117 件（フロントエンド 55、CLI 5、デスクトップ 57） |
-| `feat/v0.1.3` のローカル検証 | ビルド、整形、clippy、フロントエンド56件、CLI6件が成功。デスクトップはサンドボックス内でソケット系4件が権限エラーとなり、権限付き再実行で60件成功。実機画面操作は未実施 |
+| `feat/v0.1.3` のローカル検証 | ビルド、整形、clippy、フロントエンド 70 件、CLI 6 件、デスクトップ 63 件（権限付き再実行）の計 139 件が成功。`89d3dc2` で `npm run bundle:macos`（Xcode 27.2 で `Assets.car`・`icon.icns` 生成、アドホック署名）と `python3 site/build.py` が成功。実機 GUI の目視・手動操作、および Xcode 26.6 での `.icon` 変換は未確認 |
 | `v0.1.2` のリリースビルド | Run `46157433543` で macOS arm64（Developer ID 署名・公証） / Windows x64 / Linux x64 のビルドと公開が成功（日本時間 2026-11-29） |
 | `main` の最新の CI | Windows が 1 件失敗（Run `46159792807`、`default_powershell_reports_directory_changes`）。同じ変更の PR では成功。macOS と Linux は成功 |
-| デスクトップの画面操作 | 大半が未確認（`RL-04`）。`v0.1.2` の新機能の macOS 実機確認は記録なし |
+| デスクトップの画面操作 | 大半が未確認（`RL-04`）。`v0.1.2`・`v0.1.3` の新機能とアイコン表示（Dock・Finder・アプリ左上）の macOS 実機確認は未実施 |
 | README の画面例 | macOS のスクリーンショット 5 枚（`assets/img/`）。`img06` は修正済みの不具合を写したままで、差し替え未対応 |
-| サイズ、起動時間、メモリ、CPU | PF09 は `v0.1.1` が基準（`sdedit` 9.8 MB、`wsctl` 377 KB、`dist/` 8.9 MB）で、`v0.1.2` は未計測。配布ファイルは `v0.1.1` 比で約 1.2〜1.5% 増。PF01・PF02 は未計測（`RL-05`） |
+| サイズ、起動時間、メモリ、CPU | PF09 は `feat/v0.1.3`（`89d3dc2`）で計測済み（`sdedit` 10.08 MiB、`wsctl` 393 KiB、`dist/` 8.98 MiB、`sdedit.app` 13.56 MiB、参考 zip 8,676,899 バイト。アイコン追加によるサイズ増は承認済み）。PF01・PF02 は未計測（`RL-05`） |
 | macOS の署名と公証 | `v0.1.1`（Run `46141711971`）から署名・公証済みで公開。Environment `release-signing`（`main` と `v*` に限定）を使用（[手順](process/release_signing.md)） |
-| 配布バイナリの起動 | `v0.1.2` は起動の記録なし。別の PC での起動は未確認 |
+| 配布バイナリの起動 | `feat/v0.1.3` の `sdedit.app` バイナリ直接起動は確認済み（GUI 目視操作は未実施）。別の PC での起動は未確認 |
 
 ### 次の取り組み
 
-1. **`v0.1.3`**: `feat/v0.1.3` で開発中。[開発計画](plans/plan_v0.1.3.md)の実装 P0 項目（R2/R3、C3/C4/C1、KB1、KB2、KB4、SB1、MN1、MN3、MN4、MN5、TG1、TG2）およびコードで完結する P1 項目（TG3、KB3、MN2、R4、R6）をすべてコードと単体テストに反映した（C2 は保留、日本語の「新しい端末」は「ターミナル」へ統一）。画面操作と Windows／Linux の確認は未実施。記録は [2026-11-29 の検証結果](test_results/2026-11-29_macOS.md)を参照。残りは実機確認・計測・画面例更新（R1、R5、R7、R8、R9、R12）およびサイト側（R11）。
+1. **`v0.1.3`**: `feat/v0.1.3` で実装・単体テスト・アイコン差し替え（`89d3dc2`）・`bundle:macos`・R8（PF09）計測まで完了（C2 は Windows 実機なしのため保留）。`main` 向け PR を作成して 3 OS の CI（Windows の R9 を含む）を確認する。記録と実機確認チェックリストは [2026-11-29 の検証結果](test_results/2026-11-29_macOS.md)を参照。残作業は R1・`v0.1.3` 新機能・アイコン表示の macOS 実機確認、画面例更新（R5）、PF01/PF02（R7）、R9 の実機再現、および公開後のサイト・README 新機能反映（R11 含む）。
 2. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](process/release_signing.md)）。
 
-### `v0.1.3` の一時停止地点（2026-11-29）
+### `v0.1.3` の確認状況（2026-11-29）
 
-- ブランチは `feat/v0.1.3`。R2/R3、C3、C4、C1、KB1、KB4、MN3、MN1、SB1、TG1、TG2、KB2、MN4、MN5、TG3、KB3、MN2、R4、R6 を機能ごとにローカルコミットした。プッシュ、PR、リリースは未実施。
-- 次は `npm run check` 全体の再確認と、公開前の実機確認・サイズ計測・画面例差し替え（R1、R5、R7、R8、R9、R12）。
-- R9 は Windows CI ログの確認まで、R1 は macOS 実機操作が未実施。KB4・MN3・MN1・SB1・TG1・TG2・KB2・MN4・MN5 のデスクトップ実機確認（JIS 配列での記号表示、各 OS でのキー衝突確認、100回切替、4端末リサイズ、非表示端末の負荷・通知・`wsctl` 連携、起動時間・メモリ計測など）は未実施。KB1 後の `npm run check` はデスクトップのソケット系4件だけサンドボックス権限で失敗し、許可された環境で同じ60件が成功。
+- ブランチは `feat/v0.1.3`（`89d3dc2` で `feat/app-icons` をマージ済み）。R2/R3、C3、C4、C1、KB1〜KB4、SB1、MN1〜MN5、TG1〜TG3、R4、R6、RL-07（アプリアイコン）を実装・計測済み。
+- 未実施・未確認: macOS 実機での GUI 目視・操作（R1、TG1〜TG3、KB1〜KB4、SB1、MN1〜MN5、Dock／Finder／アプリ左上のアイコン表示）、PF01/PF02、エージェント実フック、Windows／Linux 実機操作、および PR の CI は `.app` を作らないため Xcode 26.6 での `.icon` 変換。
 - C2 は Windows 実機で確認できないため、利用者の判断で保留（未有効化のまま次版以降へ繰り送り）。
 
 ## 2. 実装済みの機能
