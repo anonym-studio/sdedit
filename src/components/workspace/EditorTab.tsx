@@ -261,6 +261,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       const state = editor.state;
       const main = state.selection.main;
       const line = state.doc.lineAt(main.head);
+      const column = main.head - line.from + 1;
+      api.updateParameters({ lastLocation: { line: line.number, column } });
       const selectedChars = state.selection.ranges.reduce((sum, range) => sum + Math.abs(range.to - range.from), 0);
       const detectedLabel = languageDisplayName(name, file.getSnapshot().content);
       const resolvedLabel = currentLanguageId === 'auto'

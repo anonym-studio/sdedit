@@ -975,6 +975,52 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
     else api.maximizeGroup(panel);
   }
 
+  function movePanelToWorkset(panel: DockviewApi['panels'][number], targetWorkset: WorksetRuntime) {
+    const targetApi = apisRef.current.get(targetWorkset.id);
+    if (!targetApi) return;
+    const kind = panel.view.contentComponent;
+    if (kind === 'terminal') return;
+    const pinned = (panel.api.getParameters()?.pinned ?? panel.params?.pinned) === true;
+    if (kind === 'editor') {
+      const path: string | undefined = panel.params?.file?.path ?? panel.params?.path;
+      if (!path) return;
+      const name: string = panel.params?.name ?? path.split(/[/\\]/).at(-1) ?? 'Editor';
+      const lastLocation = panel.api.getParameters()?.lastLocation ?? panel.params?.location;
+      const moved = openFile(
+        { path, name },
+        false,
+        lastLocation,
+        panel.params?.file,
+        undefined,
+        false,
+        targetApi,
+        targetWorkset,
+      );
+      moved?.api.updateParameters({ pinned, preview: false });
+      panel.api.close();
+      persistLayout();
+      return;
+    }
+    if (Object.hasOwn(titles, kind)) {
+      const existing = targetApi.panels.find(item => item.view.contentComponent === kind);
+      if (existing) {
+        if (pinned) existing.api.updateParameters({ pinned: true });
+        existing.api.setActive();
+      } else {
+        targetApi.addPanel({
+          tabComponent: 'workspace',
+          id: String(++nextId.current),
+          component: kind,
+          title: titles[kind as keyof typeof titles],
+          params: { ...panelParams(kind, root, targetWorkset), pinned },
+          renderer: kind === 'settings' ? undefined : 'always',
+        });
+      }
+      panel.api.close();
+      persistLayout();
+    }
+  }
+
   function showTabMenu(event: MouseEvent<HTMLDivElement>) {
     const currentApi = activeApi();
     if (!currentApi) return;
@@ -1009,12 +1055,26 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
       ['rose', labels.colorRose],
       ['purple', labels.colorPurple],
     ];
+    const otherWorksets = worksetsRef.current.filter(item => item.id !== activeWorksetIdRef.current);
     setTabContext(menuAt(event, [
       { id: 'split-left', label: labels.splitLeft, run: () => split('left', panel) },
       { id: 'split-right', label: labels['split-right'], run: () => split('right', panel) },
       { id: 'split-above', label: labels.splitUp, run: () => split('above', panel) },
       { id: 'split-below', label: labels['split-below'], run: () => split('below', panel) },
       { id: 'toggle-maximize', label: groupMaximized ? labels.restorePane : labels.maximizePane, run: () => toggleMaximize(panel) },
+      ...(isTerminalTab
+        ? [{ id: 'move-to-group-unsupported', label: labels.moveTabToGroupTerminalUnsupported, disabled: true, run: () => undefined }]
+        : [{
+          type: 'submenu' as const,
+          id: 'move-to-group',
+          label: labels.moveTabToGroup,
+          disabled: otherWorksets.length === 0,
+          items: otherWorksets.map(target => ({
+            id: `move-to-group-${target.id}`,
+            label: target.name,
+            run: () => movePanelToWorkset(panel, target),
+          })),
+        }]),
       ...(isTerminalTab ? [
         { type: 'separator' as const, id: 'sep-terminal-tab' },
         { id: 'rename-terminal', label: labels.renameTerminal, run: () => {

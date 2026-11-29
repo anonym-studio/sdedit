@@ -368,6 +368,8 @@ const english = {
   copyContent: 'Copy Content',
   goToTerminal: 'Go to Terminal',
   removeFromRecent: 'Remove from Recent',
+  moveTabToGroup: 'Move to Tab Group',
+  moveTabToGroupTerminalUnsupported: 'Move to Tab Group (Terminals not supported)',
 };
 
 export type DisplayLabelKey = keyof typeof english;
@@ -739,6 +741,8 @@ const japanese: Record<DisplayLabelKey, string> = {
   copyContent: '内容をコピー',
   goToTerminal: 'この端末へ移動',
   removeFromRecent: '一覧から削除',
+  moveTabToGroup: '別のタブグループへ移動',
+  moveTabToGroupTerminalUnsupported: '別のタブグループへ移動（端末は非対応）',
 };
 
 export function getDisplayLanguage() {
