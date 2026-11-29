@@ -327,7 +327,10 @@ const english = {
   'workset-rename': 'Rename Tab Group…',
   'workset-prev': 'Previous Tab Group',
   'workset-next': 'Next Tab Group',
+  'workset-switch': 'Switch Tab Group…',
   'workset-close': 'Close Tab Group',
+  switchTabGroupPlaceholder: 'Filter tab groups…',
+  noMatchingTabGroups: 'No matching tab groups',
 };
 
 export type DisplayLabelKey = keyof typeof english;
@@ -658,7 +661,10 @@ const japanese: Record<DisplayLabelKey, string> = {
   'workset-rename': 'タブグループ名を変更…',
   'workset-prev': '前のタブグループ',
   'workset-next': '次のタブグループ',
+  'workset-switch': 'タブグループを切り替え…',
   'workset-close': 'タブグループを閉じる',
+  switchTabGroupPlaceholder: 'タブグループを検索…',
+  noMatchingTabGroups: '一致するタブグループがありません',
 };
 
 export function getDisplayLanguage() {

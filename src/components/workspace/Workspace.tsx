@@ -1,4 +1,4 @@
-import { adjacentTabIndex, ariaShortcut, ariaShortcuts, canHandleKey, getShortcutRevision, matchesAppShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut, shortcutGroupTooltip, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
+import { adjacentTabIndex, ariaShortcut, ariaShortcuts, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut, matchWorksetShortcut, shortcutGroupTooltip, shortcutTooltip, subscribeShortcuts, type AppCommandId } from '../../services/keybindingService';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { clearEditorConfigCache } from '../../services/editorConfig';
 import { NavigationHistory } from '../../services/navigationHistory';
@@ -228,6 +228,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   const [activeWorksetId, setActiveWorksetId] = useState<string>(() => initialState.activeId);
   const [renamingWorksetId, setRenamingWorksetId] = useState<string>();
   const [renameDraft, setRenameDraft] = useState('');
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [switcherQuery, setSwitcherQuery] = useState('');
+  const [switcherActive, setSwitcherActive] = useState(0);
+  const switcherDialogRef = useRef<HTMLDialogElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const [apiReadyVersion, setApiReadyVersion] = useState(0);
   const [badgeTick, setBadgeTick] = useState(0);
@@ -336,6 +340,16 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     }
     persistLayout();
   }, [activeWorksetId, worksets, apiReadyVersion]);
+
+  useEffect(() => {
+    if (switcherOpen) {
+      setSwitcherQuery('');
+      setSwitcherActive(0);
+      switcherDialogRef.current?.showModal();
+    } else if (switcherDialogRef.current?.open) {
+      switcherDialogRef.current.close();
+    }
+  }, [switcherOpen]);
 
   useEffect(() => {
     if (renamingWorksetId) {
@@ -1035,6 +1049,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         if (next) setActiveWorksetId(next);
         break;
       }
+      case 'workset-switch': setSwitcherOpen(true); break;
       case 'workset-close': void closeWorkset(); break;
       case 'zoom-pane': toggleMaximize(); break;
       case 'next-attention': nextAttention(); break;
@@ -1137,6 +1152,24 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.stopPropagation();
         runMenuAction('save-as');
       } else {
+        const worksetShortcut = root ? matchWorksetShortcut(event, mac) : undefined;
+        if (worksetShortcut && canHandleKey(event, { terminalIntercept: true })) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (worksetShortcut.action === 'select') {
+            const target = worksetsRef.current[worksetShortcut.index];
+            if (target) setActiveWorksetId(target.id);
+          } else if (worksetShortcut.action === 'previous') {
+            const prev = adjacentWorksetId(worksetsRef.current, activeWorksetIdRef.current, true);
+            if (prev) setActiveWorksetId(prev);
+          } else if (worksetShortcut.action === 'next') {
+            const next = adjacentWorksetId(worksetsRef.current, activeWorksetIdRef.current, false);
+            if (next) setActiveWorksetId(next);
+          } else if (worksetShortcut.action === 'switch') {
+            setSwitcherOpen(true);
+          }
+          return;
+        }
         const nav = matchNavigationShortcut(event, mac);
         if (nav && root && canHandleKey(event, { terminalIntercept: false })) {
           event.preventDefault();
@@ -1212,8 +1245,9 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             }
             const hasDirty = panels.some(panel => panel.params?.file?.getSnapshot().dirty);
             const selected = workset.id === activeWorkset?.id;
-            const shortcutHint = index < 9 ? (mac ? `⌘${index + 1}` : `Ctrl+Alt+${index + 1}`) : undefined;
-            const tabTitle = shortcutHint ? `${workset.name} (${shortcutHint})` : workset.name;
+            const selectCommandId = index < 9 ? `workset-select-${index + 1}` as AppCommandId : undefined;
+            const tabTitle = selectCommandId ? shortcutTooltip(workset.name, selectCommandId, mac) : workset.name;
+            const tabAriaShortcut = selectCommandId ? ariaShortcut(selectCommandId, mac) : undefined;
             if (renamingWorksetId === workset.id) {
               return (
                 <input
@@ -1245,6 +1279,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
                 role="tab"
                 className="workset-tab"
                 aria-selected={selected}
+                aria-keyshortcuts={tabAriaShortcut}
                 title={tabTitle}
                 onClick={() => setActiveWorksetId(workset.id)}
                 onDoubleClick={() => beginRenameWorkset(workset.id)}
@@ -1333,6 +1368,65 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         )}
       </div>
       {tabContext && <ContextMenu menu={tabContext} dismiss={() => setTabContext(undefined)} />}
+      {switcherOpen && (() => {
+        const words = switcherQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
+        const filtered = worksets
+          .map((item, idx) => ({ item, index: idx }))
+          .filter(({ item }) => words.every(word => item.name.toLowerCase().includes(word)));
+        const selectedIdx = Math.min(switcherActive, Math.max(0, filtered.length - 1));
+        const choose = (id: string) => {
+          setSwitcherOpen(false);
+          setActiveWorksetId(id);
+        };
+        return (
+          <dialog
+            className="workspace-dialog quick-open"
+            ref={switcherDialogRef}
+            aria-label={labels['workset-switch']}
+            onCancel={event => { event.preventDefault(); setSwitcherOpen(false); }}
+          >
+            <input
+              autoFocus
+              aria-label={labels.switchTabGroupPlaceholder}
+              placeholder={labels.switchTabGroupPlaceholder}
+              value={switcherQuery}
+              onChange={event => { setSwitcherQuery(event.target.value); setSwitcherActive(0); }}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || !filtered.length) return;
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  const offset = event.key === 'ArrowDown' ? 1 : -1;
+                  setSwitcherActive((selectedIdx + offset + filtered.length) % filtered.length);
+                } else if (event.key === 'Enter') {
+                  event.preventDefault();
+                  choose(filtered[selectedIdx].item.id);
+                }
+              }}
+            />
+            {filtered.length ? (
+              <ul>
+                {filtered.map(({ item, index }, idx) => {
+                  const keyHint = index < 9
+                    ? formatShortcut(getEffectiveShortcut(`workset-select-${index + 1}` as AppCommandId, mac), mac)
+                    : undefined;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        aria-current={selectedIdx === idx ? 'true' : undefined}
+                        onClick={() => choose(item.id)}
+                      >
+                        <strong>{item.name}</strong>
+                        {keyHint && <kbd>{keyHint}</kbd>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p role="status">{labels.noMatchingTabGroups}</p>}
+          </dialog>
+        );
+      })()}
     </main>
   );
 }

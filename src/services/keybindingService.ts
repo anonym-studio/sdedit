@@ -99,8 +99,9 @@ export const paletteCommands = [
   { id: 'next-tab', category: 'navigate', availability: 'workspace', mac: 'Control+Tab', other: 'Control+Tab', terminal: 'always' },
   { id: 'workset-new', category: 'view', availability: 'workspace' },
   { id: 'workset-rename', category: 'view', availability: 'workspace' },
-  { id: 'workset-prev', category: 'navigate', availability: 'workspace' },
-  { id: 'workset-next', category: 'navigate', availability: 'workspace' },
+  { id: 'workset-prev', category: 'navigate', availability: 'workspace', mac: 'Meta+Alt+ArrowLeft', other: 'Control+Alt+PageUp', terminal: 'always' },
+  { id: 'workset-next', category: 'navigate', availability: 'workspace', mac: 'Meta+Alt+ArrowRight', other: 'Control+Alt+PageDown', terminal: 'always' },
+  { id: 'workset-switch', category: 'navigate', availability: 'workspace', mac: 'Meta+Shift+KeyE', other: 'Control+Shift+KeyE', terminal: 'always' },
   { id: 'workset-close', category: 'view', availability: 'workspace' },
   { id: 'zoom-pane', category: 'view', availability: 'workspace', mac: 'Meta+Shift+KeyM', other: 'Control+Shift+KeyM', terminal: 'always' },
 ] as const satisfies readonly { id: DisplayLabelKey; category: CommandCategory; availability: CommandAvailability; mac?: string; other?: string; terminal?: TerminalShortcutHandling }[];
@@ -116,6 +117,15 @@ export const embeddedCommands = [
   { id: 'image-zoom-in', labelKey: 'zoom-in', category: 'view', scope: 'image' },
   { id: 'image-zoom-out', labelKey: 'zoom-out', category: 'view', scope: 'image' },
   { id: 'duplicate-line', labelKey: 'duplicateLine', category: 'edit', scope: 'editor', codeMirror: editorKeybindingDefaults['duplicate-line'] },
+  { id: 'workset-select-1', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit1', other: 'Control+Alt+Digit1' },
+  { id: 'workset-select-2', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit2', other: 'Control+Alt+Digit2' },
+  { id: 'workset-select-3', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit3', other: 'Control+Alt+Digit3' },
+  { id: 'workset-select-4', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit4', other: 'Control+Alt+Digit4' },
+  { id: 'workset-select-5', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit5', other: 'Control+Alt+Digit5' },
+  { id: 'workset-select-6', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit6', other: 'Control+Alt+Digit6' },
+  { id: 'workset-select-7', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit7', other: 'Control+Alt+Digit7' },
+  { id: 'workset-select-8', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit8', other: 'Control+Alt+Digit8' },
+  { id: 'workset-select-9', labelKey: 'workset-switch', category: 'navigate', scope: 'workspace', mac: 'Meta+Digit9', other: 'Control+Alt+Digit9' },
 ] as const satisfies readonly { id: string; labelKey: DisplayLabelKey; category: CommandCategory; scope: string; mac?: string; other?: string; codeMirror?: string }[];
 
 export type EmbeddedCommandId = (typeof embeddedCommands)[number]['id'];
@@ -250,7 +260,7 @@ export function shortcutGroupTooltip(label: string, ids: readonly AppCommandId[]
 }
 
 export function ariaShortcut(id: AppCommandId, mac: boolean): string | undefined {
-  return getEffectiveShortcut(id, mac)?.replace(/Key(?=[A-Z]$)/, '');
+  return getEffectiveShortcut(id, mac)?.replace(/(?:Key(?=[A-Z]$)|Digit(?=[0-9]$))/, '');
 }
 
 export function ariaShortcuts(ids: readonly AppCommandId[], mac: boolean): string | undefined {
@@ -384,6 +394,57 @@ export function matchTabSwitchShortcut(
   if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'Tab') {
     return event.shiftKey ? 'previous' : 'next';
   }
+  return undefined;
+}
+
+export type WorksetShortcut =
+  | { action: 'select'; index: number }
+  | { action: 'previous' }
+  | { action: 'next' }
+  | { action: 'switch' };
+
+const worksetSelectIds = [
+  'workset-select-1',
+  'workset-select-2',
+  'workset-select-3',
+  'workset-select-4',
+  'workset-select-5',
+  'workset-select-6',
+  'workset-select-7',
+  'workset-select-8',
+  'workset-select-9',
+] as const;
+
+export function matchesBinding(
+  event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+  binding: string | null | undefined,
+): boolean {
+  if (!binding) return false;
+  const parts = binding.split('+');
+  return event.code === parts.at(-1) &&
+    event.metaKey === parts.includes('Meta') &&
+    event.ctrlKey === parts.includes('Control') &&
+    event.altKey === parts.includes('Alt') &&
+    event.shiftKey === parts.includes('Shift');
+}
+
+// タブグループのキーボードショートカット（TG2）。端末フォーカス時も動作し、AltGr 状態は除外する。
+export function matchWorksetShortcut(
+  event: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'isComposing'> & {
+    getModifierState?: (keyArg: string) => boolean;
+  },
+  mac: boolean,
+): WorksetShortcut | undefined {
+  if (event.defaultPrevented || event.isComposing) return undefined;
+  if (!mac && event.getModifierState?.('AltGraph')) return undefined;
+  for (let i = 0; i < worksetSelectIds.length; i += 1) {
+    if (matchesBinding(event, getEffectiveShortcut(worksetSelectIds[i], mac))) {
+      return { action: 'select', index: i };
+    }
+  }
+  if (matchesBinding(event, getEffectiveShortcut('workset-prev', mac))) return { action: 'previous' };
+  if (matchesBinding(event, getEffectiveShortcut('workset-next', mac))) return { action: 'next' };
+  if (matchesBinding(event, getEffectiveShortcut('workset-switch', mac))) return { action: 'switch' };
   return undefined;
 }
 

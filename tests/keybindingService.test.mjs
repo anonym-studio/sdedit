@@ -15,6 +15,7 @@ import {
   matchNavigationShortcut,
   matchPaneShortcut,
   matchTabSwitchShortcut,
+  matchWorksetShortcut,
   matchZoomShortcut,
   paletteCommands,
   shortcutTooltip,
@@ -107,6 +108,32 @@ test('palette command definitions have unique IDs and platform defaults (KB1)', 
   });
   assert.equal(matchesAppShortcut(keyEvent({ code: 'KeyN', metaKey: true }), 'new-file', true), true);
   assert.equal(matchesAppShortcut(keyEvent({ code: 'KeyN', metaKey: true, isComposing: true }), 'new-file', true), false);
+});
+
+test('matchWorksetShortcut handles platform defaults, physical digits, and AltGr guard (TG2)', () => {
+  // macOS: Cmd+1..9, Cmd+Option+Left/Right, Cmd+Shift+E
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'Digit1', metaKey: true }), true), { action: 'select', index: 0 });
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'Digit9', metaKey: true }), true), { action: 'select', index: 8 });
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'ArrowLeft', metaKey: true, altKey: true }), true), { action: 'previous' });
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'ArrowRight', metaKey: true, altKey: true }), true), { action: 'next' });
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'KeyE', metaKey: true, shiftKey: true }), true), { action: 'switch' });
+
+  // Windows / Linux: Ctrl+Alt+1..9, Ctrl+Alt+PageUp/PageDown, Ctrl+Shift+E
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'Digit3', ctrlKey: true, altKey: true }), false), { action: 'select', index: 2 });
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'PageUp', ctrlKey: true, altKey: true }), false), { action: 'previous' });
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'PageDown', ctrlKey: true, altKey: true }), false), { action: 'next' });
+  assert.deepEqual(matchWorksetShortcut(keyEvent({ code: 'KeyE', ctrlKey: true, shiftKey: true }), false), { action: 'switch' });
+
+  // AltGr 状態では切り替えない
+  assert.equal(
+    matchWorksetShortcut({
+      ...keyEvent({ code: 'Digit2', ctrlKey: true, altKey: true }),
+      getModifierState: key => key === 'AltGraph',
+    }, false),
+    undefined,
+  );
+  // IME 変換中は切り替えない
+  assert.equal(matchWorksetShortcut(keyEvent({ code: 'Digit1', metaKey: true, isComposing: true }), true), undefined);
 });
 
 test('terminal pane shortcuts can be disabled to pass keys through to the shell', () => {
