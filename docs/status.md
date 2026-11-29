@@ -1,7 +1,7 @@
 # 現状
 
 - 更新日: 2026-11-29
-- 対象: `main` の `a250a41`（`v0.1.2` 公開済み・MIT License）
+- 対象: `main` の `7970f05`（`v0.1.2` 公開済み・MIT License）
 - 今後の計画は [ロードマップ](roadmap.md)、合格条件は [受け入れ条件](acceptance_criteria.md) と [テスト計画](test_plan.md) を参照します。
 
 実装の区切りごとに、この文書を現在の状態に書き換えます。経過は Git の履歴と [検証記録](test_results/) に残します。「実装済み」は画面で合格したことを意味しません。
@@ -10,7 +10,7 @@
 
 | 確認 | 状況 |
 | --- | --- |
-| macOS の `npm run check` | 成功（2026-11-29、`a250a41`）。テスト 117 件（フロントエンド 55、CLI 5、デスクトップ 57） |
+| macOS の `npm run check` | 成功（2026-11-29、`7970f05`）。テスト 117 件（フロントエンド 55、CLI 5、デスクトップ 57） |
 | `v0.1.2` のリリースビルド | Run `46157433543` で macOS arm64（Developer ID 署名・公証） / Windows x64 / Linux x64 のビルドと公開が成功（日本時間 2026-11-29） |
 | `main` の最新の CI | Windows が 1 件失敗（Run `46159792807`、`default_powershell_reports_directory_changes`）。同じ変更の PR では成功。macOS と Linux は成功 |
 | デスクトップの画面操作 | 大半が未確認（`RL-04`）。`v0.1.2` の新機能の macOS 実機確認は記録なし |
