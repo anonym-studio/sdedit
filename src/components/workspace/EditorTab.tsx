@@ -556,43 +556,47 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             : /Windows/.test(navigator.userAgent)
               ? labels.revealInExplorer
               : labels.revealInFileManager;
-          setContext({ ...menuAt(event, [
-            { label: labels.cut, disabled: selection.empty,
+          setContext(menuAt(event, [
+            { id: 'cut', label: labels.cut, disabled: selection.empty,
               run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).then(() => {
                 editor.dispatch({ changes: { from: selection.from, to: selection.to, insert: '' }, userEvent: 'delete.cut' });
               }).catch(error => setLanguageMessage(errorMessage(error))) },
-            { label: labels.copy, disabled: selection.empty,
+            { id: 'copy', label: labels.copy, disabled: selection.empty,
               run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).catch(error => setLanguageMessage(errorMessage(error))) },
-            { label: labels.paste,
+            { id: 'paste', label: labels.paste,
               run: () => void navigator.clipboard.readText().then(text => {
                 if (!text) return;
                 const current = editor.state.selection.main;
                 editor.dispatch({ changes: { from: current.from, to: current.to, insert: text }, userEvent: 'input.paste' });
                 editor.focus();
               }).catch(error => setLanguageMessage(errorMessage(error))) },
-            { label: labels.selectAll,
+            { id: 'select-all', label: labels.selectAll,
               run: () => {
                 editor.dispatch({ selection: { anchor: 0, head: editor.state.doc.length } });
                 editor.focus();
               } },
-            { label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
-            { label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
+            { type: 'separator', id: 'sep-file' },
+            { id: 'save', label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
+            { id: 'reload-file', label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
             ...(service ? [
-              { label: labels.quickFix, run: () => void requestQuickFixes() },
-              { label: labels.goToDefinition, run: () => void performLanguageAction('definition') },
-              { label: labels.findReferences, run: () => void performLanguageAction('references') },
-              { label: `${labels.renameSymbol}…`, run: startRename },
-              { label: labels.formatDocument, run: () => void performLanguageAction('format') },
+              { type: 'separator' as const, id: 'sep-language' },
+              { id: 'quick-fix', label: labels.quickFix, run: () => void requestQuickFixes() },
+              { id: 'go-to-definition', label: labels.goToDefinition, run: () => void performLanguageAction('definition') },
+              { id: 'find-references', label: labels.findReferences, run: () => void performLanguageAction('references') },
+              { id: 'rename-symbol', label: `${labels.renameSymbol}…`, run: startRename },
+              { id: 'format-document', label: labels.formatDocument, run: () => void performLanguageAction('format') },
             ] : []),
-            { label: settings.editorWordWrap ? `${labels['toggle-word-wrap']} (${labels.wrapOn})` : `${labels['toggle-word-wrap']} (${labels.wrapOff})`,
+            { type: 'separator', id: 'sep-view' },
+            { id: 'toggle-word-wrap', label: settings.editorWordWrap ? `${labels['toggle-word-wrap']} (${labels.wrapOn})` : `${labels['toggle-word-wrap']} (${labels.wrapOff})`,
               run: () => updateSettings({ editorWordWrap: !settings.editorWordWrap }) },
-            { label: labels['toggle-whitespace'],
+            { id: 'toggle-whitespace', label: labels['toggle-whitespace'],
               run: () => updateSettings({ editorRenderWhitespace: !settings.editorRenderWhitespace }) },
-            { label: labels.copyFilePath,
+            { type: 'separator', id: 'sep-paths' },
+            { id: 'copy-file-path', label: labels.copyFilePath,
               run: () => void copyText(file.path).catch(error => setLanguageMessage(errorMessage(error))) },
-            { label: revealLabel,
+            { id: 'reveal-in-os', label: revealLabel,
               run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) },
-          ]), anchor: editor.contentDOM });
+          ], editor.contentDOM));
         }} />
         {markdown && (viewMode === 'preview' || viewMode === 'split') && <Suspense fallback={<p className="notice" role="status">{labels.loadingPreview}</p>}>
           <MarkdownPreview content={snapshot.content} />

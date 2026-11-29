@@ -566,41 +566,46 @@ function App() {
         ? labels.revealInExplorer
         : labels.revealInFileManager;
     setContext(menuAt(event, [
-      { label: showHidden ? labels.hideHiddenFiles : labels.showHiddenFiles, run: () => {
+      { id: 'toggle-hidden', label: showHidden ? labels.hideHiddenFiles : labels.showHiddenFiles, run: () => {
         setShowHidden(!showHidden);
         setSelected(new Set());
       } },
       ...(file ? [{
+        id: file.isDirectory ? 'toggle-folder' : 'open-file',
         label: file.isDirectory ? (expanded.has(target) ? labels.collapseFolder : labels.expandFolder) : labels.openFileItem,
         run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
       }] : []),
-      { label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
+      { id: 'reveal-in-os', label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
       ...(file ? [
-        { label: labels.cut, run: () => {
+        { type: 'separator' as const, id: 'sep-clipboard' },
+        { id: 'cut', label: labels.cut, run: () => {
           const paths = selected.has(target) ? [...selected] : [target];
           setClipboard({ mode: 'cut', paths });
         } },
-        { label: labels.copy, run: () => {
+        { id: 'copy', label: labels.copy, run: () => {
           const paths = selected.has(target) ? [...selected] : [target];
           setClipboard({ mode: 'copy', paths });
         } },
       ] : []),
       ...(clipboard?.paths.length ? [
-        { label: labels.paste, run: () => void pasteEntries(parent) },
+        { id: 'paste', label: labels.paste, run: () => void pasteEntries(parent) },
       ] : []),
       ...(file ? [
-        { label: labels.duplicateItem, run: () => void invoke<string>('fs_copy', { path: target })
+        { type: 'separator' as const, id: 'sep-file-ops' },
+        { id: 'duplicate', label: labels.duplicateItem, run: () => void invoke<string>('fs_copy', { path: target })
           .then(created => refreshAfterMutation(created))
           .catch(error => setError(errorMessage(error))) },
-        { label: labels.renameItem, run: () => setCreateEntry({
+        { id: 'rename', label: labels.renameItem, run: () => setCreateEntry({
           parent: parentPath(target), kind: file.isDirectory ? 'folder' : 'file', renameFrom: file,
         }) },
-        { label: labels.deleteItem, run: () => void removeEntry(target) },
+        { id: 'delete', label: labels.deleteItem, run: () => void removeEntry(target) },
       ] : []),
-      { label: `${labels.newFile}…`, run: () => beginCreate('file', parent) },
-      { label: `${labels.newFolder}…`, run: () => beginCreate('folder', parent) },
-      { label: labels.copyAbsolutePath, run: () => copy(target) },
-      { label: labels.copyRelativePath, run: () => copy(relative) },
+      { type: 'separator' as const, id: 'sep-create' },
+      { id: 'new-file', label: `${labels.newFile}…`, run: () => beginCreate('file', parent) },
+      { id: 'new-folder', label: `${labels.newFolder}…`, run: () => beginCreate('folder', parent) },
+      { type: 'separator' as const, id: 'sep-paths' },
+      { id: 'copy-absolute-path', label: labels.copyAbsolutePath, run: () => copy(target) },
+      { id: 'copy-relative-path', label: labels.copyRelativePath, run: () => copy(relative) },
     ]));
   }
 

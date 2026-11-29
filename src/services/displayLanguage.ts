@@ -295,6 +295,7 @@ const english = {
   previousChange: 'Previous Change',
   nextChange: 'Next Change',
   revertChange: 'Revert Change',
+  contextActions: 'Context actions',
 };
 
 export type DisplayLabelKey = keyof typeof english;
@@ -593,6 +594,7 @@ const japanese: Record<DisplayLabelKey, string> = {
   previousChange: '前の変更',
   nextChange: '次の変更',
   revertChange: 'この変更を戻す',
+  contextActions: 'コンテキスト操作',
 };
 
 export function getDisplayLanguage() {

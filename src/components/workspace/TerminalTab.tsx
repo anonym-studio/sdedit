@@ -380,28 +380,32 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         ['purple', labels.colorPurple],
       ];
       return [
-        { label: labels.findInTerminal, run: () => {
+        { id: 'terminal-find', label: labels.findInTerminal, run: () => {
           setSearchOpen(true);
           requestAnimationFrame(() => searchInputRef.current?.focus());
         } },
-        { label: labels.renameTerminal, run: () => {
+        { id: 'rename-terminal', label: labels.renameTerminal, run: () => {
           setRenameDraft(customTitleRef.current);
           setRenameOpen(true);
           requestAnimationFrame(() => renameInputRef.current?.focus());
         } },
-        { label: allowEnterRef.current ? labels.revokeEnterSend : labels.allowEnterSend,
+        { id: 'toggle-enter-send', label: allowEnterRef.current ? labels.revokeEnterSend : labels.allowEnterSend,
           disabled: exited,
           run: () => toggleAllowEnter() },
+        { type: 'separator', id: 'sep-color' },
         ...colorOptions.map(([color, name]) => ({
+          id: `terminal-color-${color}`,
           label: `${labels.terminalColor}: ${name}`,
           run: () => applyTerminalColor(color),
         })),
-        { label: labels.copySelection, disabled: !terminal.hasSelection(),
+        { type: 'separator', id: 'sep-edit' },
+        { id: 'copy-selection', label: labels.copySelection, disabled: !terminal.hasSelection(),
           run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
-        { label: labels.paste, disabled: !ready || exited,
+        { id: 'paste', label: labels.paste, disabled: !ready || exited,
           run: () => void navigator.clipboard.readText().then(text => paste(text)).catch(error => setError(errorMessage(error))) },
-        { label: labels.selectAll, run: () => terminal.selectAll() },
-        { label: labels.clearScrollback, run: () => terminal.clear() },
+        { id: 'select-all', label: labels.selectAll, run: () => terminal.selectAll() },
+        { type: 'separator', id: 'sep-clear' },
+        { id: 'clear-scrollback', label: labels.clearScrollback, run: () => terminal.clear() },
       ];
     };
 
