@@ -23,6 +23,9 @@ type EditorPalette = {
   heading: string;
   link: string;
   invalid: string;
+  scrollbarThumb: string;
+  scrollbarThumbHover: string;
+  scrollbarThumbActive: string;
 };
 
 const editorPalettes: Record<CodeTheme, EditorPalette> = {
@@ -45,6 +48,9 @@ const editorPalettes: Record<CodeTheme, EditorPalette> = {
     heading: '#d4caff',
     link: '#a9c9fa',
     invalid: '#ffbcac',
+    scrollbarThumb: '#9794a76b',
+    scrollbarThumbHover: '#9794a7c2',
+    scrollbarThumbActive: '#9794a7eb',
   },
   light: {
     dark: false,
@@ -65,6 +71,9 @@ const editorPalettes: Record<CodeTheme, EditorPalette> = {
     heading: '#4a2fb3',
     link: '#1f5ec4',
     invalid: '#c43b3b',
+    scrollbarThumb: '#65687b66',
+    scrollbarThumbHover: '#65687bc2',
+    scrollbarThumbActive: '#65687beb',
   },
   nord: {
     dark: true,
@@ -85,6 +94,9 @@ const editorPalettes: Record<CodeTheme, EditorPalette> = {
     heading: '#88c0d0',
     link: '#88c0d0',
     invalid: '#bf616a',
+    scrollbarThumb: '#7b88a170',
+    scrollbarThumbHover: '#9aa6bdcc',
+    scrollbarThumbActive: '#b8c3d6eb',
   },
   monokai: {
     dark: true,
@@ -105,6 +117,9 @@ const editorPalettes: Record<CodeTheme, EditorPalette> = {
     heading: '#a6e22e',
     link: '#66d9ef',
     invalid: '#fd5ff1',
+    scrollbarThumb: '#8b887870',
+    scrollbarThumbHover: '#a8a493cc',
+    scrollbarThumbActive: '#c5c1afeb',
   },
   'solarized-dark': {
     dark: true,
@@ -125,6 +140,9 @@ const editorPalettes: Record<CodeTheme, EditorPalette> = {
     heading: '#268bd2',
     link: '#2aa198',
     invalid: '#dc322f',
+    scrollbarThumb: '#657b8375',
+    scrollbarThumbHover: '#839496cc',
+    scrollbarThumbActive: '#93a1a1eb',
   },
 };
 
@@ -153,7 +171,13 @@ export function createEditorAppearance(options: {
     '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: palette.activeLine },
     '.cm-cursor': { borderLeftColor: palette.cursor },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: palette.selection },
-    '.cm-scroller': { overflow: 'auto', fontFamily },
+    '.cm-scroller': {
+      overflow: 'auto',
+      fontFamily,
+      '--scrollbar-thumb': palette.scrollbarThumb,
+      '--scrollbar-thumb-hover': palette.scrollbarThumbHover,
+      '--scrollbar-thumb-active': palette.scrollbarThumbActive,
+    },
     '.cm-gutters': {
       backgroundColor: palette.gutterBg,
       color: palette.gutterColor,
@@ -189,10 +213,59 @@ export const terminalThemes: Record<TerminalThemeName, {
   foreground: string;
   cursor: string;
   selectionBackground: string;
+  scrollbarSliderBackground: string;
+  scrollbarSliderHoverBackground: string;
+  scrollbarSliderActiveBackground: string;
+  overviewRulerBorder: string;
 }> = {
-  dark: { background: '#18191e', foreground: '#dedee8', cursor: '#c5b7ff', selectionBackground: '#514665' },
-  light: { background: '#f5f5fa', foreground: '#242434', cursor: '#494072', selectionBackground: '#d4c9f2' },
-  nord: { background: '#242933', foreground: '#e5e9f0', cursor: '#88c0d0', selectionBackground: '#434c5e' },
-  monokai: { background: '#1e1f1c', foreground: '#f8f8f2', cursor: '#a6e22e', selectionBackground: '#49483e' },
-  'solarized-dark': { background: '#002b36', foreground: '#93a1a1', cursor: '#2aa198', selectionBackground: '#144957' },
+  dark: {
+    background: '#18191e',
+    foreground: '#dedee8',
+    cursor: '#c5b7ff',
+    selectionBackground: '#514665',
+    scrollbarSliderBackground: '#a4a2b36b',
+    scrollbarSliderHoverBackground: '#a4a2b3c2',
+    scrollbarSliderActiveBackground: '#a4a2b3eb',
+    overviewRulerBorder: 'transparent',
+  },
+  light: {
+    background: '#f5f5fa',
+    foreground: '#242434',
+    cursor: '#494072',
+    selectionBackground: '#d4c9f2',
+    scrollbarSliderBackground: '#65687b66',
+    scrollbarSliderHoverBackground: '#65687bc2',
+    scrollbarSliderActiveBackground: '#65687beb',
+    overviewRulerBorder: 'transparent',
+  },
+  nord: {
+    background: '#242933',
+    foreground: '#e5e9f0',
+    cursor: '#88c0d0',
+    selectionBackground: '#434c5e',
+    scrollbarSliderBackground: '#7b88a170',
+    scrollbarSliderHoverBackground: '#9aa6bdcc',
+    scrollbarSliderActiveBackground: '#b8c3d6eb',
+    overviewRulerBorder: 'transparent',
+  },
+  monokai: {
+    background: '#1e1f1c',
+    foreground: '#f8f8f2',
+    cursor: '#a6e22e',
+    selectionBackground: '#49483e',
+    scrollbarSliderBackground: '#8b887870',
+    scrollbarSliderHoverBackground: '#a8a493cc',
+    scrollbarSliderActiveBackground: '#c5c1afeb',
+    overviewRulerBorder: 'transparent',
+  },
+  'solarized-dark': {
+    background: '#002b36',
+    foreground: '#93a1a1',
+    cursor: '#2aa198',
+    selectionBackground: '#144957',
+    scrollbarSliderBackground: '#657b8375',
+    scrollbarSliderHoverBackground: '#839496cc',
+    scrollbarSliderActiveBackground: '#93a1a1eb',
+    overviewRulerBorder: 'transparent',
+  },
 };

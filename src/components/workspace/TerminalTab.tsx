@@ -127,6 +127,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       fontSize: initialSettings.fontSize,
       fontFamily: initialSettings.terminalFontFamily || defaultTerminalFont,
       scrollback: initialSettings.scrollback,
+      overviewRuler: { width: 8 },
       theme: terminalThemes[initialSettings.theme] ?? terminalThemes.dark,
     });
     const fit = new FitAddon();
