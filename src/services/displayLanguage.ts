@@ -364,6 +364,10 @@ const english = {
   copyTerminalId: 'Copy Terminal ID',
   copyWorkingDirectory: 'Copy Working Directory',
   revealWorkingDirectory: 'Reveal Working Directory in OS',
+  showDiff: 'Show Diff',
+  copyContent: 'Copy Content',
+  goToTerminal: 'Go to Terminal',
+  removeFromRecent: 'Remove from Recent',
 };
 
 export type DisplayLabelKey = keyof typeof english;
@@ -374,7 +378,7 @@ const japanese: Record<DisplayLabelKey, string> = {
   settings: '設定',
   'quick-open': 'ファイルをすばやく開く…',
   'toggle-explorer': 'エクスプローラーを切り替え',
-  terminal: '新しい端末',
+  terminal: 'ターミナル',
   'next-attention': '次の端末通知',
   'terminal-status': '端末の状態一覧',
   'install-agent-skill': 'エージェント用スキルをインストール…',
@@ -731,6 +735,10 @@ const japanese: Record<DisplayLabelKey, string> = {
   copyTerminalId: '端末 ID をコピー',
   copyWorkingDirectory: '作業ディレクトリのパスをコピー',
   revealWorkingDirectory: '作業ディレクトリを OS で表示',
+  showDiff: '差分を表示',
+  copyContent: '内容をコピー',
+  goToTerminal: 'この端末へ移動',
+  removeFromRecent: '一覧から削除',
 };
 
 export function getDisplayLanguage() {

@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import type { IDockviewPanelProps } from 'dockview-react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import type { WorkspaceOutput } from '../../services/workspaceOutput';
+import { ContextMenu, copyText, menuAt, selectElementContents, type ContextMenuState } from './ContextMenu';
 
 export function OutputTab({ api, params }: IDockviewPanelProps<{ output: WorkspaceOutput }>) {
   const labels = useDisplayLanguage();
   const channels = useSyncExternalStore(params.output.subscribe, params.output.getSnapshot);
   const viewport = useRef<HTMLPreElement>(null);
+  const [context, setContext] = useState<ContextMenuState>();
   const [selected, setSelected] = useState('system');
   const [filter, setFilter] = useState('');
   const [follow, setFollow] = useState(true);
@@ -48,6 +50,20 @@ export function OutputTab({ api, params }: IDockviewPanelProps<{ output: Workspa
       <label><input type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} /> {labels.followOutput}</label>
       <label><input type="checkbox" checked={capture} onChange={event => setCapture(event.target.checked)} /> {labels.captureTerminalOutput}</label>
     </div>
-    <pre className="output-content" tabIndex={0} ref={viewport}>{lines || (filter ? labels.noMatchingLines : labels.noOutputYet)}</pre>
+    <pre
+      className="output-content"
+      tabIndex={0}
+      ref={viewport}
+      onContextMenu={event => {
+        const selectedText = window.getSelection()?.toString() ?? '';
+        setContext(menuAt(event, [
+          { id: 'copy', label: labels.copy, disabled: !selectedText, run: () => void copyText(selectedText).catch(() => undefined) },
+          { id: 'select-all', label: labels.selectAll, run: () => selectElementContents(viewport.current) },
+        ]));
+      }}
+    >
+      {lines || (filter ? labels.noMatchingLines : labels.noOutputYet)}
+    </pre>
+    {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
   </section>;
 }

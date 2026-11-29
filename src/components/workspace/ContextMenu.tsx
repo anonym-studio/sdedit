@@ -321,6 +321,16 @@ export function ContextMenu({ menu, dismiss }: { menu: ContextMenuState; dismiss
   );
 }
 
+export function selectElementContents(element: HTMLElement | null) {
+  if (!element) return;
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 export async function copyText(text: string) {
   if (navigator.clipboard?.writeText) {
     try {

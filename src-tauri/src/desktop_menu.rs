@@ -185,7 +185,7 @@ pub fn build_menu(
     let view = view.build()?;
 
     let terminal = SubmenuBuilder::new(app, t("Terminal", "ターミナル"))
-        .text("terminal", t("New Terminal", "新しい端末"))
+        .text("terminal", t("New Terminal", "ターミナル"))
         .text(
             "split-terminal-right",
             t("Split Terminal Right", "右に分割して端末"),

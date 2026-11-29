@@ -819,6 +819,7 @@ function App() {
           openQuickly={() => setQuickOpen(true)}
           chooseFolder={chooseFolder}
           openRecentFolder={path => void openFolder(path)}
+          removeRecentFolder={path => setRecentFolders(removeRecentWorkspace(path))}
           recentFolders={recentFolders}
           choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
           toggleSidebar={root ? () => setSidebar(value => !value) : undefined}

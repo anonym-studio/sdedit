@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { sortTerminalStatuses, type TerminalLifecycleState, type TerminalStatusStore } from '../../services/terminalStatus';
+import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 
 function formatElapsed(updatedAt: number, now: number) {
   const sec = Math.max(0, Math.floor((now - updatedAt) / 1000));
@@ -18,6 +19,7 @@ export function TerminalStatusTab({ params }: IDockviewPanelProps<{
   const labels = useDisplayLanguage();
   const snapshot = useSyncExternalStore(params.statuses.subscribe, params.statuses.getSnapshot);
   const [now, setNow] = useState(() => Date.now());
+  const [context, setContext] = useState<ContextMenuState>();
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 5000);
@@ -40,7 +42,20 @@ export function TerminalStatusTab({ params }: IDockviewPanelProps<{
       <ol className="search-results">
         {entries.map(entry => (
           <li key={entry.panelId}>
-            <button type="button" onClick={() => params.focusTerminal(entry.panelId)}>
+            <button
+              type="button"
+              onClick={() => params.focusTerminal(entry.panelId)}
+              onContextMenu={event => setContext(menuAt(event, [
+                { id: 'go-to-terminal', label: labels.goToTerminal, run: () => params.focusTerminal(entry.panelId) },
+                { id: 'copy-terminal-id', label: labels.copyTerminalId, disabled: !entry.sessionId, run: () => void copyText(entry.sessionId).catch(() => undefined) },
+                { id: 'rename-terminal', label: labels.renameTerminal, run: () => {
+                  params.focusTerminal(entry.panelId);
+                  requestAnimationFrame(() => {
+                    window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: entry.panelId, action: 'rename-terminal' } }));
+                  });
+                } },
+              ]))}
+            >
               <span className="terminal-state-badge" data-state={entry.state}>
                 {stateLabel[entry.state]}
               </span>
@@ -50,6 +65,7 @@ export function TerminalStatusTab({ params }: IDockviewPanelProps<{
           </li>
         ))}
       </ol>
+      {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
     </section>
   );
 }

@@ -47,7 +47,7 @@ function syntaxDiagnostics(view: EditorView) {
 
 export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
   if (params.path && isImageFile(params.name ?? params.path)) {
-    return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} />;
+    return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} root={params.root} />;
   }
   return params.file
     ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} api={api} />

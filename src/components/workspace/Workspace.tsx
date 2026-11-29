@@ -188,12 +188,13 @@ type WorksetRuntime = {
   startupOrder: number;
 };
 
-export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQuickly, chooseFolder, openRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
+export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQuickly, chooseFolder, openRecentFolder, removeRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
   root?: string;
   openQuickly: () => void;
   chooseFolder: () => void;
   openRecentFolder?: (path: string) => void;
+  removeRecentFolder?: (path: string) => void;
   recentFolders?: string[];
   choosing: boolean;
   sidebarVisible: boolean;
@@ -395,9 +396,9 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
         },
       };
       case 'terminals': return { statuses: terminalStatuses, focusTerminal };
-      case 'search': return { openMatch, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
+      case 'search': return { openMatch, openMatchToSide, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
       case 'diff': return { root, openSource: openMatch };
-      case 'problems': return { service: languageService, openSource: openMatch };
+      case 'problems': return { service: languageService, openSource: openMatch, openSourceToSide: openMatchToSide };
       case 'output': return { output };
     }
   }
@@ -703,6 +704,18 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
 
   function openMatch({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
+  }
+
+  function openMatchToSide({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
+    const currentApi = activeApi();
+    const active = currentApi?.activePanel;
+    openFile(
+      { path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath },
+      false,
+      { line, column },
+      undefined,
+      active ? { reference: active, direction: 'right' } : undefined,
+    );
   }
 
   function relativeToRoot(filePath: string) {
@@ -1454,7 +1467,18 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
                     const name = folder.split(/[/\\]/).filter(Boolean).at(-1) ?? folder;
                     return (
                       <li key={folder}>
-                        <button type="button" disabled={choosing} onClick={() => openRecentFolder(folder)} title={folder}>
+                        <button
+                          type="button"
+                          disabled={choosing}
+                          onClick={() => openRecentFolder(folder)}
+                          title={folder}
+                          onContextMenu={event => setTabContext(menuAt(event, [
+                            { id: 'open-recent', label: labels.openFileItem, disabled: choosing, run: () => openRecentFolder(folder) },
+                            ...(removeRecentFolder ? [{ id: 'remove-recent', label: labels.removeFromRecent, run: () => removeRecentFolder(folder) }] : []),
+                            { type: 'separator', id: 'sep-recent-copy' },
+                            { id: 'copy-recent-path', label: labels.copyAbsolutePath, run: () => void copyText(folder).catch(() => undefined) },
+                          ]))}
+                        >
                           <strong>{name}</strong>
                           <span>{folder}</span>
                         </button>
