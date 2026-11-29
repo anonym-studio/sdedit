@@ -35,7 +35,7 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protoc
 
 ## 3. 変更・テスト・プルリクエストの手順
 
-1. `main` から目的別の作業ブランチを作成します（例: `fix/diff-scroll`、`feat/lsp-diagnostics`、`docs/内容`、`chore/内容`）。名前、チェック、タグの決まりは [ブランチ、プルリクエスト、タグの決まり](docs/git_workflow.md) を参照してください。
+1. `main` から目的別の作業ブランチを作成します（例: `fix/diff-scroll`、`feat/lsp-diagnostics`、`docs/内容`、`chore/内容`）。名前、チェック、タグの決まりは [ブランチ、プルリクエスト、タグの決まり](docs/process/git_workflow.md) を参照してください。
 2. 変更を実装します。
    - **不具合修正**の場合は、原則として先に失敗するテストを追加し、修正後に通ることを確認してください。
    - フロントエンドの単体テストは `tests/` に配置し、`package.json` の `test:frontend` にも追加します。
@@ -53,7 +53,7 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protoc
 
 ## 4. 実装時の重要なルール
 
-- **IPC の境界**: フロントエンドから Rust を呼ぶ際は `src/services/tauriBridge.ts` を経由させます。Tauri コマンドやイベントを追加・変更した場合は、`src-tauri/src/main.rs` の `generate_handler!` と [docs/ipc_api.md](docs/ipc_api.md) を更新してください。
+- **IPC の境界**: フロントエンドから Rust を呼ぶ際は `src/services/tauriBridge.ts` を経由させます。Tauri コマンドやイベントを追加・変更した場合は、`src-tauri/src/main.rs` の `generate_handler!` と [docs/spec/ipc_api.md](docs/spec/ipc_api.md) を更新してください。
 - **ダイアログ**: `window.confirm` / `window.alert` は使わず、Rust のダイアログコマンドを `await` してください。
 - **パス検証とセキュリティ**:
   - ファイル操作は必ず Rust 側でワークスペース内であることを検証します。
@@ -71,9 +71,9 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protoc
 - 署名付きリリースを行う場合は、変更を `main` へマージした後、`main` ブランチで [.github/workflows/release.yml](.github/workflows/release.yml) を手動実行（`workflow_dispatch`、`bump` に `patch` / `minor` / `major`、`dry_run=false`）します。
   - ※ `release` ラベル付き PR マージによる自動起動は、GitHub Actions の仕様上 PR 元ブランチの ref として評価されるため、Environment `release-signing` のブランチ制限（`main` / `v*`）で `sign-macos` が拒否されます。
 - 3 OS（macOS arm64 / Windows x64 / Linux x64）すべてでバージョン同期・`npm run check`・パッケージングが成功し、macOS の署名と公証が成功した後にのみ、タグ作成と GitHub Releases への公開が行われます。
-- 版の番号はタグから同期するため、リポジトリ内の版を事前に上げる必要はありません。タグは手で作らず、プッシュもしません（[タグの決まり](docs/git_workflow.md#4-版とタグ)）。
-- 公開する前に、[CHANGELOG.md](CHANGELOG.md) の `Unreleased` を版の見出しと日付にまとめます。公開した後は、サイトの対象の版と「現在できないこと」を更新します（[公開方針](docs/product_site_plan.md)）。
-- macOS の署名ジョブは、Environment `release-signing` の承認を待ちます。設定と、公開せずに確認する方法は [macOS の署名と公証](docs/release_signing.md) を参照してください。
+- 版の番号はタグから同期するため、リポジトリ内の版を事前に上げる必要はありません。タグは手で作らず、プッシュもしません（[タグの決まり](docs/process/git_workflow.md#4-版とタグ)）。
+- 公開する前に、[CHANGELOG.md](CHANGELOG.md) の `Unreleased` を版の見出しと日付にまとめます。公開した後は、サイトの対象の版と「現在できないこと」を更新します（[公開方針](docs/process/product_site_plan.md)）。
+- macOS の署名ジョブは、Environment `release-signing` の承認を待ちます。設定と、公開せずに確認する方法は [macOS の署名と公証](docs/process/release_signing.md) を参照してください。
 
 ---
 

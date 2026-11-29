@@ -106,7 +106,7 @@ GitHub Pages を使って **製品トップページ＋オンラインマニュ�
 
 ## 9. 2026-11-28 サイトとマニュアルの改善（公開済み）
 
-- PR [#11](https://github.com/anonym-studio/sdedit/pull/11) をマージし、[デプロイ](https://github.com/anonym-studio/sdedit/actions/runs/46151589561) が成功した。公開先の確認は [検証記録](test_results/2026-11-28_site_macOS.md) を参照する。
+- PR [#11](https://github.com/anonym-studio/sdedit/pull/11) をマージし、[デプロイ](https://github.com/anonym-studio/sdedit/actions/runs/46151589561) が成功した。公開先の確認は [検証記録](../test_results/2026-11-28_site_macOS.md) を参照する。
 - 「現在できないこと」を `v0.1.1` のソースで確認し、マニュアルの章、トップページの要約、`README.md` に追加した。
 - マニュアル: 9章と目次ページにした。実装と照合して、手順、キー、制限値、状態の判定、`wsctl` の権限とエラー、設定の初期値を追加した。
 - 誤りの修正: 端末内検索の `Cmd/Ctrl+F` は macOS だけ。未保存内容の退避には対象外がある。端末の名前と色の変更は、タブではなく本文の右クリックメニュー。

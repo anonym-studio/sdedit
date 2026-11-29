@@ -196,7 +196,7 @@ export type ControlActionPayload =
 
 ## 3. プラグイン境界
 
-外部プラグインの読み込みは未実装です（[ロードマップ](roadmap.md) の M4）。型は `src/plugins/types.ts`、登録と権限の検査は `src/plugins/pluginRegistry.ts` にあります。
+外部プラグインの読み込みは未実装です（[ロードマップ](../roadmap.md) の M4）。型は `src/plugins/types.ts`、登録と権限の検査は `src/plugins/pluginRegistry.ts` にあります。
 
 | 要素 | 内容 | 接続の状況 |
 | --- | --- | --- |
