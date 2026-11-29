@@ -402,6 +402,14 @@ function App() {
   }, [root, workspaceVersion]);
 
   useEffect(() => {
+    const onOpenGoToLine = () => {
+      if (getStatusBarSnapshot().editor) setGoToLineOpen(true);
+    };
+    window.addEventListener('sdedit:open-go-to-line', onOpenGoToLine);
+    return () => window.removeEventListener('sdedit:open-go-to-line', onOpenGoToLine);
+  }, []);
+
+  useEffect(() => {
     if (!window.__TAURI__) return;
     void invoke('set_recent_folders', { folders: recentFolders }).catch(() => undefined);
   }, [recentFolders]);
@@ -597,28 +605,105 @@ function App() {
     }
   }
 
+  function revealInExplorer(targetPath: string) {
+    if (!root) return;
+    setSidebar(true);
+    const ancestors: string[] = [];
+    let current = parentPath(targetPath);
+    while (current && current !== root && current.length >= root.length) {
+      ancestors.push(current);
+      const next = parentPath(current);
+      if (next === current) break;
+      current = next;
+    }
+    setExpanded(prev => {
+      const next = new Set(prev);
+      for (const dir of ancestors) next.add(dir);
+      return next;
+    });
+    for (const dir of ancestors.reverse()) {
+      void readDirectory(dir);
+    }
+    setSelected(new Set([targetPath]));
+  }
+
   function showExplorerMenu(event: MouseEvent<HTMLElement>, file?: FileNode) {
     if (!root) return;
     const target = file?.path ?? root;
     const parent = !file || file.isDirectory ? target : parentPath(target);
     const copy = (path: string) => void copyText(path).catch(error => setError(errorMessage(error)));
-    const relative = target === root ? '.' : target.slice(root.replace(/[/\\]$/, '').length + 1);
+    const normalizedRoot = root.replace(/[/\\]$/, '');
+    const relative = target === root ? '.' : target.slice(normalizedRoot.length + 1);
+    const parentRelative = parent === root ? '' : parent.slice(normalizedRoot.length + 1).replaceAll('\\', '/');
+    const searchPattern = parentRelative ? `${parentRelative}/**` : '';
+    const multiSelected = Boolean(file && selected.has(target) && selected.size > 1);
+    const gitEntry = gitTrusted === true && file && !file.isDirectory
+      ? gitFiles.get(target) ?? gitFiles.get(relative.replaceAll('\\', '/'))
+      : undefined;
+    const hasStaged = Boolean(gitEntry && gitEntry.index !== ' ' && gitEntry.index !== '?');
+    const hasUnstaged = Boolean(gitEntry && gitEntry.worktree !== ' ');
+    const isUntracked = Boolean(gitEntry && gitEntry.index === '?' && gitEntry.worktree === '?');
     const revealLabel = /Mac/.test(navigator.platform)
       ? labels.revealInFinder
       : /Windows/.test(navigator.userAgent)
         ? labels.revealInExplorer
         : labels.revealInFileManager;
     setContext(menuAt(event, [
+      ...(file ? [
+        {
+          id: file.isDirectory ? 'toggle-folder' : 'open-file',
+          label: file.isDirectory ? (expanded.has(target) ? labels.collapseFolder : labels.expandFolder) : labels.openFileItem,
+          disabled: multiSelected,
+          run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
+        },
+        ...(!file.isDirectory ? [{
+          id: 'open-to-side',
+          label: labels.openToSide,
+          disabled: multiSelected,
+          run: () => workspace.current?.openFileToSide(file),
+        }] : []),
+      ] : []),
+      {
+        id: 'open-terminal-here',
+        label: labels.openTerminalHere,
+        disabled: multiSelected,
+        run: () => workspace.current?.openTerminalIn(parent),
+      },
+      {
+        id: 'search-in-folder',
+        label: labels.searchInFolder,
+        disabled: multiSelected,
+        run: () => workspace.current?.searchInFolder(searchPattern),
+      },
+      { type: 'separator', id: 'sep-view' },
+      { id: 'collapse-all-folders', label: labels.collapseAllFolders, disabled: expanded.size === 0, run: () => setExpanded(new Set()) },
+      { id: 'refresh-explorer', label: labels.refreshExplorer, run: () => void readDirectory(parent, true) },
       { id: 'toggle-hidden', label: showHidden ? labels.hideHiddenFiles : labels.showHiddenFiles, run: () => {
         setShowHidden(!showHidden);
         setSelected(new Set());
       } },
-      ...(file ? [{
-        id: file.isDirectory ? 'toggle-folder' : 'open-file',
-        label: file.isDirectory ? (expanded.has(target) ? labels.collapseFolder : labels.expandFolder) : labels.openFileItem,
-        run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
-      }] : []),
-      { id: 'reveal-in-os', label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
+      ...(gitEntry ? [
+        { type: 'separator' as const, id: 'sep-git' },
+        { id: 'git-show-changes', label: labels.showGitChanges, disabled: multiSelected, run: () => workspace.current?.runMenuAction('diff') },
+        ...(hasUnstaged ? [{
+          id: 'git-stage-file',
+          label: labels.stageFile,
+          disabled: multiSelected,
+          run: () => void invoke('git_set_staged', { filePath: gitEntry.path, staged: true }).catch(error => setError(errorMessage(error))),
+        }] : []),
+        ...(hasStaged ? [{
+          id: 'git-unstage-file',
+          label: labels.unstageFile,
+          disabled: multiSelected,
+          run: () => void invoke('git_set_staged', { filePath: gitEntry.path, staged: false }).catch(error => setError(errorMessage(error))),
+        }] : []),
+        ...(hasUnstaged ? [{
+          id: 'git-discard-changes',
+          label: labels.discardChanges,
+          disabled: multiSelected,
+          run: () => void invoke('git_discard', { filePath: gitEntry.path, untracked: isUntracked }).catch(error => setError(errorMessage(error))),
+        }] : []),
+      ] : []),
       ...(file ? [
         { type: 'separator' as const, id: 'sep-clipboard' },
         { id: 'cut', label: labels.cut, run: () => {
@@ -633,22 +718,25 @@ function App() {
       ...(clipboard?.paths.length ? [
         { id: 'paste', label: labels.paste, run: () => void pasteEntries(parent) },
       ] : []),
+      { type: 'separator', id: 'sep-create' },
+      { id: 'new-file', label: `${labels.newFile}…`, disabled: multiSelected, run: () => beginCreate('file', parent) },
+      { id: 'new-folder', label: `${labels.newFolder}…`, disabled: multiSelected, run: () => beginCreate('folder', parent) },
       ...(file ? [
-        { type: 'separator' as const, id: 'sep-file-ops' },
-        { id: 'duplicate', label: labels.duplicateItem, run: () => void invoke<string>('fs_copy', { path: target })
+        { id: 'duplicate', label: labels.duplicateItem, disabled: multiSelected, run: () => void invoke<string>('fs_copy', { path: target })
           .then(created => refreshAfterMutation(created))
           .catch(error => setError(errorMessage(error))) },
-        { id: 'rename', label: labels.renameItem, run: () => setCreateEntry({
+        { id: 'rename', label: labels.renameItem, disabled: multiSelected, run: () => setCreateEntry({
           parent: parentPath(target), kind: file.isDirectory ? 'folder' : 'file', renameFrom: file,
         }) },
-        { id: 'delete', label: labels.deleteItem, run: () => void removeEntry(target) },
       ] : []),
-      { type: 'separator' as const, id: 'sep-create' },
-      { id: 'new-file', label: `${labels.newFile}…`, run: () => beginCreate('file', parent) },
-      { id: 'new-folder', label: `${labels.newFolder}…`, run: () => beginCreate('folder', parent) },
-      { type: 'separator' as const, id: 'sep-paths' },
-      { id: 'copy-absolute-path', label: labels.copyAbsolutePath, run: () => copy(target) },
-      { id: 'copy-relative-path', label: labels.copyRelativePath, run: () => copy(relative) },
+      { type: 'separator', id: 'sep-paths' },
+      { id: 'copy-absolute-path', label: labels.copyAbsolutePath, disabled: multiSelected, run: () => copy(target) },
+      { id: 'copy-relative-path', label: labels.copyRelativePath, disabled: multiSelected, run: () => copy(relative) },
+      { id: 'reveal-in-os', label: revealLabel, disabled: multiSelected, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
+      ...(file ? [
+        { type: 'separator' as const, id: 'sep-danger' },
+        { id: 'delete', label: labels.deleteItem, disabled: multiSelected, run: () => void removeEntry(target) },
+      ] : []),
     ]));
   }
 
@@ -733,7 +821,8 @@ function App() {
           openRecentFolder={path => void openFolder(path)}
           recentFolders={recentFolders}
           choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
-          toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
+          toggleSidebar={root ? () => setSidebar(value => !value) : undefined}
+          onRevealInExplorer={root ? revealInExplorer : undefined} />
       </div>
       <StatusBar
         root={root}

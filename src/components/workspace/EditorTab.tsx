@@ -5,7 +5,7 @@ import { RefreshCw, Save } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
-import { copyLineDown, indentWithTab } from '@codemirror/commands';
+import { copyLineDown, indentWithTab, redo, redoDepth, toggleLineComment, undo, undoDepth } from '@codemirror/commands';
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view';
 import { openSearchPanel } from '@codemirror/search';
 import { basicSetup } from 'codemirror';
@@ -31,7 +31,7 @@ import type { WorksetVisibility } from '../../services/worksetModel';
 
 const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void };
 const sharedChange = Annotation.define<boolean>();
 
 function syntaxDiagnostics(view: EditorView) {
@@ -50,11 +50,11 @@ export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
     return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} />;
   }
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
-function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility }: {
+function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility, splitRight, openDiff }: {
   file: EditorDocument;
   name: string;
   root?: string;
@@ -63,6 +63,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   openSource?: EditorParams['openSource'];
   applyRename?: EditorParams['applyRename'];
   worksetVisibility?: WorksetVisibility;
+  splitRight?: () => void;
+  openDiff?: () => void;
   api: IDockviewPanelProps['api'];
 }) {
   const labels = useDisplayLanguage();
@@ -604,12 +606,34 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           if (!editor) return;
           const selection = editor.state.selection.main;
           const settings = getSettings();
+          const lineNumber = editor.state.doc.lineAt(selection.head).number;
+          const normalizedRoot = root?.replace(/[/\\]+$/, '');
+          const relativePath = normalizedRoot && (file.path.startsWith(normalizedRoot + '/') || file.path.startsWith(normalizedRoot + '\\'))
+            ? file.path.slice(normalizedRoot.length + 1)
+            : file.path;
           const revealLabel = /Mac/.test(navigator.platform)
             ? labels.revealInFinder
             : /Windows/.test(navigator.userAgent)
               ? labels.revealInExplorer
               : labels.revealInFileManager;
           setContext(menuAt(event, [
+            { id: 'find', label: labels.find, run: () => { editor.focus(); openSearchPanel(editor); } },
+            { id: 'go-to-line', label: labels['go-to-line'], run: () => window.dispatchEvent(new CustomEvent('sdedit:open-go-to-line')) },
+            ...(splitRight ? [{ id: 'open-to-side', label: labels.openToSide, run: splitRight }] : []),
+            ...(openDiff ? [{ id: 'show-git-changes', label: labels.showGitChanges, run: openDiff }] : []),
+            ...(service ? [
+              { type: 'separator' as const, id: 'sep-language' },
+              { id: 'go-to-definition', label: labels.goToDefinition, run: () => void performLanguageAction('definition') },
+              { id: 'find-references', label: labels.findReferences, run: () => void performLanguageAction('references') },
+              { id: 'rename-symbol', label: `${labels.renameSymbol}…`, run: startRename },
+              { id: 'quick-fix', label: labels.quickFix, run: () => void requestQuickFixes() },
+              { id: 'format-document', label: labels.formatDocument, run: () => void performLanguageAction('format') },
+            ] : []),
+            { type: 'separator', id: 'sep-edit' },
+            { id: 'undo', label: labels.undo, disabled: undoDepth(editor.state) === 0, run: () => { undo(editor); editor.focus(); } },
+            { id: 'redo', label: labels.redo, disabled: redoDepth(editor.state) === 0, run: () => { redo(editor); editor.focus(); } },
+            { id: 'toggle-line-comment', label: labels.toggleLineComment, run: () => { toggleLineComment(editor); editor.focus(); } },
+            { type: 'separator', id: 'sep-clipboard' },
             { id: 'cut', label: labels.cut, disabled: selection.empty,
               run: () => void copyText(editor.state.sliceDoc(selection.from, selection.to)).then(() => {
                 editor.dispatch({ changes: { from: selection.from, to: selection.to, insert: '' }, userEvent: 'delete.cut' });
@@ -631,15 +655,6 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             { type: 'separator', id: 'sep-file' },
             { id: 'save', label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
             { id: 'reload-file', label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
-            ...(service ? [
-              { type: 'separator' as const, id: 'sep-language' },
-              { id: 'quick-fix', label: labels.quickFix, run: () => void requestQuickFixes() },
-              { id: 'go-to-definition', label: labels.goToDefinition, run: () => void performLanguageAction('definition') },
-              { id: 'find-references', label: labels.findReferences, run: () => void performLanguageAction('references') },
-              { id: 'rename-symbol', label: `${labels.renameSymbol}…`, run: startRename },
-              { id: 'format-document', label: labels.formatDocument, run: () => void performLanguageAction('format') },
-            ] : []),
-            { type: 'separator', id: 'sep-view' },
             { id: 'toggle-word-wrap', label: settings.editorWordWrap ? `${labels['toggle-word-wrap']} (${labels.wrapOn})` : `${labels['toggle-word-wrap']} (${labels.wrapOff})`,
               run: () => updateSettings({ editorWordWrap: !settings.editorWordWrap }) },
             { id: 'toggle-whitespace', label: labels['toggle-whitespace'],
@@ -647,6 +662,10 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             { type: 'separator', id: 'sep-paths' },
             { id: 'copy-file-path', label: labels.copyFilePath,
               run: () => void copyText(file.path).catch(error => setLanguageMessage(errorMessage(error))) },
+            { id: 'copy-relative-path', label: labels.copyRelativePath,
+              run: () => void copyText(relativePath).catch(error => setLanguageMessage(errorMessage(error))) },
+            { id: 'copy-path-with-line', label: labels.copyPathWithLine,
+              run: () => void copyText(`${relativePath}:${lineNumber}`).catch(error => setLanguageMessage(errorMessage(error))) },
             { id: 'reveal-in-os', label: revealLabel,
               run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) },
           ], editor.contentDOM));

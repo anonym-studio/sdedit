@@ -16,7 +16,7 @@ export type SearchMatch = {
 
 type SearchResult = { matches: SearchMatch[]; truncated: boolean; replacements: WorkspaceEditFile[] };
 
-export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (match: SearchMatch) => void; applyReplacements(files: WorkspaceEditFile[]): Promise<void> }>) {
+export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (match: SearchMatch) => void; applyReplacements(files: WorkspaceEditFile[]): Promise<void>; initialInclude?: string }>) {
   const labels = useDisplayLanguage();
   const input = useRef<HTMLInputElement>(null);
   const request = useRef(0);
@@ -28,7 +28,7 @@ export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (mat
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [isRegex, setIsRegex] = useState(false);
-  const [include, setInclude] = useState('');
+  const [include, setInclude] = useState(params.initialInclude ?? '');
   const [exclude, setExclude] = useState('');
   const [result, setResult] = useState<SearchResult>();
   const [busy, setBusy] = useState(false);
@@ -36,8 +36,15 @@ export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (mat
 
   useEffect(() => {
     const focus = api.onDidFocusChange(event => { if (event.isFocused) input.current?.focus(); });
+    const paramSub = api.onDidParametersChange(() => {
+      const nextInclude = api.getParameters()?.initialInclude;
+      if (typeof nextInclude === 'string') {
+        setInclude(nextInclude);
+        input.current?.focus();
+      }
+    });
     if (api.isActive) input.current?.focus();
-    return () => { focus.dispose(); request.current += 1; };
+    return () => { focus.dispose(); paramSub.dispose(); request.current += 1; };
   }, [api]);
 
   function clearResult() {

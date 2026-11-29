@@ -12,7 +12,7 @@ import {
   type IDockviewPanelHeaderProps,
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
-import { ContextMenu, menuAt, type ContextMenuState } from './ContextMenu';
+import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { TerminalAttention } from '../../services/terminalAttention';
 import { TerminalStatusStore } from '../../services/terminalStatus';
 import { WorkspaceOutput } from '../../services/workspaceOutput';
@@ -45,6 +45,9 @@ type Direction = 'left' | 'right' | 'above' | 'below';
 
 export type WorkspaceHandle = {
   openFile(file: File, preview?: boolean, location?: { line: number; column: number }): void;
+  openFileToSide(file: File): void;
+  openTerminalIn(cwd: string): void;
+  searchInFolder(includePattern: string): void;
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
   renamePath(oldPath: string, newPath: string): void;
@@ -185,7 +188,7 @@ type WorksetRuntime = {
   startupOrder: number;
 };
 
-export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, openRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
+export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQuickly, chooseFolder, openRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
   root?: string;
   openQuickly: () => void;
@@ -196,6 +199,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   sidebarVisible: boolean;
   sidebarWidth: number;
   toggleSidebar?: () => void;
+  onRevealInExplorer?: (path: string) => void;
 }) {
   const labels = useDisplayLanguage();
   const mac = /Mac/.test(navigator.platform);
@@ -381,8 +385,14 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   ) {
     switch (kind) {
       case 'terminal': return {
-        cwd, output, attention, statuses: terminalStatuses, fallbackToRoot: cwd !== root,
+        cwd, root, output, attention, statuses: terminalStatuses, fallbackToRoot: cwd !== root,
         persistLayout, openSource: openMatch, worksetVisibility: workset?.visibility, startupDelayMs,
+        splitSelf: (direction: 'right' | 'below') => splitTerminal(direction),
+        closeSelf: () => {
+          const currentApi = activeApi();
+          const activePanel = currentApi?.activePanel;
+          if (currentApi && activePanel) void closePanel(activePanel.api, currentApi, activePanel.params?.file, allApis());
+        },
       };
       case 'terminals': return { statuses: terminalStatuses, focusTerminal };
       case 'search': return { openMatch, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
@@ -402,6 +412,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     return {
       path: file.path, name: file.name, root, file: document, preview, location, languageService,
       openSource: openMatch, worksetVisibility: workset?.visibility,
+      splitRight: () => split('right'),
+      openDiff: () => { if (root) addTab('diff'); },
       applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision),
     };
   }
@@ -861,6 +873,45 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       }));
     },
     openFile,
+    openFileToSide(file: File) {
+      const currentApi = activeApi();
+      const active = currentApi?.activePanel;
+      openFile(file, false, undefined, undefined, active ? { reference: active, direction: 'right' } : undefined);
+    },
+    openTerminalIn(cwd: string) {
+      const currentApi = activeApi();
+      if (!currentApi || !root) return;
+      const safeCwd = workspacePathContains(root, cwd) ? cwd : root;
+      currentApi.addPanel({
+        tabComponent: 'workspace',
+        id: String(++nextId.current),
+        component: 'terminal',
+        title: titles.terminal,
+        params: panelParams('terminal', safeCwd),
+        renderer: 'always',
+      });
+      currentApi.focus();
+    },
+    searchInFolder(includePattern: string) {
+      const currentApi = activeApi();
+      if (!currentApi || !root) return;
+      const existing = currentApi.panels.find(panel => panel.view.contentComponent === 'search');
+      if (existing) {
+        existing.api.updateParameters({ initialInclude: includePattern });
+        existing.api.setActive();
+        currentApi.focus();
+        return;
+      }
+      currentApi.addPanel({
+        tabComponent: 'workspace',
+        id: String(++nextId.current),
+        component: 'search',
+        title: titles.search,
+        params: { ...panelParams('search'), initialInclude: includePattern },
+        renderer: 'always',
+      });
+      currentApi.focus();
+    },
     persistLayout,
     runMenuAction,
   }), [apiReadyVersion, activeWorksetId, worksets]);
@@ -912,33 +963,83 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   }
 
   function showTabMenu(event: MouseEvent<HTMLDivElement>) {
-    if (!api) return;
+    const currentApi = activeApi();
+    if (!currentApi) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     const tabElement = target.closest<HTMLElement>('.dv-tab');
     if (!tabElement) return;
     const panelId = tabElement.querySelector<HTMLElement>('[data-panel-id]')?.dataset.panelId;
     if (!panelId) return;
-    const panel = api.getPanel(panelId);
+    const panel = currentApi.getPanel(panelId);
     if (!panel) return;
     const panels = panel.group.panels;
     const index = panels.indexOf(panel);
     const pinned = (panel.api.getParameters()?.pinned ?? panel.params?.pinned) === true;
-    const groupMaximized = api.hasMaximizedGroup();
-    const hasClosed = (recentlyClosed.get(api.id)?.length ?? 0) > 0;
+    const groupMaximized = currentApi.hasMaximizedGroup();
+    const hasClosed = (recentlyClosed.get(currentApi.id)?.length ?? 0) > 0;
+    const filePath: string | undefined = panel.params?.file?.path ?? panel.params?.path;
+    const isFileTab = Boolean(filePath);
+    const isTerminalTab = panel.view.contentComponent === 'terminal';
+    const revealLabel = /Mac/.test(navigator.platform)
+      ? labels.revealInFinder
+      : /Windows/.test(navigator.userAgent)
+        ? labels.revealInExplorer
+        : labels.revealInFileManager;
+    const savedTabs = panels.filter(tab => !tab.params?.file?.getSnapshot().dirty);
+    const currentColor = (panel.api.getParameters()?.terminalColor ?? panel.params?.terminalColor ?? 'default') as string;
+    const colorOptions: Array<[string, string]> = [
+      ['default', labels.colorDefault],
+      ['blue', labels.colorBlue],
+      ['green', labels.colorGreen],
+      ['amber', labels.colorAmber],
+      ['rose', labels.colorRose],
+      ['purple', labels.colorPurple],
+    ];
     setTabContext(menuAt(event, [
+      { id: 'split-left', label: labels.splitLeft, run: () => split('left', panel) },
       { id: 'split-right', label: labels['split-right'], run: () => split('right', panel) },
+      { id: 'split-above', label: labels.splitUp, run: () => split('above', panel) },
       { id: 'split-below', label: labels['split-below'], run: () => split('below', panel) },
       { id: 'toggle-maximize', label: groupMaximized ? labels.restorePane : labels.maximizePane, run: () => toggleMaximize(panel) },
+      ...(isTerminalTab ? [
+        { type: 'separator' as const, id: 'sep-terminal-tab' },
+        { id: 'rename-terminal', label: labels.renameTerminal, run: () => {
+          panel.api.setActive();
+          window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: panel.id, action: 'rename-terminal' } }));
+        } },
+        {
+          type: 'submenu' as const,
+          id: 'terminal-color-menu',
+          label: labels.terminalColor,
+          items: colorOptions.map(([color, name]) => ({
+            id: `terminal-color-${color}`,
+            label: name,
+            checked: currentColor === color,
+            run: () => {
+              window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: panel.id, action: `set-terminal-color:${color}` } }));
+            },
+          })),
+        },
+      ] : []),
+      ...(isFileTab && filePath ? [
+        { type: 'separator' as const, id: 'sep-file-paths' },
+        { id: 'copy-path', label: labels.copyAbsolutePath, run: () => void copyText(filePath).catch(() => undefined) },
+        { id: 'copy-relative-path', label: labels.copyRelativePath, run: () => void copyText(relativeToRoot(filePath)).catch(() => undefined) },
+        { id: 'reveal-in-os', label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: filePath }).catch(() => undefined) },
+        ...(onRevealInExplorer ? [{ id: 'reveal-in-explorer', label: labels.revealInExplorerTree, run: () => onRevealInExplorer(filePath) }] : []),
+      ] : []),
       { type: 'separator', id: 'sep-tab-close' },
       { id: 'toggle-pin', label: pinned ? labels.unpinTab : labels.pinTab, run: () => {
         panel.api.updateParameters({ pinned: !pinned, preview: false });
         persistLayout();
       } },
-      { id: 'close-tab', label: labels['close-tab'], run: () => void closePanel(panel.api, api, panel.params?.file) },
-      { id: 'close-other-tabs', label: labels.closeOtherTabs, disabled: panels.length <= 1, run: () => void closeTabs(api, panels.filter(tab => tab !== panel)) },
-      { id: 'close-tabs-left', label: labels.closeTabsLeft, disabled: index <= 0, run: () => void closeTabs(api, panels.slice(0, index)) },
-      { id: 'close-tabs-right', label: labels.closeTabsRight, disabled: index >= panels.length - 1, run: () => void closeTabs(api, panels.slice(index + 1)) },
+      { id: 'close-tab', label: labels['close-tab'], run: () => void closePanel(panel.api, currentApi, panel.params?.file, allApis()) },
+      { id: 'close-other-tabs', label: labels.closeOtherTabs, disabled: panels.length <= 1, run: () => void closeTabs(currentApi, panels.filter(tab => tab !== panel)) },
+      { id: 'close-tabs-left', label: labels.closeTabsLeft, disabled: index <= 0, run: () => void closeTabs(currentApi, panels.slice(0, index)) },
+      { id: 'close-tabs-right', label: labels.closeTabsRight, disabled: index >= panels.length - 1, run: () => void closeTabs(currentApi, panels.slice(index + 1)) },
+      { id: 'close-saved-tabs', label: labels.closeSavedTabs, disabled: savedTabs.length === 0, run: () => void closeTabs(currentApi, savedTabs) },
+      { id: 'close-all-tabs', label: labels.closeAllTabs, disabled: panels.length === 0, run: () => void closeTabs(currentApi, panels) },
       { id: 'restore-closed-tab', label: labels['restore-closed-tab'], disabled: !hasClosed, run: restoreClosedTab },
     ], tabElement));
   }

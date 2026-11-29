@@ -16,7 +16,7 @@ import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/work
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
 import type { TerminalLifecycleState, TerminalStatusStore } from '../../services/terminalStatus';
-import type { TerminalColor } from '../../services/workspaceState';
+import { workspacePathContains, type TerminalColor } from '../../services/workspaceState';
 import type { WorksetVisibility } from '../../services/worksetModel';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
@@ -36,7 +36,7 @@ const emptyAttention = new Map<string, Attention>();
 const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; statuses?: TerminalStatusStore; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void; worksetVisibility?: WorksetVisibility; startupDelayMs?: number }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; root?: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; statuses?: TerminalStatusStore; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void; worksetVisibility?: WorksetVisibility; startupDelayMs?: number; splitSelf?: (direction: 'right' | 'below') => void; closeSelf?: () => void }>) {
   const labels = useDisplayLanguage();
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
@@ -388,33 +388,53 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         ['rose', labels.colorRose],
         ['purple', labels.colorPurple],
       ];
+      const currentColor = (api.getParameters()?.terminalColor ?? params.terminalColor ?? 'default') as TerminalColor;
+      const canRevealCwd = Boolean(terminalCwd && params.root && workspacePathContains(params.root, terminalCwd));
       return [
         { id: 'terminal-find', label: labels.findInTerminal, run: () => {
           setSearchOpen(true);
           requestAnimationFrame(() => searchInputRef.current?.focus());
         } },
-        { id: 'rename-terminal', label: labels.renameTerminal, run: () => {
-          setRenameDraft(customTitleRef.current);
-          setRenameOpen(true);
-          requestAnimationFrame(() => renameInputRef.current?.focus());
-        } },
-        { id: 'toggle-enter-send', label: allowEnterRef.current ? labels.revokeEnterSend : labels.allowEnterSend,
-          disabled: exited,
-          run: () => toggleAllowEnter() },
-        { type: 'separator', id: 'sep-color' },
-        ...colorOptions.map(([color, name]) => ({
-          id: `terminal-color-${color}`,
-          label: `${labels.terminalColor}: ${name}`,
-          run: () => applyTerminalColor(color),
-        })),
+        ...(params.splitSelf ? [
+          { id: 'split-right', label: labels['split-right'], run: () => params.splitSelf?.('right') },
+          { id: 'split-below', label: labels['split-below'], run: () => params.splitSelf?.('below') },
+        ] : []),
         { type: 'separator', id: 'sep-edit' },
         { id: 'copy-selection', label: labels.copySelection, disabled: !terminal.hasSelection(),
           run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
         { id: 'paste', label: labels.paste, disabled: !ready || exited,
           run: () => void navigator.clipboard.readText().then(text => paste(text)).catch(error => setError(errorMessage(error))) },
         { id: 'select-all', label: labels.selectAll, run: () => terminal.selectAll() },
-        { type: 'separator', id: 'sep-clear' },
+        { type: 'separator', id: 'sep-terminal-config' },
+        { id: 'rename-terminal', label: labels.renameTerminal, run: () => {
+          setRenameDraft(customTitleRef.current);
+          setRenameOpen(true);
+          requestAnimationFrame(() => renameInputRef.current?.focus());
+        } },
+        {
+          type: 'submenu',
+          id: 'terminal-color-menu',
+          label: labels.terminalColor,
+          items: colorOptions.map(([color, name]) => ({
+            id: `terminal-color-${color}`,
+            label: name,
+            checked: currentColor === color,
+            run: () => applyTerminalColor(color),
+          })),
+        },
+        { id: 'toggle-enter-send', label: allowEnterRef.current ? labels.revokeEnterSend : labels.allowEnterSend,
+          disabled: exited,
+          run: () => toggleAllowEnter() },
+        { type: 'separator', id: 'sep-paths' },
+        { id: 'copy-terminal-id', label: labels.copyTerminalId,
+          run: () => void copyText(sessionId).catch(error => setError(errorMessage(error))) },
+        { id: 'copy-cwd', label: labels.copyWorkingDirectory, disabled: !terminalCwd,
+          run: () => void copyText(terminalCwd).catch(error => setError(errorMessage(error))) },
+        { id: 'reveal-cwd', label: labels.revealWorkingDirectory, disabled: !canRevealCwd,
+          run: () => void invoke('fs_reveal_in_os', { path: terminalCwd }).catch(error => setError(errorMessage(error))) },
+        { type: 'separator', id: 'sep-danger' },
         { id: 'clear-scrollback', label: labels.clearScrollback, run: () => terminal.clear() },
+        ...(params.closeSelf ? [{ id: 'close-terminal', label: labels.closeTerminal, run: () => params.closeSelf?.() }] : []),
       ];
     };
 
@@ -645,6 +665,11 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
           break;
         case 'clear-scrollback':
           terminalRef.current?.clear();
+          break;
+        default:
+          if (detail.action?.startsWith('set-terminal-color:')) {
+            applyTerminalColor(detail.action.slice('set-terminal-color:'.length) as TerminalColor);
+          }
           break;
       }
     };
