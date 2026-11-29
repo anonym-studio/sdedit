@@ -6,6 +6,8 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-29
+
 ### 追加
 
 - タブグループ（作成・切り替え・インライン名前変更・左右移動・閉じる確認・状態バッジ・版 2 保存と版 1 移行・別グループへのタブ移動・キーボードショートカット・名前で切替ダイアログ）（TG1 / TG2 / TG3）。
@@ -92,7 +94,8 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 - 設定画面、テーマ、主な操作のキー割り当て変更、About ダイアログ、エラーログ。
 - MIT License。
 
-[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/anonym-studio/sdedit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/anonym-studio/sdedit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/anonym-studio/sdedit/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/anonym-studio/sdedit/releases/tag/v0.1.0
