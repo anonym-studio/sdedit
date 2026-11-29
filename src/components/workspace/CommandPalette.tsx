@@ -1,7 +1,7 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { useEffect, useRef, useState } from 'react';
 
-export type PaletteCommand = { id: string; label: string };
+export type PaletteCommand = { id: string; label: string; shortcut?: string };
 
 export function CommandPalette({ commands, onClose, onRun }: {
   commands: readonly PaletteCommand[];
@@ -45,6 +45,7 @@ export function CommandPalette({ commands, onClose, onRun }: {
     {results.length ? <ul>{results.map((command, index) => <li key={command.id}>
       <button aria-current={selected === index ? 'true' : undefined} onClick={() => choose(command.id)}>
         <strong>{command.label}</strong>
+        {command.shortcut && <kbd>{command.shortcut}</kbd>}
       </button>
     </li>)}</ul> : <p role="status">{labels.noCommands}</p>}
   </dialog>;

@@ -846,7 +846,11 @@ function App() {
       )}
       {paletteOpen && <CommandPalette commands={[
         ...paletteCommands.filter(command => root || command.availability === 'global')
-          .map(command => ({ id: command.id, label: labels[command.id] })),
+          .map(command => ({
+            id: command.id,
+            label: labels[command.id],
+            shortcut: formatShortcut(getEffectiveShortcut(command.id, mac), mac) ?? undefined,
+          })),
         ...pluginRegistry.getCommands().map(command => ({ id: command.id, label: command.title })),
       ]}
         onClose={() => setPaletteOpen(false)} onRun={runCommand} />}

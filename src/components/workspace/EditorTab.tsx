@@ -1,5 +1,5 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
-import { ariaShortcut, bindingToCodeMirrorKey, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
+import { ariaShortcut, bindingToCodeMirrorKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, shortcutTooltip, subscribeShortcuts, type AppCommandId } from '../../services/keybindingService';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { RefreshCw, Save } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -618,18 +618,19 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             : /Windows/.test(navigator.userAgent)
               ? labels.revealInExplorer
               : labels.revealInFileManager;
+          const keyFor = (id: AppCommandId) => formatShortcut(getEffectiveShortcut(id, mac), mac) ?? undefined;
           setContext(menuAt(event, [
-            { id: 'find', label: labels.find, run: () => { editor.focus(); openSearchPanel(editor); } },
-            { id: 'go-to-line', label: labels['go-to-line'], run: () => window.dispatchEvent(new CustomEvent('sdedit:open-go-to-line')) },
+            { id: 'find', label: labels.find, shortcut: keyFor('find'), run: () => { editor.focus(); openSearchPanel(editor); } },
+            { id: 'go-to-line', label: labels['go-to-line'], shortcut: keyFor('go-to-line'), run: () => window.dispatchEvent(new CustomEvent('sdedit:open-go-to-line')) },
             ...(splitRight ? [{ id: 'open-to-side', label: labels.openToSide, run: splitRight }] : []),
-            ...(openDiff ? [{ id: 'show-git-changes', label: labels.showGitChanges, run: openDiff }] : []),
+            ...(openDiff ? [{ id: 'show-git-changes', label: labels.showGitChanges, shortcut: keyFor('diff'), run: openDiff }] : []),
             ...(service ? [
               { type: 'separator' as const, id: 'sep-language' },
-              { id: 'go-to-definition', label: labels.goToDefinition, run: () => void performLanguageAction('definition') },
-              { id: 'find-references', label: labels.findReferences, run: () => void performLanguageAction('references') },
-              { id: 'rename-symbol', label: `${labels.renameSymbol}…`, run: startRename },
-              { id: 'quick-fix', label: labels.quickFix, run: () => void requestQuickFixes() },
-              { id: 'format-document', label: labels.formatDocument, run: () => void performLanguageAction('format') },
+              { id: 'go-to-definition', label: labels.goToDefinition, shortcut: keyFor('go-to-definition'), run: () => void performLanguageAction('definition') },
+              { id: 'find-references', label: labels.findReferences, shortcut: keyFor('find-references'), run: () => void performLanguageAction('references') },
+              { id: 'rename-symbol', label: `${labels.renameSymbol}…`, shortcut: keyFor('rename-symbol'), run: startRename },
+              { id: 'quick-fix', label: labels.quickFix, shortcut: keyFor('quick-fix'), run: () => void requestQuickFixes() },
+              { id: 'format-document', label: labels.formatDocument, shortcut: keyFor('format-document'), run: () => void performLanguageAction('format') },
             ] : []),
             { type: 'separator', id: 'sep-edit' },
             { id: 'undo', label: labels.undo, disabled: undoDepth(editor.state) === 0, run: () => { undo(editor); editor.focus(); } },
@@ -655,11 +656,12 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
                 editor.focus();
               } },
             { type: 'separator', id: 'sep-file' },
-            { id: 'save', label: labels.save, disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
-            { id: 'reload-file', label: labels.reloadFromDisk, disabled: snapshot.saving, run: () => void file.reload() },
+            { id: 'save', label: labels.save, shortcut: keyFor('save'), disabled: !snapshot.dirty || snapshot.saving, run: () => void file.save() },
+            { id: 'reload-file', label: labels.reloadFromDisk, shortcut: keyFor('reload-file'), disabled: snapshot.saving, run: () => void file.reload() },
             { id: 'toggle-word-wrap', label: settings.editorWordWrap ? `${labels['toggle-word-wrap']} (${labels.wrapOn})` : `${labels['toggle-word-wrap']} (${labels.wrapOff})`,
+              shortcut: keyFor('toggle-word-wrap'),
               run: () => updateSettings({ editorWordWrap: !settings.editorWordWrap }) },
-            { id: 'toggle-whitespace', label: labels['toggle-whitespace'],
+            { id: 'toggle-whitespace', label: labels['toggle-whitespace'], shortcut: keyFor('toggle-whitespace'),
               run: () => updateSettings({ editorRenderWhitespace: !settings.editorRenderWhitespace }) },
             { type: 'separator', id: 'sep-paths' },
             { id: 'copy-file-path', label: labels.copyFilePath,

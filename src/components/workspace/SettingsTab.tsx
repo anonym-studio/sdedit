@@ -17,12 +17,14 @@ import {
 } from '../../services/settings';
 import {
   captureShortcutBinding,
+  exportShortcutOverrides,
   findShortcutConflicts,
   formatShortcut,
   getAllShortcutCommands,
   getEffectiveShortcut,
   getReservedShortcutReason,
   getReservedShortcuts,
+  importShortcutOverrides,
   isShortcutCustomized,
   reassignAppShortcut,
   resetAllAppShortcuts,
@@ -58,7 +60,10 @@ export function SettingsTab() {
   const [language, setLanguage] = useState(initial.language);
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
   const [terminalControlEnabled, setTerminalControlEnabled] = useState(initial.terminalControlEnabled);
-  const [json, setJson] = useState(JSON.stringify(initial, null, 2));
+  const [json, setJson] = useState(() => JSON.stringify({
+    ...initial,
+    shortcuts: exportShortcutOverrides(/Mac/.test(navigator.platform)),
+  }, null, 2));
   const [mode, setMode] = useState<'form' | 'json'>('form');
   const [filter, setFilter] = useState('');
   const [error, setError] = useState<string>();
@@ -122,7 +127,8 @@ export function SettingsTab() {
     setLanguage(current.language);
     setTerminalPaneShortcuts(current.terminalPaneShortcuts);
     setTerminalControlEnabled(current.terminalControlEnabled);
-    setJson(JSON.stringify(current, null, 2));
+    const mac = /Mac/.test(navigator.platform);
+    setJson(JSON.stringify({ ...current, shortcuts: exportShortcutOverrides(mac) }, null, 2));
   }
 
   function changeMode(next: typeof mode) {
@@ -144,28 +150,38 @@ export function SettingsTab() {
             setError(undefined);
             setSaved(false);
             try {
-              saveSettings(mode === 'json' ? JSON.parse(json) : {
-                uiTheme,
-                showStatusBar,
-                editorTheme,
-                editorFontSize: Number(editorFontSize),
-                editorFontFamily,
-                editorWordWrap,
-                editorRenderWhitespace,
-                editorIndentGuides,
-                editorTrimTrailingWhitespace,
-                editorInsertFinalNewline,
-                editorFormatOnSave,
-                editorAutoSave,
-                fontSize: Number(fontSize),
-                terminalFontFamily,
-                scrollback: Number(scrollback),
-                theme,
-                shellPath,
-                language,
-                terminalPaneShortcuts,
-                terminalControlEnabled,
-              });
+              const mac = /Mac/.test(navigator.platform);
+              if (mode === 'json') {
+                const parsed = JSON.parse(json) as Record<string, unknown>;
+                const { shortcuts: parsedShortcuts, ...settingsRest } = parsed;
+                saveSettings(settingsRest);
+                if (parsedShortcuts !== undefined) {
+                  importShortcutOverrides(parsedShortcuts, mac);
+                }
+              } else {
+                saveSettings({
+                  uiTheme,
+                  showStatusBar,
+                  editorTheme,
+                  editorFontSize: Number(editorFontSize),
+                  editorFontFamily,
+                  editorWordWrap,
+                  editorRenderWhitespace,
+                  editorIndentGuides,
+                  editorTrimTrailingWhitespace,
+                  editorInsertFinalNewline,
+                  editorFormatOnSave,
+                  editorAutoSave,
+                  fontSize: Number(fontSize),
+                  terminalFontFamily,
+                  scrollback: Number(scrollback),
+                  theme,
+                  shellPath,
+                  language,
+                  terminalPaneShortcuts,
+                  terminalControlEnabled,
+                } satisfies Settings);
+              }
               syncFromCurrent();
               setSaved(true);
             } catch (error) {

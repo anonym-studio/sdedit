@@ -6,6 +6,7 @@ import {
   captureCommandCombo,
   captureShortcutBinding,
   detectShortcutConflicts,
+  exportShortcutOverrides,
   findShortcutConflicts,
   formatShortcut,
   getCommandShortcuts,
@@ -13,6 +14,7 @@ import {
   getEffectiveShortcut,
   getReservedShortcutReason,
   getShortcutRevision,
+  importShortcutOverrides,
   matchesAppShortcut,
   matchesCommandShortcut,
   matchesFixedShortcut,
@@ -197,6 +199,12 @@ test('v2 shortcuts support capture, reservation, conflict reassignment, clearing
     // 個別リセットと全リセット
     resetAppShortcut('save', true);
     assert.equal(getEffectiveShortcut('save', true), 'Meta+KeyS');
+
+    // JSON 入出力（KB3）
+    importShortcutOverrides({ settings: 'Meta+Comma', save: null }, true);
+    assert.deepEqual(exportShortcutOverrides(true), { settings: 'Meta+Comma', save: null });
+    assert.throws(() => importShortcutOverrides({ settings: 'Meta+KeyC' }, true));
+
     resetAllAppShortcuts();
     assert.equal(getEffectiveShortcut('output', true), null);
     assert.equal(getEffectiveShortcut('quick-open', true), 'Meta+KeyP');

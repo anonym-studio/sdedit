@@ -423,6 +423,38 @@ export function resetAllAppShortcuts() {
   for (const listener of shortcutListeners) listener();
 }
 
+export function exportShortcutOverrides(mac: boolean): Record<string, string | null> {
+  return { ...readShortcutOverridesV2(mac) };
+}
+
+export function importShortcutOverrides(raw: unknown, mac: boolean) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('shortcuts must be an object mapping command IDs to key bindings or null.');
+  }
+  const next: Record<string, string | null> = {};
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!allCommandIds.has(id)) continue;
+    if (value === null) {
+      if (getDefaultShortcut(id as AppCommandId, mac) !== null) next[id] = null;
+      continue;
+    }
+    if (typeof value !== 'string') {
+      throw new Error(`Invalid shortcut for "${id}".`);
+    }
+    const normalized = normalizeShortcutBinding(value);
+    if (!normalized) {
+      throw new Error(`Invalid shortcut binding "${value}" for "${id}".`);
+    }
+    if (getReservedShortcutReason(normalized, mac)) {
+      throw new Error(`Shortcut "${value}" for "${id}" is reserved.`);
+    }
+    if (normalized !== getDefaultShortcut(id as AppCommandId, mac)) {
+      next[id] = normalized;
+    }
+  }
+  writeShortcutOverridesV2(next);
+}
+
 export function getReservedShortcuts(mac: boolean): Array<{ binding: string; reason: string }> {
   const mod = mac ? 'Meta' : 'Control';
   const list: Array<{ binding: string; reason: string }> = [

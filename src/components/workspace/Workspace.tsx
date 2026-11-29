@@ -1055,13 +1055,14 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
       ['rose', labels.colorRose],
       ['purple', labels.colorPurple],
     ];
+    const keyFor = (id: AppCommandId) => formatShortcut(getEffectiveShortcut(id, mac), mac) ?? undefined;
     const otherWorksets = worksetsRef.current.filter(item => item.id !== activeWorksetIdRef.current);
     setTabContext(menuAt(event, [
-      { id: 'split-left', label: labels.splitLeft, run: () => split('left', panel) },
-      { id: 'split-right', label: labels['split-right'], run: () => split('right', panel) },
-      { id: 'split-above', label: labels.splitUp, run: () => split('above', panel) },
-      { id: 'split-below', label: labels['split-below'], run: () => split('below', panel) },
-      { id: 'toggle-maximize', label: groupMaximized ? labels.restorePane : labels.maximizePane, run: () => toggleMaximize(panel) },
+      { id: 'split-left', label: labels.splitLeft, shortcut: keyFor('split-left'), run: () => split('left', panel) },
+      { id: 'split-right', label: labels['split-right'], shortcut: keyFor('split-right'), run: () => split('right', panel) },
+      { id: 'split-above', label: labels.splitUp, shortcut: keyFor('split-above'), run: () => split('above', panel) },
+      { id: 'split-below', label: labels['split-below'], shortcut: keyFor('split-below'), run: () => split('below', panel) },
+      { id: 'toggle-maximize', label: groupMaximized ? labels.restorePane : labels.maximizePane, shortcut: keyFor('zoom-pane'), run: () => toggleMaximize(panel) },
       ...(isTerminalTab
         ? [{ id: 'move-to-group-unsupported', label: labels.moveTabToGroupTerminalUnsupported, disabled: true, run: () => undefined }]
         : [{
@@ -1107,13 +1108,13 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
         panel.api.updateParameters({ pinned: !pinned, preview: false });
         persistLayout();
       } },
-      { id: 'close-tab', label: labels['close-tab'], run: () => void closePanel(panel.api, currentApi, panel.params?.file, allApis()) },
+      { id: 'close-tab', label: labels['close-tab'], shortcut: keyFor('close-tab'), run: () => void closePanel(panel.api, currentApi, panel.params?.file, allApis()) },
       { id: 'close-other-tabs', label: labels.closeOtherTabs, disabled: panels.length <= 1, run: () => void closeTabs(currentApi, panels.filter(tab => tab !== panel)) },
       { id: 'close-tabs-left', label: labels.closeTabsLeft, disabled: index <= 0, run: () => void closeTabs(currentApi, panels.slice(0, index)) },
       { id: 'close-tabs-right', label: labels.closeTabsRight, disabled: index >= panels.length - 1, run: () => void closeTabs(currentApi, panels.slice(index + 1)) },
       { id: 'close-saved-tabs', label: labels.closeSavedTabs, disabled: savedTabs.length === 0, run: () => void closeTabs(currentApi, savedTabs) },
       { id: 'close-all-tabs', label: labels.closeAllTabs, disabled: panels.length === 0, run: () => void closeTabs(currentApi, panels) },
-      { id: 'restore-closed-tab', label: labels['restore-closed-tab'], disabled: !hasClosed, run: restoreClosedTab },
+      { id: 'restore-closed-tab', label: labels['restore-closed-tab'], shortcut: keyFor('restore-closed-tab'), disabled: !hasClosed, run: restoreClosedTab },
     ], tabElement));
   }
 

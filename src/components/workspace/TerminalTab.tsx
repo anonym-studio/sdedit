@@ -1,5 +1,5 @@
 import { useDisplayLanguage } from '../../services/displayLanguage';
-import { matchesAppShortcut } from '../../services/keybindingService';
+import { formatShortcut, getEffectiveShortcut, matchesAppShortcut, type AppCommandId } from '../../services/keybindingService';
 import { getSettings, subscribeSettings } from '../../services/settings';
 import { terminalThemes } from '../../services/editorThemes';
 import { findTerminalMatches, stepMatchIndex } from '../../services/terminalSearch';
@@ -390,14 +390,16 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       ];
       const currentColor = (api.getParameters()?.terminalColor ?? params.terminalColor ?? 'default') as TerminalColor;
       const canRevealCwd = Boolean(terminalCwd && params.root && workspacePathContains(params.root, terminalCwd));
+      const mac = /Mac/.test(navigator.platform);
+      const keyFor = (id: AppCommandId) => formatShortcut(getEffectiveShortcut(id, mac), mac) ?? undefined;
       return [
-        { id: 'terminal-find', label: labels.findInTerminal, run: () => {
+        { id: 'terminal-find', label: labels.findInTerminal, shortcut: keyFor('terminal-find'), run: () => {
           setSearchOpen(true);
           requestAnimationFrame(() => searchInputRef.current?.focus());
         } },
         ...(params.splitSelf ? [
-          { id: 'split-right', label: labels['split-right'], run: () => params.splitSelf?.('right') },
-          { id: 'split-below', label: labels['split-below'], run: () => params.splitSelf?.('below') },
+          { id: 'split-right', label: labels['split-right'], shortcut: keyFor('split-right'), run: () => params.splitSelf?.('right') },
+          { id: 'split-below', label: labels['split-below'], shortcut: keyFor('split-below'), run: () => params.splitSelf?.('below') },
         ] : []),
         { type: 'separator', id: 'sep-edit' },
         { id: 'copy-selection', label: labels.copySelection, disabled: !terminal.hasSelection(),
