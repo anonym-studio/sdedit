@@ -117,7 +117,7 @@ button[aria-pressed="true"] { color: var(--accent); background: var(--accent-bg)
 .app-identity, .app-actions { display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; }
 .app-actions { grid-column: 3; justify-content: flex-end; }
 .app-identity strong { font-size: 13px; letter-spacing: -.02em; white-space: nowrap; }
-.app-mark { flex: none; width: 20px; height: 20px; padding: 3px; border-radius: 5px; background: var(--accent-bg); color: var(--accent); }
+.app-mark { flex: none; width: 20px; height: 20px; }
 .app-project { color: var(--muted); font-size: 12px; font-weight: 500; padding-left: 8px; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .search-trigger { width: 100%; height: 26px; color: var(--muted); justify-content: flex-start; border-color: var(--line); background: var(--canvas); text-align: left; padding: 0 8px; }
 .search-trigger kbd { margin-left: auto; }

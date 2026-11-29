@@ -8,7 +8,7 @@ import content_en
 import content_ja
 
 PRODUCT = {
-    'name': 'sdedit',  # Provisional product name and icon; replace here when branding is final.
+    'name': 'sdedit',  # Provisional product name; replace here when it is final.
     'version': 'v0.1.2',  # The release the manual describes. Update it after each release.
     'site': 'https://anonym-studio.github.io/sdedit/',
     'repo': 'https://github.com/anonym-studio/sdedit',

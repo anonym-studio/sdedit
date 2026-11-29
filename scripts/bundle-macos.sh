@@ -16,7 +16,7 @@ npm run build:desktop
 cp src-tauri/target/release/wsctl "src-tauri/target/release/wsctl-$target"
 npm exec --yes --package @tauri-apps/cli@2.12.6 -- tauri bundle \
   --features custom-protocol --bundles app --no-sign --no-binary-patching \
-  --config '{"bundle":{"active":true,"externalBin":["target/release/wsctl"],"icon":["icons/icon.png"]}}'
+  --config '{"bundle":{"active":true,"externalBin":["target/release/wsctl"]}}'
 
 app=src-tauri/target/release/bundle/macos/sdedit.app
 if [ "${APPLE_SIGNING_IDENTITY:--}" != - ]; then
