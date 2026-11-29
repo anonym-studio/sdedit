@@ -24,7 +24,24 @@ type SavedWorkspace = {
   tabs: SavedTab[];
 };
 
+export type SavedWorkset = {
+  id: string;
+  name: string;
+  dockviewLayout: Layout | null;
+  tabs: SavedTab[];
+};
+
+export type SavedWorkspaceV2 = {
+  version: 2;
+  rootPath: string;
+  sidebarVisible: boolean;
+  sidebarWidth: number;
+  activeWorksetId: string;
+  worksets: SavedWorkset[];
+};
+
 function storageKey(root: string) { return 'sdedit.workspace.v1:' + root; }
+function storageKeyV2(root: string) { return 'sdedit.workspace.v2:' + root; }
 
 export function workspacePathContains(root: string, path: string) {
   const windows = /^(?:[A-Za-z]:|\\\\)/.test(root);
@@ -34,17 +51,7 @@ export function workspacePathContains(root: string, path: string) {
   return (candidate === base || candidate.startsWith(base + '/')) && !candidate.split('/').includes('..');
 }
 
-export function readWorkspaceState(root: string): SavedWorkspace | undefined {
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey(root)) ?? 'null') as SavedWorkspace | null;
-    if (saved?.version !== 1 || saved.rootPath !== root || !saved.dockviewLayout?.panels || !Array.isArray(saved.tabs)) return;
-    return saved;
-  } catch {
-    return undefined;
-  }
-}
-
-export function writeWorkspaceState(api: DockviewApi, root: string, sidebarVisible: boolean, sidebarWidth: number) {
+function serializeDockview(api: DockviewApi, root: string): { layout: Layout; tabs: SavedTab[] } {
   const layout = api.toJSON();
   const tabs = api.panels.map(panel => {
     const kind = panel.view.contentComponent;
@@ -74,9 +81,130 @@ export function writeWorkspaceState(api: DockviewApi, root: string, sidebarVisib
     layout.panels[panel.id] = { ...state, title: tab.title, params: undefined };
     return tab;
   });
+  return { layout, tabs };
+}
+
+export function readWorkspaceState(root: string): SavedWorkspace | undefined {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey(root)) ?? 'null') as SavedWorkspace | null;
+    if (saved?.version !== 1 || saved.rootPath !== root || !saved.dockviewLayout?.panels || !Array.isArray(saved.tabs)) return;
+    return saved;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeWorkspaceState(api: DockviewApi, root: string, sidebarVisible: boolean, sidebarWidth: number) {
+  const { layout, tabs } = serializeDockview(api, root);
   const value: SavedWorkspace = { version: 1, rootPath: root, sidebarVisible, sidebarWidth, dockviewLayout: layout, tabs };
   try {
     localStorage.setItem(storageKey(root), JSON.stringify(value));
+  } catch {
+    // The current layout remains usable when storage is unavailable.
+  }
+}
+
+function sanitizeWorksetEntry(entry: unknown, index: number, defaultPrefix: string): SavedWorkset | undefined {
+  if (!entry || typeof entry !== 'object') return undefined;
+  const candidate = entry as Partial<SavedWorkset>;
+  const id = typeof candidate.id === 'string' && candidate.id.trim() ? candidate.id.trim() : `ws-${index + 1}`;
+  const fallbackName = `${defaultPrefix} ${index + 1}`;
+  const trimmedName = typeof candidate.name === 'string' ? candidate.name.trim() : '';
+  const name = trimmedName ? Array.from(trimmedName).slice(0, 40).join('') : fallbackName;
+  const validLayout = Boolean(candidate.dockviewLayout && typeof candidate.dockviewLayout === 'object' && candidate.dockviewLayout.panels);
+  const validTabs = Array.isArray(candidate.tabs);
+  return {
+    id,
+    name,
+    dockviewLayout: validLayout && validTabs ? candidate.dockviewLayout! : null,
+    tabs: validLayout && validTabs ? candidate.tabs! : [],
+  };
+}
+
+// 版 2 を優先して読み込み、なければ版 1 を 1 グループとして移行する（版 1 は残す）。
+export function readWorkspaceWorksets(root: string, defaultPrefix = 'Group'): SavedWorkspaceV2 | undefined {
+  try {
+    const raw = localStorage.getItem(storageKeyV2(root));
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedWorkspaceV2> | null;
+      if (parsed?.version === 2 && parsed.rootPath === root && Array.isArray(parsed.worksets)) {
+        const seen = new Set<string>();
+        const worksets: SavedWorkset[] = [];
+        for (let i = 0; i < parsed.worksets.length; i += 1) {
+          const item = sanitizeWorksetEntry(parsed.worksets[i], i, defaultPrefix);
+          if (!item) continue;
+          let uniqueId = item.id;
+          while (seen.has(uniqueId)) uniqueId = `${item.id}-${seen.size + 1}`;
+          seen.add(uniqueId);
+          worksets.push({ ...item, id: uniqueId });
+        }
+        if (worksets.length > 0) {
+          const activeWorksetId = typeof parsed.activeWorksetId === 'string' && worksets.some(w => w.id === parsed.activeWorksetId)
+            ? parsed.activeWorksetId
+            : worksets[0].id;
+          return {
+            version: 2,
+            rootPath: root,
+            sidebarVisible: parsed.sidebarVisible !== false,
+            sidebarWidth: typeof parsed.sidebarWidth === 'number' ? parsed.sidebarWidth : 240,
+            activeWorksetId,
+            worksets,
+          };
+        }
+      }
+    }
+  } catch {
+    // Fall back to v1 when v2 JSON is corrupted.
+  }
+
+  const v1 = readWorkspaceState(root);
+  if (!v1) return undefined;
+  return {
+    version: 2,
+    rootPath: root,
+    sidebarVisible: v1.sidebarVisible,
+    sidebarWidth: v1.sidebarWidth,
+    activeWorksetId: 'ws-1',
+    worksets: [
+      {
+        id: 'ws-1',
+        name: `${defaultPrefix} 1`,
+        dockviewLayout: v1.dockviewLayout,
+        tabs: v1.tabs,
+      },
+    ],
+  };
+}
+
+export function writeWorkspaceWorksets(options: {
+  root: string;
+  sidebarVisible: boolean;
+  sidebarWidth: number;
+  activeWorksetId: string;
+  worksets: ReadonlyArray<{ id: string; name: string; api?: DockviewApi; fallback?: SavedWorkset }>;
+}) {
+  const worksets: SavedWorkset[] = options.worksets.map(entry => {
+    if (entry.api) {
+      const { layout, tabs } = serializeDockview(entry.api, options.root);
+      return { id: entry.id, name: entry.name, dockviewLayout: layout, tabs };
+    }
+    return {
+      id: entry.id,
+      name: entry.name,
+      dockviewLayout: entry.fallback?.dockviewLayout ?? null,
+      tabs: entry.fallback?.tabs ?? [],
+    };
+  });
+  const value: SavedWorkspaceV2 = {
+    version: 2,
+    rootPath: options.root,
+    sidebarVisible: options.sidebarVisible,
+    sidebarWidth: options.sidebarWidth,
+    activeWorksetId: options.activeWorksetId,
+    worksets,
+  };
+  try {
+    localStorage.setItem(storageKeyV2(options.root), JSON.stringify(value));
   } catch {
     // The current layout remains usable when storage is unavailable.
   }

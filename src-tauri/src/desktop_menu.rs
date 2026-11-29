@@ -127,6 +127,22 @@ pub fn build_menu(
         .text("find-references", t("Find References", "参照を一覧"))
         .build()?;
 
+    let tab_groups = SubmenuBuilder::new(app, t("Tab Group", "タブグループ"))
+        .text("workset-new", t("New Tab Group", "新しいタブグループ"))
+        .text(
+            "workset-rename",
+            t("Rename Tab Group…", "タブグループ名を変更…"),
+        )
+        .separator()
+        .text("workset-prev", t("Previous Tab Group", "前のタブグループ"))
+        .text("workset-next", t("Next Tab Group", "次のタブグループ"))
+        .separator()
+        .text(
+            "workset-close",
+            t("Close Tab Group", "タブグループを閉じる"),
+        )
+        .build()?;
+
     let view = SubmenuBuilder::new(app, t("View", "表示"))
         .text(
             "command-palette",
@@ -161,7 +177,9 @@ pub fn build_menu(
         .separator()
         .text("diff", t("Git Changes", "Git の変更"))
         .text("problems", t("Problems", "問題"))
-        .text("output", t("Output", "出力"));
+        .text("output", t("Output", "出力"))
+        .separator()
+        .item(&tab_groups);
     #[cfg(target_os = "macos")]
     let view = view.separator().fullscreen();
     let view = view.build()?;
@@ -319,6 +337,11 @@ pub fn resolve_menu_action(id: &str) -> Option<&str> {
         | "diff"
         | "problems"
         | "output"
+        | "workset-new"
+        | "workset-rename"
+        | "workset-prev"
+        | "workset-next"
+        | "workset-close"
         | "terminal"
         | "split-terminal-right"
         | "split-terminal-below"

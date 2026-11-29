@@ -319,6 +319,15 @@ const english = {
   'help-releases': 'Check for Latest Release',
   'help-report-issue': 'Report an Issue',
   'help-error-log': 'Show Error Log Location',
+  tabGroups: 'Tab Groups',
+  tabGroupPrefix: 'Group',
+  moveGroupLeft: 'Move Left',
+  moveGroupRight: 'Move Right',
+  'workset-new': 'New Tab Group',
+  'workset-rename': 'Rename Tab Group…',
+  'workset-prev': 'Previous Tab Group',
+  'workset-next': 'Next Tab Group',
+  'workset-close': 'Close Tab Group',
 };
 
 export type DisplayLabelKey = keyof typeof english;
@@ -641,6 +650,15 @@ const japanese: Record<DisplayLabelKey, string> = {
   'help-releases': '最新版を確認',
   'help-report-issue': '不具合を報告',
   'help-error-log': 'エラーログの場所を表示',
+  tabGroups: 'タブグループ',
+  tabGroupPrefix: 'グループ',
+  moveGroupLeft: '左へ移動',
+  moveGroupRight: '右へ移動',
+  'workset-new': '新しいタブグループ',
+  'workset-rename': 'タブグループ名を変更…',
+  'workset-prev': '前のタブグループ',
+  'workset-next': '次のタブグループ',
+  'workset-close': 'タブグループを閉じる',
 };
 
 export function getDisplayLanguage() {

@@ -44,6 +44,29 @@ pub fn confirm_terminal_close(ja: bool) -> &'static str {
     }
 }
 
+pub fn confirm_workset_close(
+    ja: bool,
+    name: &str,
+    tab_count: usize,
+    pinned_count: usize,
+) -> String {
+    if ja {
+        if pinned_count > 0 {
+            format!(
+                "タブグループ \"{name}\"（タブ {tab_count} 件、うちピン留め {pinned_count} 件）を閉じますか？\n\nピン留めしたタブも含めて順番に閉じます。"
+            )
+        } else {
+            format!("タブグループ \"{name}\"（タブ {tab_count} 件）を閉じますか？")
+        }
+    } else if pinned_count > 0 {
+        format!(
+            "Close tab group \"{name}\" ({tab_count} tabs, including {pinned_count} pinned)?\n\nPinned tabs will also be closed."
+        )
+    } else {
+        format!("Close tab group \"{name}\" ({tab_count} tabs)?")
+    }
+}
+
 pub fn confirm_terminal_paste(ja: bool, preview: &str) -> String {
     if ja {
         format!("改行を含む次のテキストを貼り付けますか？\n\n{preview}")

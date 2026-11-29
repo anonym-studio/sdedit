@@ -38,14 +38,12 @@ type TerminalStatusEntry = {
 
 ### 1.3 ワークスペースの保存
 
-配置は WebView のローカルストレージに、キー `sdedit.workspace.v1:<ルートパス>` で保存します（`src/services/workspaceState.ts`）。復元時は `initialCwd` で新しいシェルを起動し、使えない場合はワークスペースのルートを使います。
+配置は WebView のローカルストレージに、版 2 キー `sdedit.workspace.v2:<ルートパス>` でタブグループ（`worksets`）ごとに保存します（`src/services/workspaceState.ts`）。版 2 がない場合は従来の版 1 キー `sdedit.workspace.v1:<ルートパス>` を 1 グループとして読み込み、版 1 データは残します。破損したグループがある場合はそのグループだけを初期化し、他のグループは復元します。復元時は `initialCwd` で新しいシェルを起動し、使えない場合はワークスペースのルートを使います。
 
 ```typescript
-type SavedWorkspace = {
-  version: 1;
-  rootPath: string;
-  sidebarVisible: boolean;
-  sidebarWidth: number;
+type SavedWorkset = {
+  id: string;
+  name: string;
   dockviewLayout: unknown; // Dockview の直列化。パネルの params は保存しない
   tabs: Array<{
     id: string;
@@ -53,8 +51,20 @@ type SavedWorkspace = {
     title: string;
     isPinned: boolean;
     filePath?: string;     // editor
+    isUntitled?: boolean;  // editor
     initialCwd?: string;   // terminal
+    customTitle?: string;  // terminal
+    terminalColor?: string;// terminal
   }>;
+};
+
+type SavedWorkspaceV2 = {
+  version: 2;
+  rootPath: string;
+  sidebarVisible: boolean;
+  sidebarWidth: number;
+  activeWorksetId: string;
+  worksets: SavedWorkset[];
 };
 ```
 
@@ -90,6 +100,7 @@ type SavedWorkspace = {
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
 | `confirm_terminal_close` | `{ sessionId }` | `boolean` | 実行中の端末を閉じる場合に確認を表示する。終了済みの端末は true を返す |
+| `confirm_workset_close` | `{ name, tabCount, pinnedCount }` | `boolean` | タブがあるタブグループを閉じる前に確認を表示する（ピン留め件数を含む）（TG1） |
 | `normalize_terminal_drop_paths` | `{ paths }` | `string[]` | Windows のドロップパスを、解決先が同じ場合に通常形式へ変換する |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
 | `fs_read_file` | `{ path }` | `{ content, revision, readOnly, totalBytes, truncated }` | テキストファイル内容の取得。1 MiB を超える UTF-8 ファイルは先頭 1 MiB までを `readOnly: true, truncated: true` で返す |

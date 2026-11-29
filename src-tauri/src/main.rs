@@ -634,6 +634,25 @@ async fn confirm_terminal_paste(app: tauri::AppHandle, preview: String) -> bool 
 }
 
 #[tauri::command]
+async fn confirm_workset_close(
+    app: tauri::AppHandle,
+    name: String,
+    tab_count: usize,
+    pinned_count: usize,
+) -> bool {
+    let ja = app.state::<AppLanguage>().is_ja();
+    app.dialog()
+        .message(i18n::confirm_workset_close(
+            ja,
+            &name,
+            tab_count,
+            pinned_count,
+        ))
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+}
+
+#[tauri::command]
 async fn open_http_url(url: String) -> Result<(), String> {
     let url = tauri::Url::parse(&url).map_err(|error| error.to_string())?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -781,6 +800,7 @@ fn main() {
             confirm_document_replace,
             confirm_terminal_paste,
             confirm_terminal_close,
+            confirm_workset_close,
             normalize_terminal_drop_paths,
             open_http_url,
             commands::notification::notify_terminal_background,

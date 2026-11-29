@@ -17,6 +17,7 @@ import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
 import type { TerminalLifecycleState, TerminalStatusStore } from '../../services/terminalStatus';
 import type { TerminalColor } from '../../services/workspaceState';
+import type { WorksetVisibility } from '../../services/worksetModel';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
 export type TerminalLaunch = { program: string; args: string[] };
@@ -35,7 +36,7 @@ const emptyAttention = new Map<string, Attention>();
 const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; statuses?: TerminalStatusStore; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; statuses?: TerminalStatusStore; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void; worksetVisibility?: WorksetVisibility; startupDelayMs?: number }>) {
   const labels = useDisplayLanguage();
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
@@ -119,11 +120,13 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (!disposed) setError(errorMessage(error));
       });
     };
+    const isWorksetVisible = () => params.worksetVisibility?.isVisible() ?? true;
+    const isRenderedVisible = () => api.isVisible && isWorksetVisible();
     const initialSettings = getSettings();
     const defaultTerminalFont = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     const terminal = new Terminal({
       linkHandler: { activate: (event, url) => { if (event.metaKey || event.ctrlKey) openUrl(url); } },
-      cursorBlink: api.isVisible,
+      cursorBlink: isRenderedVisible(),
       fontSize: initialSettings.fontSize,
       fontFamily: initialSettings.terminalFontFamily || defaultTerminalFont,
       scrollback: initialSettings.scrollback,
@@ -156,7 +159,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         // Keep xterm's default renderer when the WebView has no WebGL context.
       }
     }
-    updateRenderer(api.isVisible);
+    updateRenderer(isRenderedVisible());
 
     const sessionId = params.initialSessionId
       || Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
@@ -226,7 +229,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
 
     function acknowledge() {
-      if (api.isActive && api.isGroupActive && document.hasFocus()) params.attention?.set(api.id);
+      if (isRenderedVisible() && api.isActive && api.isGroupActive && document.hasFocus()) params.attention?.set(api.id);
     }
 
     function updateTitle() {
@@ -244,14 +247,19 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
     updateTitleRef.current = updateTitle;
 
+    let lastBackgroundMetadata = 0;
     async function refreshMetadata() {
       if (!ready || disposed || exited || !api.isVisible || metadataPending) return;
+      const worksetVisible = isWorksetVisible();
+      const now = performance.now();
+      if (!worksetVisible && now - lastBackgroundMetadata < 5000) return;
       metadataPending = true;
-      const includeDetails = performance.now() >= nextDetails;
+      const includeDetails = worksetVisible && now >= nextDetails;
       const cwdHint = reportedCwd;
       try {
         const metadata = await invoke<PtyMetadata>('pty_metadata', { sessionId, includeDetails, reportedCwd: cwdHint });
         if (disposed || exited || cwdHint !== reportedCwd) return;
+        if (!worksetVisible) lastBackgroundMetadata = performance.now();
         if (includeDetails) {
           nextDetails = performance.now() + 5000;
           setDetails({ gitBranch: metadata.gitBranch, gitWorktree: metadata.gitWorktree, ports: metadata.ports });
@@ -444,7 +452,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     const nativeDrop = window.__TAURI__ && getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (disposed) return;
-      if (payload.type === 'leave' || !api.isVisible) {
+      if (payload.type === 'leave' || !isRenderedVisible()) {
         clearDropTarget();
         return;
       }
@@ -558,13 +566,22 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         return true;
       }),
       api.onDidVisibilityChange(({ isVisible }) => {
-        updateRenderer(isVisible);
+        updateRenderer(isVisible && isWorksetVisible());
         if (isVisible) layout();
       }),
-      api.onDidFocusChange(event => { if (event.isFocused) { acknowledge(); terminal.focus(); } }),
+      api.onDidFocusChange(event => { if (event.isFocused && isWorksetVisible()) { acknowledge(); terminal.focus(); } }),
       api.onDidActiveChange(acknowledge),
       api.onDidActiveGroupChange(acknowledge),
     ];
+    const unsubscribeWorkset = params.worksetVisibility?.subscribe(() => {
+      const visible = isRenderedVisible();
+      updateRenderer(visible);
+      if (visible) {
+        layout();
+        acknowledge();
+        void refreshMetadata();
+      }
+    });
     const unsubscribeSettings = subscribeSettings(() => {
       const settings = getSettings();
       terminal.options.fontSize = settings.fontSize;
@@ -578,10 +595,19 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     element.addEventListener('dragover', onDragOver);
     element.addEventListener('dragleave', onDragLeave);
     element.addEventListener('drop', onDrop);
-    layout();
+    let startupTimer: number | undefined;
+    if (!isWorksetVisible() && params.startupDelayMs && params.startupDelayMs > 0) {
+      startupTimer = window.setTimeout(() => {
+        if (!disposed) layout();
+      }, params.startupDelayMs);
+    } else {
+      layout();
+    }
 
     return () => {
       disposed = true;
+      if (startupTimer !== undefined) window.clearTimeout(startupTimer);
+      unsubscribeWorkset?.();
       unsubscribeSettings();
       params.attention?.set(api.id);
       params.statuses?.remove(api.id);
@@ -605,7 +631,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
   useEffect(() => {
     const onPanelAction = (event: Event) => {
       const detail = (event as CustomEvent<{ panelId?: string; action?: string }>).detail;
-      if (!detail || detail.panelId !== api.id) return;
+      if (!detail || detail.panelId !== api.id || !(params.worksetVisibility?.isVisible() ?? true)) return;
       switch (detail.action) {
         case 'find':
         case 'terminal-find':

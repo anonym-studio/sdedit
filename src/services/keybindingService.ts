@@ -97,6 +97,11 @@ export const paletteCommands = [
   { id: 'next-pane', category: 'navigate', availability: 'workspace', mac: 'Alt+PageDown', other: 'Alt+PageDown', terminal: 'setting' },
   { id: 'previous-tab', category: 'navigate', availability: 'workspace', mac: 'Control+Shift+Tab', other: 'Control+Shift+Tab', terminal: 'always' },
   { id: 'next-tab', category: 'navigate', availability: 'workspace', mac: 'Control+Tab', other: 'Control+Tab', terminal: 'always' },
+  { id: 'workset-new', category: 'view', availability: 'workspace' },
+  { id: 'workset-rename', category: 'view', availability: 'workspace' },
+  { id: 'workset-prev', category: 'navigate', availability: 'workspace' },
+  { id: 'workset-next', category: 'navigate', availability: 'workspace' },
+  { id: 'workset-close', category: 'view', availability: 'workspace' },
   { id: 'zoom-pane', category: 'view', availability: 'workspace', mac: 'Meta+Shift+KeyM', other: 'Control+Shift+KeyM', terminal: 'always' },
 ] as const satisfies readonly { id: DisplayLabelKey; category: CommandCategory; availability: CommandAvailability; mac?: string; other?: string; terminal?: TerminalShortcutHandling }[];
 

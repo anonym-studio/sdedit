@@ -14,7 +14,7 @@ import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
-import { readWorkspaceState } from './services/workspaceState';
+import { readWorkspaceWorksets } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
 import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
 import { baseName, joinChildPath, parentPath } from './services/filePaths';
@@ -463,7 +463,7 @@ function App() {
       setRoot(path);
       setRecentFolders(recordRecentWorkspace(path));
       setContext(undefined);
-      const saved = readWorkspaceState(path);
+      const saved = readWorkspaceWorksets(path);
       setSidebar(saved?.sidebarVisible !== false);
       setSidebarWidth(typeof saved?.sidebarWidth === 'number' && saved.sidebarWidth >= 130 && saved.sidebarWidth <= 360 ? saved.sidebarWidth : 240);
       setDirectories({});

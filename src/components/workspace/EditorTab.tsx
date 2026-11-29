@@ -27,10 +27,11 @@ import { RenameSymbol } from './RenameSymbol';
 import { projectLanguageFeatures } from '../../services/editorLanguageFeatures';
 import type { WorkspaceLanguageService } from '../../services/languageService';
 import type { EditorDocument } from '../../services/editorDocument';
+import type { WorksetVisibility } from '../../services/worksetModel';
 
 const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number } };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility };
 const sharedChange = Annotation.define<boolean>();
 
 function syntaxDiagnostics(view: EditorView) {
@@ -49,11 +50,11 @@ export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
     return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} />;
   }
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
-function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename }: {
+function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility }: {
   file: EditorDocument;
   name: string;
   root?: string;
@@ -61,6 +62,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   location?: EditorParams['location'];
   openSource?: EditorParams['openSource'];
   applyRename?: EditorParams['applyRename'];
+  worksetVisibility?: WorksetVisibility;
   api: IDockviewPanelProps['api'];
 }) {
   const labels = useDisplayLanguage();
@@ -166,7 +168,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   useEffect(() => {
     const onPanelAction = (event: Event) => {
       const detail = (event as CustomEvent<{ panelId?: string; action?: string }>).detail;
-      if (!detail || detail.panelId !== api.id) return;
+      if (!detail || detail.panelId !== api.id || !(worksetVisibility?.isVisible() ?? true)) return;
       switch (detail.action) {
         case 'find':
           if (view.current) {
@@ -233,7 +235,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     };
 
     const publishStatus = (editor: EditorView) => {
-      if (!api.isActive) return;
+      if (!api.isActive || !(worksetVisibility?.isVisible() ?? true)) return;
       const state = editor.state;
       const main = state.selection.main;
       const line = state.doc.lineAt(main.head);
@@ -338,8 +340,11 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     const activeChange = api.onDidActiveChange(event => {
       if (event.isActive) publishStatus(editor);
     });
+    const unsubscribeWorkset = worksetVisibility?.subscribe(() => {
+      if (worksetVisibility.isVisible() && api.isActive) publishStatus(editor);
+    });
     const focus = api.onDidFocusChange(event => {
-      if (event.isFocused && !editor.dom.parentElement?.hidden) {
+      if (event.isFocused && (worksetVisibility?.isVisible() ?? true) && !editor.dom.parentElement?.hidden) {
         publishStatus(editor);
         editor.focus();
       }
@@ -351,7 +356,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       }
     };
     editor.contentDOM.addEventListener('blur', onBlur);
-    if (api.isActive) {
+    if (api.isActive && (worksetVisibility?.isVisible() ?? true)) {
       publishStatus(editor);
       editor.focus();
     }
@@ -406,6 +411,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       unsubscribeEditorConfig?.();
       editor.contentDOM.removeEventListener('blur', onBlur);
       activeChange.dispose();
+      unsubscribeWorkset?.();
       unsubscribeDoc();
       unsubscribeSettings();
       focus.dispose();
