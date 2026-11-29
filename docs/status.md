@@ -25,6 +25,13 @@
 1. **`v0.1.3`**: `feat/v0.1.3` で開発中。[開発計画](plans/plan_v0.1.3.md)の C1、C3、C4 のコードと単体テスト、R2/R3 の設定画面の説明を変更した。KB1 ではコマンド一覧、初期キー、キー判定を `keybindingService.ts` に集めた。KB4 では既存の対象ボタンにキー表示を追加し、タブグループの帯は TG1 と同時に扱う。画面操作と Windows／Linux の確認は未実施。記録は [2026-11-29 の検証結果](test_results/2026-11-29_macOS.md)を参照。TG、SB、MN など残りの項目は未着手。
 2. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](process/release_signing.md)）。
 
+### `v0.1.3` の一時停止地点（2026-11-29）
+
+- ブランチは `feat/v0.1.3`。KB4 のコミットは `43ea916`。R2/R3、C3、C4、C1、KB1、KB4 の既存ボタン分を機能ごとにローカルコミットした。プッシュ、PR、リリースは未実施。
+- 次は計画の2章の順に MN3。`ContextMenu.tsx` は平坦なボタン一覧で、Dockview のタブだけは `getTabContextMenuItems` の内蔵メニューを使っている。子メニューとキー操作の共通化方法を確認してから実装する。その後は MN1、SB1、TG1 の順。
+- R9 は Windows CI ログの確認まで、R1 は macOS 実機操作が未実施。KB4 の画面上のツールチップ表示も未確認。KB1 後の `npm run check` はデスクトップのソケット系4件だけサンドボックス権限で失敗し、許可された環境で同じ60件が成功。KB4 後はビルドとフロントエンド60件が成功。
+- C2 は Windows 実機がなく、コードを有効化していない。次の版へ送るか、Windows 実機の確認方法を利用者に相談する。
+
 ## 2. 実装済みの機能
 
 | 領域 | 内容 |
