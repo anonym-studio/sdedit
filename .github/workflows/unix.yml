@@ -2,23 +2,34 @@ name: macOS and Linux desktop checks
 
 on:
   pull_request:
-    branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - '.editorconfig'
-      - '.gitignore'
-      - '.aider.conf.yml'
-      - '.gemini/**'
+    # Version branches (feat/vX.Y.Z) receive feature pull requests too.
+    branches: [main, 'feat/v*']
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!site/**'
+      - '!assets/**'
+      - '!**.md'
+      - '!.editorconfig'
+      - '!.gitignore'
+      - '!.aider.conf.yml'
+      - '!.gemini/**'
+      # Embedded into the app with include_str!, so it must be checked like source.
+      - 'skills/**'
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - '.editorconfig'
-      - '.gitignore'
-      - '.aider.conf.yml'
-      - '.gemini/**'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!site/**'
+      - '!assets/**'
+      - '!**.md'
+      - '!.editorconfig'
+      - '!.gitignore'
+      - '!.aider.conf.yml'
+      - '!.gemini/**'
+      # Embedded into the app with include_str!, so it must be checked like source.
+      - 'skills/**'
   workflow_dispatch:
 
 concurrency:

@@ -6,7 +6,7 @@
 
 ### 1.1 タブと端末
 
-タブの種類は `terminal`、`editor`、`diff`、`problems`、`output`、`search`、`settings` です。タブの状態は Dockview のパネルのパラメーターに持ち、仮開き（`preview`）とピン留め（`pinned`）を区別します。ピン留めすると仮開きは解除されます。
+タブの種類は `terminal`、`terminals`、`editor`、`diff`、`problems`、`output`、`search`、`settings` です。タブの状態は Dockview のパネルのパラメーターに持ち、仮開き（`preview`）とピン留め（`pinned`）を区別します。ピン留めすると仮開きは解除されます。
 
 ```typescript
 // pty_metadata の戻り値
@@ -20,9 +20,17 @@ type PtyMetadata = {
 
 // 端末の未読の通知（src/services/terminalAttention.ts）。対象を表示すると消える
 type Attention = { kind: 'notice' | 'completed' | 'error'; message: string };
-```
 
-端末ごとの実行状態（実行中、入力待ちなど）は保持していません。追加は [ロードマップ](roadmap.md) の AG-01 です。
+// 端末の永続的な状態（src/services/terminalStatus.ts）。対象を表示しても残り、判定の根拠を保持する（AG-01）
+type TerminalStatusEntry = {
+  panelId: string;
+  sessionId: string;
+  title: string;
+  state: 'running' | 'waiting' | 'completed' | 'error';
+  reason: string;
+  updatedAt: number;
+};
+```
 
 ### 1.2 エディタの文書
 
@@ -64,12 +72,18 @@ type SavedWorkspace = {
 | `pty_write` | `{ sessionId, data }` | `void` | PTY標準入力へキー入力・文字列を送信 |
 | `pty_resize` | `{ sessionId, cols, rows }` | `void` | PTYウィンドウサイズ変更（OSごとのPTY実装で反映） |
 | `pty_metadata` | `{ sessionId, includeDetails?, reportedCwd? }` | `{ cwd, process, gitBranch, gitWorktree, ports }` | macOS・Linux のシェル CWD とフォアグラウンドプロセス。詳細指定時は Git ブランチ・Worktree と、端末配下の待ち受け TCP ポートも取得する。Windows では起動したプロセスの実行ファイル名と、詳細指定時にそのプロセス配下の待ち受け TCP ポートを取得する。Windows の `reportedCwd` は OSC 9;9 または OSC 7 の通知に基づき、実在するワークスペース内のディレクトリに解決できた場合に CWD と詳細の Git 情報に使用する。取得できない値は `null` |
-| `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了 |
+| `pty_kill` | `{ sessionId }` | `void` | PTYセッションの終了（Enter 送信許可とタブ名登録も解除） |
+| `pty_send_enter` | `{ sessionId }` | `void` | 受け側端末の Enter 送信許可を Rust 側で再確認した上で CR（`\r`）を書き込む（AG-05） |
 | `pty_ack_output` | `{ sessionId, bytes }` | `void` | xterm.js の書き込み完了後に処理済みバイト数を通知する |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
 | `open_workspace_path` | `{ path }` | `string \| null` | 指定パスの既存ディレクトリをワークスペースとして開く（最近のフォルダー一覧等から使用）。切り替え時に旧ルートの PTY を終了し、監視対象を更新する |
 | `get_app_info` | `{}` | `{ version, os, arch, logPath }` | アプリのバージョン・OS・アーキテクチャ・エラーログ保存先を返す |
 | `log_client_error` | `{ source, message }` | `string` | 画面の未捕捉例外をサニタイズしてアプリログファイルへ追記（1 MiB でローテーション）し、ログパスを返す |
+| `set_display_language` | `{ language }` | `void` | 表示言語（`en` / `ja`）を Rust 側へ反映し、ネイティブメニューと確認ダイアログの文言を切り替える（ST-03） |
+| `set_terminal_control_enabled` | `{ enabled }` | `void` | `wsctl` による端末間操作（`list` / `split` / `send`）の有効・無効を切り替える（AG-05） |
+| `set_terminal_allow_enter` | `{ sessionId, allow }` | `void` | 指定端末タブへの `wsctl send --enter` 許可を切り替える（保存せず、終了・再起動で解除）（AG-05） |
+| `set_terminal_title` | `{ sessionId, title }` | `void` | `wsctl list` および `wsctl send --to` 用のタブ名を Rust 側へ同期する（AG-04） |
+| `set_terminal_status` | `{ sessionId, state }` | `void` | `wsctl list` / `status` / `wait` 用の端末状態（`running` / `waiting` / `completed` / `error`）を Rust 側へ同期する（判定根拠は送らない）（A1） |
 | `take_initial_workspace` | `{}` | `string \| null` | コマンドライン引数で渡された初期ワークスペースディレクトリを一度だけ取得する |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
@@ -90,17 +104,22 @@ type SavedWorkspace = {
 | `fs_create_dir` | `{ path }` | `void` | ディレクトリを新規作成 |
 | `fs_rename` | `{ from, to }` | `void` | ファイルまたはディレクトリを移動。既存の移動先は保持 |
 | `fs_copy` | `{ path }` | `string` | ワークスペース内のファイルまたはディレクトリを同階層へ重複しない名前（`<name> copy` 等）で複製し、新しいパスを返す |
+| `fs_copy_to` | `{ source, targetDir }` | `string` | ワークスペース内のファイルまたはディレクトリを指定ディレクトリ配下へコピーする（同名衝突時は `<name> copy` 等に回避、自身の配下へのコピーは拒否）（E8） |
 | `fs_reveal_in_os` | `{ path }` | `void` | ワークスペース内の実在するファイルまたはディレクトリを OS のファイルマネージャー（macOS: `open -R`、Windows: `explorer.exe /select,`、Linux: 親ディレクトリを開く）で表示する |
 | `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリをごみ箱へ移動する（ネイティブダイアログで確認、未保存タブがある場合は `dirtyFiles` を警告表示）。ごみ箱へ移動できない環境では確認のうえ完全削除にフォールバックする。取り消し時は false |
-| `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB。ワークスペース内の `node_modules` にある型定義と設定は別枠で最大8,000件・合計32 MiB。各ファイル1 MiBまで |
+| `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB（各ファイル1 MiBまで）。ワークスペース内の `node_modules` にある型定義（`.d.ts` / `.d.mts` / `.d.cts`）は各ファイル4 MiBまで、設定は1 MiBまで、別枠で最大8,000件・合計32 MiB |
 | `search_text` | `{ query, isRegex, caseSensitive, wholeWord?, include?, exclude?, replacement? }` | `{ matches: SearchMatch[], truncated: boolean, replacements: WorkspaceEditFile[] }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定および任意の単語単位・対象/除外 glob パターンに従って検索。最大500件。置換プレビューの編集データは最大8 MiB |
+| `agent_skill_status` | `{}` | `SkillTargetInfo[]` | 同梱スキル（`wsctl-terminals`）のインストール先候補（ワークスペース 2 種・利用者全体 3 種）の状態（`not_installed` / `up_to_date` / `outdated` / `modified`）・既存内容・反映案内を返す（A3） |
+| `agent_skill_install` | `{ targetId }` | `SkillTargetInfo \| null` | 指定識別子の固定パスへ同梱スキルをインストールする。ネイティブ確認ダイアログで確認し（利用者変更済み時は上書き警告）、途中・対象のシンボリックリンクを拒否したうえで一時ファイルから原子置換する。取り消し時は `null`（A3） |
 | `git_is_enabled` | `{}` | `boolean` | アクティブなフォルダーで Git が許可されているかを返す（永続化された信頼済みフォルダーと照合） |
 | `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認し、承認時に永続化する |
 | `git_list_trusted` | `{}` | `string[]` | 永続化されている信頼済みフォルダーの一覧を返す |
 | `git_revoke_trust` | `{ path }` | `string[]` | 指定フォルダーの信頼を取り消し、残りの信頼済みフォルダー一覧を返す |
 | `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
+| `git_head_content` | `{ filePath }` | `string \| null` | 信頼済みワークスペースで `HEAD` 時点のファイル内容（UTF-8・1 MiB 以下）を返す。未追跡・初回コミット前・バイナリは `null`（E7） |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
+| `git_set_all_staged` | `{ staged }` | `void` | 現在のワークスペース配下（`.`）の変更ファイルを一括でステージまたはステージ解除する（外側のファイルは対象外）（E1） |
 | `git_commit` | `{ message }` | `void` | 信頼済みワークスペースでステージ済みの変更を指定メッセージでコミットする |
 | `git_discard` | `{ filePath, untracked }` | `boolean` | ネイティブダイアログで確認した上で、未ステージの変更を破棄（または未追跡ファイルを削除）する。取り消し時は `false` |
 | `git_pick_comparison_file` | `{}` | `string \| null` | 現在のワークスペースから比較対象を選択する |
@@ -119,11 +138,13 @@ type SavedWorkspace = {
 | イベント名 | ペイロード | 説明 |
 | :--- | :--- | :--- |
 | `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
+| `workspace:open-external` | `string` | 既存起動中インスタンスに対し、別プロセス（`sdedit <dir>`）から転送されたフォルダーパスを開く要求（RL-12） |
 | `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | UI はパスを約120 ms 単位で集約する。監視エラーや再走査要求では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する |
 | `git:changed` | `string` | アプリのステージ操作、または `.git` 状態ファイル（`HEAD` / `index` / `refs` 等、リンク済み Worktree を含む）の変更を検知したワークスペースのルートパス |
-| `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知を要求する |
-| `control:terminal-send` | `{ pane, text }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない |
-| `control:action` | `{ action: "open", root, pane, path, line, column }` または `{ action: "split", root, pane, direction, cwd, launch }` | ローカルソケットが受理したファイル表示または端末の分割要求。行・列は1始まり。ファイル表示に `pane` がある場合は呼び出し元の隣のエディタ領域を使う |
+| `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知および状態更新を要求する |
+| `control:terminal-send` | `{ pane, text, enter? }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない。`enter: true` かつ受け側許可済みの場合、貼り付け後に `pty_send_enter` で実行する |
+| `control:audit-log` | `{ action, sender, target, enter, outcome }` | `wsctl split` / `send` の実行および拒否の記録を Output の `Terminal Control` チャンネルへ送る（メモリ上のみ、ファイル保存なし）（AG-05） |
+| `control:action` | `{ action: "open", root, pane, path, line, column }` または `{ action: "split", root, pane, newPane, direction, cwd, launch }` | ローカルソケットが受理したファイル表示または端末の分割要求。行・列は1始まり。ファイル表示に `pane` がある場合は呼び出し元の隣のエディタ領域を使う。`split` の `newPane` は事前割り当てされた新しい端末セッション ID（1回のみ使用） |
 
 ### 2.3 PTY 出力チャネル
 

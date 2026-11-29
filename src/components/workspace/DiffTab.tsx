@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { GitBranch, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ChevronDown, ChevronUp, GitBranch, RefreshCw } from 'lucide-react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
+import { parseSideBySideDiff, type InlineSpan } from '../../services/diffModel';
 
-import type { GitStatus } from '../../services/gitService';
+import { gitBadge, type GitStatus } from '../../services/gitService';
 
 type Layer = 'worktree' | 'index' | 'compare';
+type ViewStyle = 'unified' | 'split';
 type SourceLocation = { path: string; relativePath: string; line: number; column: number };
+
+function renderInlineSpans(text: string, spans?: InlineSpan[]) {
+  if (!spans) return text;
+  return spans.map((span, idx) =>
+    span.changed ? <mark key={idx}>{span.text}</mark> : <span key={idx}>{span.text}</span>,
+  );
+}
 
 function diffLines(patch: string) {
   let line: number | undefined;
@@ -33,6 +42,9 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   const [visible, setVisible] = useState(() => api.isVisible);
   const [version, setVersion] = useState(0);
   const [layer, setLayer] = useState<Layer>('worktree');
+  const [viewStyle, setViewStyle] = useState<ViewStyle>('unified');
+  const [activeHunk, setActiveHunk] = useState(0);
+  const diffContainerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<GitStatus>();
   const [before, setBefore] = useState<string>();
   const [after, setAfter] = useState<string>();
@@ -184,6 +196,19 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     }
   }
 
+  async function changeStageAll(staged: boolean) {
+    setBusy(true);
+    setMutationError(undefined);
+    setCommitNotice(undefined);
+    try {
+      await invoke('git_set_all_staged', { staged });
+    } catch (error) {
+      setMutationError(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function pickComparisonFile(side: 'before' | 'after') {
     setBusy(true);
     setMutationError(undefined);
@@ -222,8 +247,28 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     return () => { cancelled = true; };
   }, [filePath, layer, untracked, before, after, version, gitTrusted, visible, canCompare]);
 
-  if (gitTrusted === false) return <section className="diff-panel" aria-label="Git Changes">
-    <p className="notice">Trust this folder to use Git. Git settings can run local programs.</p>
+  const parsedSplit = useMemo(() => (patch ? parseSideBySideDiff(patch) : undefined), [patch]);
+  const unifiedLines = useMemo(() => (patch ? diffLines(patch) : []), [patch]);
+  const unifiedHunks = useMemo(
+    () => unifiedLines.reduce<number[]>((acc, item, index) => (item.kind === 'hunk' ? [...acc, index] : acc), []),
+    [unifiedLines],
+  );
+  const hunkTotal = viewStyle === 'split' ? (parsedSplit?.hunkRows.length ?? 0) : unifiedHunks.length;
+
+  useEffect(() => {
+    setActiveHunk(0);
+  }, [patch, viewStyle]);
+
+  function jumpToHunk(delta: number) {
+    if (hunkTotal === 0) return;
+    const next = (activeHunk + delta + hunkTotal) % hunkTotal;
+    setActiveHunk(next);
+    const el = diffContainerRef.current?.querySelector<HTMLElement>(`[data-hunk-index="${next}"]`);
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  if (gitTrusted === false) return <section className="diff-panel" aria-label={labels.diff}>
+    <p className="notice">{labels.gitTrustPrompt}</p>
     <div className="diff-toolbar">
       <button className="button-secondary" disabled={busy} onClick={() => void enableGit()}>{labels.trustFolder}</button>
     </div>
@@ -233,30 +278,47 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   return <section className="diff-panel" aria-label={labels.diff}>
     <div className="diff-toolbar">
       <span className="diff-branch"><GitBranch aria-hidden="true" />{status?.branch ?? (status ? 'Detached HEAD' : labels.diff)}</span>
-      <button className="icon-button" title="Refresh Changes" aria-label="Refresh Changes" onClick={() => setVersion(current => current + 1)}>
+      <div className="diff-layers" role="group" aria-label={labels.diff}>
+        <button type="button" aria-pressed={viewStyle === 'unified'} onClick={() => setViewStyle('unified')}>{labels.unifiedDiff}</button>
+        <button type="button" aria-pressed={viewStyle === 'split'} onClick={() => setViewStyle('split')}>{labels.sideBySideDiff}</button>
+      </div>
+      {hunkTotal > 0 && (
+        <div className="diff-hunk-nav">
+          <button type="button" className="icon-button" title={labels.previousChange} aria-label={labels.previousChange} onClick={() => jumpToHunk(-1)}>
+            <ChevronUp aria-hidden="true" />
+          </button>
+          <span className="diff-hunk-counter">{activeHunk + 1}/{hunkTotal}</span>
+          <button type="button" className="icon-button" title={labels.nextChange} aria-label={labels.nextChange} onClick={() => jumpToHunk(1)}>
+            <ChevronDown aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <button className="icon-button" title={labels.refreshChanges} aria-label={labels.refreshChanges} onClick={() => setVersion(current => current + 1)}>
         <RefreshCw aria-hidden="true" />
       </button>
     </div>
     {mutationError && <p className="notice" role="alert">{mutationError}</p>}
     {commitNotice && <p className="notice" role="status">{commitNotice}</p>}
     <div className="diff-toolbar">
-      <div className="diff-layers" role="group" aria-label="Diff source">
+      <div className="diff-layers" role="group" aria-label={labels.diff}>
         <button aria-pressed={layer === 'worktree'} onClick={() => setLayer('worktree')}>{labels.workingTree}</button>
         <button aria-pressed={layer === 'index'} onClick={() => setLayer('index')}>{labels.staged}</button>
         <button aria-pressed={layer === 'compare'} onClick={() => setLayer('compare')}>{labels.compareFiles}</button>
       </div>
       {layer === 'compare' && <>
         <button className="button-secondary" title={before} disabled={busy} onClick={() => void pickComparisonFile('before')}>
-          {before ? `Before · ${before.split(/[/\\]/).at(-1)}` : 'Choose Before…'}
+          {before ? `${before.split(/[/\\]/).at(-1)}` : labels.chooseBefore}
         </button>
         <button className="button-secondary" title={after} disabled={busy} onClick={() => void pickComparisonFile('after')}>
-          {after ? `After · ${after.split(/[/\\]/).at(-1)}` : 'Choose After…'}
+          {after ? `${after.split(/[/\\]/).at(-1)}` : labels.chooseAfter}
         </button>
       </>}
+      {layer !== 'compare' && Boolean(files?.length) && (
+        <button className="button-secondary" disabled={busy} onClick={() => void changeStageAll(layer === 'worktree')}>
+          {layer === 'worktree' ? labels.stageAll : labels.unstageAll}
+        </button>
+      )}
       {file && <>
-        <select aria-label="Changed file" value={file.path} onChange={event => setSelected(event.target.value)}>
-          {files?.map(entry => <option value={entry.path} key={entry.path}>{entry.relativePath}</option>)}
-        </select>
         <button className="button-secondary" disabled={busy} onClick={() => void changeStage(file.path)}>
           {layer === 'worktree' ? labels.stageFile : labels.unstageFile}
         </button>
@@ -267,6 +329,27 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
         )}
       </>}
     </div>
+    {layer !== 'compare' && Boolean(files?.length) && (
+      <ul className="diff-file-list" aria-label={labels.diff}>
+        {files?.map(entry => {
+          const badge = gitBadge(entry);
+          const active = file?.path === entry.path;
+          return (
+            <li key={entry.path}>
+              <button
+                type="button"
+                className="diff-file-row"
+                data-selected={active}
+                onClick={() => setSelected(entry.path)}
+              >
+                <span className="git-badge" data-status={badge.mark} title={badge.label}>{badge.mark}</span>
+                <span className="diff-file-path" title={entry.relativePath}>{entry.relativePath}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    )}
     {layer === 'index' && Boolean(files?.length) && (
       <form className="diff-commit-form" onSubmit={submitCommit}>
         <input
@@ -282,21 +365,52 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
       </form>
     )}
     {layer !== 'compare' && statusError && <p className="notice" role="alert">{statusError}</p>}
-    {layer !== 'compare' && !status && !statusError && <p className="notice" role="status">Loading Git status…</p>}
-    {layer === 'compare' && !canCompare && <p className="notice">Choose two files to compare their saved contents.</p>}
+    {layer !== 'compare' && !status && !statusError && <p className="notice" role="status">{labels.loadingGitStatus}</p>}
+    {layer === 'compare' && !canCompare && <p className="notice">{labels.chooseTwoFiles}</p>}
     {(file || canCompare || (layer !== 'compare' && status)) && <>
       {patchError && <p className="notice" role="alert">{patchError}</p>}
       {!file && layer !== 'compare' && <p className="notice">{labels.noChanges}</p>}
-      {(file || canCompare) && !patchError && patch === undefined && <p className="notice" role="status">Loading diff…</p>}
-      {(file || canCompare) && patch === '' && <p className="notice">No textual changes</p>}
-      {source && patch && <div className="diff-lines" aria-label="File diff">
-        {diffLines(patch).map(({ text, line, kind }, index) => <div key={index} data-kind={kind}>
-          {line !== undefined && source.worktree !== 'D'
-            ? <button title={`Open source at line ${line}`} aria-label={`Open source at line ${line}`}
-                onClick={() => params.openSource({ path: source.path, relativePath: source.relativePath, line, column: 1 })}>{line}</button>
-            : <span className="diff-line-number">{line}</span>}
-          <code>{text}</code>
-        </div>)}
+      {(file || canCompare) && !patchError && patch === undefined && <p className="notice" role="status">{labels.loadingDiff}</p>}
+      {(file || canCompare) && patch === '' && <p className="notice">{labels.noTextualChanges}</p>}
+      {source && patch && viewStyle === 'unified' && <div ref={diffContainerRef} className="diff-lines" aria-label={labels.diff}>
+        {(() => {
+          let hunkIdx = -1;
+          return unifiedLines.map(({ text, line, kind }, index) => {
+            if (kind === 'hunk') hunkIdx += 1;
+            return (
+              <div key={index} data-kind={kind} data-hunk-index={kind === 'hunk' ? hunkIdx : undefined}>
+                {line !== undefined && source.worktree !== 'D'
+                  ? <button title={`Open source at line ${line}`} aria-label={`Open source at line ${line}`}
+                      onClick={() => params.openSource({ path: source.path, relativePath: source.relativePath, line, column: 1 })}>{line}</button>
+                  : <span className="diff-line-number">{line}</span>}
+                <code>{text}</code>
+              </div>
+            );
+          });
+        })()}
+      </div>}
+      {source && patch && viewStyle === 'split' && parsedSplit && <div ref={diffContainerRef} className="diff-side-by-side" aria-label={labels.sideBySideDiff}>
+        {parsedSplit.rows.map((row, index) => (
+          row.left.kind === 'hunk' || row.left.kind === 'header' ? (
+            <div key={index} className="diff-sbs-banner" data-kind={row.left.kind} data-hunk-index={row.hunkIndex}>
+              <code>{row.left.text}</code>
+            </div>
+          ) : (
+            <div key={index} className="diff-sbs-row">
+              <div className="diff-sbs-cell" data-kind={row.left.kind}>
+                <span className="diff-line-number">{row.left.line ?? ''}</span>
+                <code>{renderInlineSpans(row.left.text, row.left.spans)}</code>
+              </div>
+              <div className="diff-sbs-cell" data-kind={row.right.kind}>
+                {row.right.line !== undefined && source.worktree !== 'D'
+                  ? <button title={`Open source at line ${row.right.line}`} aria-label={`Open source at line ${row.right.line}`}
+                      onClick={() => params.openSource({ path: source.path, relativePath: source.relativePath, line: row.right.line!, column: 1 })}>{row.right.line}</button>
+                  : <span className="diff-line-number">{row.right.line ?? ''}</span>}
+                <code>{renderInlineSpans(row.right.text, row.right.spans)}</code>
+              </div>
+            </div>
+          )
+        ))}
       </div>}
     </>}
   </section>;

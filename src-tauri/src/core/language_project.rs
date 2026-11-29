@@ -8,6 +8,8 @@ use std::{
 };
 
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
+// 依存パッケージの単一型定義ファイル（例: lucide-react 約 2.5 MiB）を読み込めるよう 4 MiB まで許可する
+const MAX_DEPENDENCY_TYPE_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PROJECT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DEPENDENCY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_FILES: usize = 4_000;
@@ -30,7 +32,16 @@ fn configuration(name: &str) -> bool {
         || (name.starts_with("tsconfig.") && name.ends_with(".json"))
 }
 
-fn read_source(root: &Path, candidate: &Path, truncated: &mut bool) -> Option<ProjectFile> {
+fn is_declaration_file(name: &str) -> bool {
+    name.ends_with(".d.ts") || name.ends_with(".d.mts") || name.ends_with(".d.cts")
+}
+
+fn read_source(
+    root: &Path,
+    candidate: &Path,
+    max_bytes: u64,
+    truncated: &mut bool,
+) -> Option<ProjectFile> {
     let canonical = canonicalize(candidate).ok()?;
     if !canonical.starts_with(root) || !fs::metadata(&canonical).ok()?.is_file() {
         return None;
@@ -38,8 +49,8 @@ fn read_source(root: &Path, candidate: &Path, truncated: &mut bool) -> Option<Pr
     let relative = candidate.strip_prefix(root).ok()?.to_str()?;
     let file = File::open(canonical).ok()?;
     let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
+    file.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > max_bytes {
         *truncated = true;
         return None;
     }
@@ -82,7 +93,8 @@ pub(crate) fn snapshot(root: &Path) -> LanguageProject {
         {
             continue;
         }
-        let Some(file) = read_source(root, entry.path(), &mut project.truncated) else {
+        let Some(file) = read_source(root, entry.path(), MAX_FILE_BYTES, &mut project.truncated)
+        else {
             continue;
         };
         if project.files.len() == MAX_FILES || total + file.content.len() > MAX_PROJECT_BYTES {
@@ -128,16 +140,19 @@ fn read_dependencies(root: &Path, roots: BTreeSet<PathBuf>, project: &mut Langua
             let Some(name) = entry.file_name().to_str() else {
                 continue;
             };
-            if !(configuration(name)
-                || name.ends_with(".d.ts")
-                || name.ends_with(".d.mts")
-                || name.ends_with(".d.cts"))
+            if !(configuration(name) || is_declaration_file(name))
                 || !entry.file_type().is_some_and(|kind| kind.is_file())
                 || !seen.insert(entry.path().to_path_buf())
             {
                 continue;
             }
-            let Some(file) = read_source(root, entry.path(), &mut project.truncated) else {
+            let max_bytes = if is_declaration_file(name) {
+                MAX_DEPENDENCY_TYPE_FILE_BYTES
+            } else {
+                MAX_FILE_BYTES
+            };
+            let Some(file) = read_source(root, entry.path(), max_bytes, &mut project.truncated)
+            else {
                 continue;
             };
             if seen.len() > MAX_DEPENDENCY_FILES
@@ -200,5 +215,37 @@ mod tests {
             ]
         );
         assert!(!result.truncated);
+    }
+
+    #[test]
+    fn loads_dependency_declaration_files_over_one_mib_up_to_four_mib() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = canonicalize(directory.path()).unwrap();
+        fs::create_dir_all(root.join("node_modules/large-pkg")).unwrap();
+        fs::write(root.join("main.ts"), "export const x = 1;\n").unwrap();
+        // 1 MiB を超えるが 4 MiB 以下の型定義は読み込まれる
+        let large_dts = format!("export declare const a: string;\n{}", " ".repeat(1_500_000));
+        fs::write(root.join("node_modules/large-pkg/index.d.ts"), &large_dts).unwrap();
+
+        let result = snapshot(&root);
+        assert!(result
+            .files
+            .iter()
+            .any(|file| file.path == "node_modules/large-pkg/index.d.ts"));
+        assert!(!result.truncated);
+
+        // 4 MiB を超える型定義はスキップされ truncated になる
+        let oversized_dts = " ".repeat((MAX_DEPENDENCY_TYPE_FILE_BYTES as usize) + 1);
+        fs::write(
+            root.join("node_modules/large-pkg/oversized.d.ts"),
+            &oversized_dts,
+        )
+        .unwrap();
+        let result = snapshot(&root);
+        assert!(!result
+            .files
+            .iter()
+            .any(|file| file.path == "node_modules/large-pkg/oversized.d.ts"));
+        assert!(result.truncated);
     }
 }

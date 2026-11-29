@@ -15,7 +15,7 @@ sdedit へのバグ報告・機能提案・プルリクエストを歓迎しま�
 
 ## 2. 開発環境のセットアップ
 
-必要なツール（Node.js 22.12+ / Rust stable / OS 別依存）は [README.md](README.md#ソースからのビルドと開発) を参照してください。
+必要なツール（Node.js 22.12+ / Rust stable / OS 別依存）は [README（日本語）](docs/README_JA.md#ソースからのビルドと開発) を参照してください。
 
 ```sh
 git clone https://github.com/anonym-studio/sdedit.git
@@ -35,7 +35,7 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protoc
 
 ## 3. 変更・テスト・プルリクエストの手順
 
-1. `main` から目的別の作業ブランチを作成します（例: `fix/diff-scroll`、`feat/lsp-diagnostics`）。
+1. `main` から目的別の作業ブランチを作成します（例: `fix/diff-scroll`、`feat/lsp-diagnostics`、`docs/内容`、`chore/内容`）。名前、チェック、タグの決まりは [ブランチ、プルリクエスト、タグの決まり](docs/git_workflow.md) を参照してください。
 2. 変更を実装します。
    - **不具合修正**の場合は、原則として先に失敗するテストを追加し、修正後に通ることを確認してください。
    - フロントエンドの単体テストは `tests/` に配置し、`package.json` の `test:frontend` にも追加します。
@@ -68,8 +68,12 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protoc
 
 ## 5. リリース運用（メンテナー向け）
 
-- `main` 向けの PR に `release`（パッチ）／`release:minor`／`release:major` のいずれかのラベルを付けてマージすると、[.github/workflows/release.yml](.github/workflows/release.yml) が自動実行されます。
-- 3 OS（macOS arm64 / Windows x64 / Linux x64）すべてでバージョン同期・`npm run check`・パッケージングが成功した後にのみ、タグ作成と GitHub Releases への公開が行われます。
+- 署名付きリリースを行う場合は、変更を `main` へマージした後、`main` ブランチで [.github/workflows/release.yml](.github/workflows/release.yml) を手動実行（`workflow_dispatch`、`bump` に `patch` / `minor` / `major`、`dry_run=false`）します。
+  - ※ `release` ラベル付き PR マージによる自動起動は、GitHub Actions の仕様上 PR 元ブランチの ref として評価されるため、Environment `release-signing` のブランチ制限（`main` / `v*`）で `sign-macos` が拒否されます。
+- 3 OS（macOS arm64 / Windows x64 / Linux x64）すべてでバージョン同期・`npm run check`・パッケージングが成功し、macOS の署名と公証が成功した後にのみ、タグ作成と GitHub Releases への公開が行われます。
+- 版の番号はタグから同期するため、リポジトリ内の版を事前に上げる必要はありません。タグは手で作らず、プッシュもしません（[タグの決まり](docs/git_workflow.md#4-版とタグ)）。
+- 公開する前に、[CHANGELOG.md](CHANGELOG.md) の `Unreleased` を版の見出しと日付にまとめます。公開した後は、サイトの対象の版と「現在できないこと」を更新します（[公開方針](docs/product_site_plan.md)）。
+- macOS の署名ジョブは、Environment `release-signing` の承認を待ちます。設定と、公開せずに確認する方法は [macOS の署名と公証](docs/release_signing.md) を参照してください。
 
 ---
 

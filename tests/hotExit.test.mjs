@@ -85,3 +85,43 @@ test('hotExit skips oversized drafts and clears on explicit discard (ED-06)', ()
   clearHotExitDraft('/ws/small.txt');
   assert.equal(readHotExitDraft('/ws/small.txt'), undefined);
 });
+
+test('EditorDocument persists and restores untitled drafts and clears them on saveAs or discard (B1)', async () => {
+  storage.clear();
+  const restore = withMockInvoke(async (command, args) => {
+    if (command === 'pick_document_copy') return '/ws/saved-note.txt';
+    if (command === 'fs_write_file') return { revision: 'rev-saved' };
+    if (command === 'confirm_document_close') return 'discard';
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const untitled = new EditorDocument('/ws/Untitled-1.txt', true);
+    await untitled.ready;
+    untitled.edit(ChangeSet.of({ from: 0, to: 0, insert: 'draft body' }, 0), 'draft body', undefined);
+
+    // 強制終了後に無題タブとして復元すると内容が戻る
+    const reopened = new EditorDocument('/ws/Untitled-1.txt', true);
+    await reopened.ready;
+    assert.equal(reopened.isUntitled, true);
+    assert.equal(reopened.getSnapshot().content, 'draft body');
+    assert.equal(reopened.getSnapshot().dirty, true);
+
+    // 名前を付けて保存すると通常のファイルになり、旧無題パスの退避が消える
+    const savedPath = await reopened.saveAs();
+    assert.equal(savedPath, '/ws/saved-note.txt');
+    assert.equal(reopened.isUntitled, false);
+    assert.equal(readHotExitDraft('/ws/Untitled-1.txt'), undefined);
+
+    // 別の無題タブを破棄して閉じると退避が消える
+    const second = new EditorDocument('/ws/Untitled-2.txt', true);
+    second.edit(ChangeSet.of({ from: 0, to: 0, insert: 'temp' }, 0), 'temp', undefined);
+    assert.equal(readHotExitDraft('/ws/Untitled-2.txt')?.content, 'temp');
+    const closed = await second.confirmClose();
+    assert.equal(closed, true);
+    assert.equal(readHotExitDraft('/ws/Untitled-2.txt'), undefined);
+  } finally {
+    restore();
+    storage.clear();
+  }
+});

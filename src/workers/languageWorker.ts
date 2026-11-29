@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import {
   isTypeScriptOrJavaScript,
-  type LanguageProject, type LanguageRequest, type LanguageResponse,
+  type LanguageProject, type LanguageRequest, type LanguageResponse, type LanguageEdit,
   type SymbolLocation, type TypeDiagnostic, type ProjectProblems, type WorkspaceEditFile, type RenamePlan,
 } from '../services/languageProtocol';
 
@@ -198,14 +198,97 @@ function runAction(service: ts.LanguageService, path: string, request: Exclude<L
       } : null;
     }
     case 'completion': {
-      const completions = service.getCompletionsAtPosition(path, request.input, {});
+      const completions = service.getCompletionsAtPosition(path, request.input, {
+        includeCompletionsForModuleExports: true,
+        includeCompletionsWithInsertText: true,
+      });
       return completions?.entries.slice(0, 300).map(entry => {
         const span = entry.replacementSpan ?? completions.optionalReplacementSpan;
         return {
-          name: entry.name, kind: entry.kind, insert: entry.insertText,
-          from: span?.start, to: span && span.start + span.length,
+          name: entry.name,
+          kind: entry.kind,
+          insert: entry.insertText,
+          from: span?.start,
+          to: span && span.start + span.length,
+          source: entry.source,
+          hasAction: Boolean(entry.hasAction),
         };
       }) ?? [];
+    }
+    case 'completionDetails': {
+      const { position, name, source } = request.input;
+      const details = service.getCompletionEntryDetails(
+        path,
+        position,
+        name,
+        {},
+        source,
+        { includeCompletionsForModuleExports: true, includeCompletionsWithInsertText: true },
+        undefined,
+      );
+      if (!details?.codeActions?.length) return null;
+      const edits: LanguageEdit[] = [];
+      for (const change of details.codeActions[0].changes) {
+        if (change.fileName !== path) continue;
+        for (const textChange of change.textChanges) {
+          edits.push({
+            from: textChange.span.start,
+            to: textChange.span.start + textChange.span.length,
+            insert: textChange.newText,
+          });
+        }
+      }
+      edits.sort((a, b) => a.from - b.from);
+      return edits.length ? { edits } : null;
+    }
+    case 'signature': {
+      const help = service.getSignatureHelpItems(path, request.input, {});
+      if (!help || !help.items.length) return null;
+      const item = help.items[help.selectedItemIndex] ?? help.items[0];
+      return {
+        prefix: ts.displayPartsToString(item.prefixDisplayParts),
+        suffix: ts.displayPartsToString(item.suffixDisplayParts),
+        separator: ts.displayPartsToString(item.separatorDisplayParts),
+        parameters: item.parameters.map(param => ({
+          label: ts.displayPartsToString(param.displayParts),
+          documentation: ts.displayPartsToString(param.documentation),
+        })),
+        activeParameter: help.argumentIndex,
+        documentation: ts.displayPartsToString(item.documentation),
+      };
+    }
+    case 'codeFixes': {
+      const { from, to } = request.input;
+      const diagnostics = [...service.getSyntacticDiagnostics(path), ...service.getSemanticDiagnostics(path)];
+      const codes = [...new Set(
+        diagnostics
+          .filter(d => d.start !== undefined && d.start <= to && (d.start + (d.length ?? 0)) >= from)
+          .map(d => d.code),
+      )];
+      if (!codes.length) return [];
+      const fixes = service.getCodeFixesAtPosition(path, from, to, codes, {}, {
+        includeCompletionsForModuleExports: true,
+      });
+      const actions: { description: string; edits: LanguageEdit[] }[] = [];
+      for (const fix of fixes.slice(0, 10)) {
+        // 単一ファイル（現在のエディタ）への安全な編集のみ対象とし、Undo 可能な形で返す
+        if (fix.changes.some(change => change.fileName !== path)) continue;
+        const edits: LanguageEdit[] = [];
+        for (const change of fix.changes) {
+          for (const textChange of change.textChanges) {
+            edits.push({
+              from: textChange.span.start,
+              to: textChange.span.start + textChange.span.length,
+              insert: textChange.newText,
+            });
+          }
+        }
+        if (edits.length) {
+          edits.sort((a, b) => a.from - b.from);
+          actions.push({ description: fix.description, edits });
+        }
+      }
+      return actions;
     }
     case 'definition':
     case 'references': {

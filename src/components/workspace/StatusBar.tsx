@@ -1,10 +1,13 @@
 import { GitBranch, WrapText } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { languageOptions } from '../../services/editorLanguage';
 import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
 import {
   cycleActiveEditorIndent,
   getStatusBarSnapshot,
+  setActiveEditorLanguage,
+  setActiveEditorLineEnding,
   subscribeStatusBar,
 } from '../../services/statusBarStore';
 
@@ -62,12 +65,34 @@ export function StatusBar({
           <button type="button" className="status-item" onClick={onOpenGoToLine} title={labels['go-to-line']}>
             {cursorLabel}
           </button>
-          <button type="button" className="status-item" onClick={cycleActiveEditorIndent} title="Change indentation">
+          <button type="button" className="status-item" onClick={cycleActiveEditorIndent} title={labels.changeIndentation}>
             {indentLabel}
           </button>
           <span className="status-item status-text">{editor.encoding}</span>
-          <span className="status-item status-text">{editor.lineEnding}</span>
-          <span className="status-item status-text">{editor.language}</span>
+          <select
+            className="status-item status-select"
+            aria-label={labels.lineEnding}
+            title={labels.lineEnding}
+            value={editor.lineEnding}
+            onChange={event => setActiveEditorLineEnding(event.target.value as 'LF' | 'CRLF' | 'CR')}
+          >
+            <option value="LF">LF</option>
+            <option value="CRLF">CRLF</option>
+            <option value="CR">CR</option>
+          </select>
+          <select
+            className="status-item status-select"
+            aria-label={labels.languageMode}
+            title={labels.languageMode}
+            value={editor.languageId}
+            onChange={event => setActiveEditorLanguage(event.target.value)}
+          >
+            {languageOptions.map(opt => (
+              <option key={opt.id} value={opt.id}>
+                {opt.id === 'auto' ? `${editor.language}` : opt.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className="status-item"

@@ -13,6 +13,7 @@ import {
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
 import { TerminalAttention } from '../../services/terminalAttention';
+import { TerminalStatusStore } from '../../services/terminalStatus';
 import { WorkspaceOutput } from '../../services/workspaceOutput';
 import type { SearchMatch } from './SearchTab';
 import type { TerminalLaunch } from './TerminalTab';
@@ -24,6 +25,7 @@ import { WorkspaceLanguageService } from '../../services/languageService';
 import { clearActiveEditorStatus } from '../../services/statusBarStore';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
+import { readHotExitDraft } from '../../services/hotExit';
 import { isImageFile } from '../../services/editorMeta';
 
 const tabComponents = { workspace: FileTab };
@@ -124,26 +126,30 @@ function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: Ed
     api={api} containerApi={containerApi} closeActionOverride={() => void closePanel(api, containerApi, file)} />;
 }
 
-function deferredPanel<Props extends object>(load: () => Promise<ComponentType<Props>>, label: string) {
+function deferredPanel<Props extends object>(load: () => Promise<ComponentType<Props>>) {
   const Panel = lazy(async () => ({ default: await load() }));
-  return (props: Props) => (
-    <Suspense fallback={<p className="notice" role="status">Loading {label}…</p>}>
-      <Panel {...props} />
-    </Suspense>
-  );
+  return (props: Props) => {
+    const labels = useDisplayLanguage();
+    return (
+      <Suspense fallback={<p className="notice" role="status">{labels.loading}</p>}>
+        <Panel {...props} />
+      </Suspense>
+    );
+  };
 }
 
 const components = {
-  editor: deferredPanel(async () => (await import('./EditorTab')).EditorTab, 'editor'),
-  terminal: deferredPanel(async () => (await import('./TerminalTab')).TerminalTab, 'terminal'),
-  search: deferredPanel(async () => (await import('./SearchTab')).SearchTab, 'search'),
-  diff: deferredPanel(async () => (await import('./DiffTab')).DiffTab, 'Git Changes'),
-  problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab, 'Problems'),
-  output: deferredPanel(async () => (await import('./OutputTab')).OutputTab, 'Output'),
-  settings: deferredPanel(async () => (await import('./SettingsTab')).SettingsTab, 'settings'),
+  editor: deferredPanel(async () => (await import('./EditorTab')).EditorTab),
+  terminal: deferredPanel(async () => (await import('./TerminalTab')).TerminalTab),
+  search: deferredPanel(async () => (await import('./SearchTab')).SearchTab),
+  diff: deferredPanel(async () => (await import('./DiffTab')).DiffTab),
+  problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab),
+  output: deferredPanel(async () => (await import('./OutputTab')).OutputTab),
+  terminals: deferredPanel(async () => (await import('./TerminalStatusTab')).TerminalStatusTab),
+  settings: deferredPanel(async () => (await import('./SettingsTab')).SettingsTab),
 };
 
-const titles = { terminal: 'Terminal', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
+const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
 
 export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, openRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
@@ -168,6 +174,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   useEffect(() => { sidebarState.current = { sidebarVisible, sidebarWidth }; }, [sidebarVisible, sidebarWidth]);
 
   const attention = useMemo(() => new TerminalAttention(), []);
+  const terminalStatuses = useMemo(() => new TerminalStatusStore(), [root]);
   const unread = useSyncExternalStore(attention.subscribe, attention.getSnapshot);
   const output = useMemo(() => new WorkspaceOutput(), []);
   const history = useMemo(() => new NavigationHistory(), [root]);
@@ -204,9 +211,19 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     };
   }, [api]);
 
+  function focusTerminal(panelId: string) {
+    if (!api) return;
+    const target = api.getPanel(panelId);
+    if (!target) return;
+    if (api.hasMaximizedGroup() && target.group !== api.activeGroup) api.exitMaximizedGroup();
+    target.api.setActive();
+    api.focus();
+  }
+
   function panelParams(kind: string, cwd = root) {
     switch (kind) {
-      case 'terminal': return { cwd, output, attention, fallbackToRoot: cwd !== root, persistLayout, openSource: openMatch };
+      case 'terminal': return { cwd, output, attention, statuses: terminalStatuses, fallbackToRoot: cwd !== root, persistLayout, openSource: openMatch };
+      case 'terminals': return { statuses: terminalStatuses, focusTerminal };
       case 'search': return { openMatch, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
       case 'diff': return { root, openSource: openMatch };
       case 'problems': return { service: languageService, openSource: openMatch };
@@ -243,7 +260,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             if (isImageFile(path)) {
               state.params = { path, name: tab.title, root };
             } else {
-              const document = documents.get(path) ?? new EditorDocument(path);
+              const untitled = tab.isUntitled === true || readHotExitDraft(path)?.untitled === true;
+              const document = documents.get(path) ?? new EditorDocument(path, untitled);
               documents.set(path, document);
               state.params = editorParams({ path, name: tab.title }, document);
             }
@@ -315,8 +333,20 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     let disposed = false;
     type ControlAction = { root: string } & (
       { action: 'open'; pane?: string | null; path: string; line: number; column: number }
-      | { action: 'split'; pane: string; direction: Direction; cwd: string; launch: TerminalLaunch | null }
+      | { action: 'split'; pane: string; newPane?: string; direction: Direction; cwd: string; launch: TerminalLaunch | null }
     );
+    type ControlAudit = { action: string; sender: string; target: string; enter: boolean; outcome: string };
+    const auditSubscription = listen<ControlAudit>('control:audit-log', ({ payload }) => {
+      if (disposed) return;
+      const time = new Date().toLocaleTimeString();
+      const enterFlag = payload.enter ? ' --enter' : '';
+      output.append(
+        'control',
+        'Terminal Control',
+        `[${time}] ${payload.action}${enterFlag} from=${payload.sender} to=${payload.target} -> ${payload.outcome}\n`,
+      );
+    });
+    void auditSubscription.catch(() => undefined);
     const subscription = listen<ControlAction>(
       'control:action', ({ payload }) => {
         if (disposed || payload.root !== root) return;
@@ -347,7 +377,12 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           api.addPanel({
             tabComponent: 'workspace', id: String(++nextId.current), component: 'terminal', title: titles.terminal, renderer: 'always',
             position: { referencePanel: parent.id, direction: payload.direction },
-            params: { ...panelParams('terminal', payload.cwd), launch: payload.launch ?? undefined, fallbackToRoot: false },
+            params: {
+              ...panelParams('terminal', payload.cwd),
+              initialSessionId: payload.newPane,
+              launch: payload.launch ?? undefined,
+              fallbackToRoot: false,
+            },
           });
         }
       },
@@ -356,6 +391,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     return () => {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
+      void auditSubscription.then(unlisten => unlisten()).catch(() => undefined);
     };
   }, [api, root]);
 
@@ -446,8 +482,20 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   useImperativeHandle(ref, () => ({
     async confirmClose() {
+      const discardedUntitled = new Set<EditorDocument>();
       for (const file of openDocuments()) {
         if (!await file.confirmClose()) return false;
+        // B1: 通常の終了で「破棄」された無題タブは、直後のレイアウト保存に残さない
+        if (file.isUntitled && !readHotExitDraft(file.path)) {
+          discardedUntitled.add(file);
+        }
+      }
+      if (api && discardedUntitled.size) {
+        for (const panel of [...api.panels]) {
+          if (panel.params?.file && discardedUntitled.has(panel.params.file)) {
+            panel.api.close();
+          }
+        }
       }
       return true;
     },
@@ -621,6 +669,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       case 'next-pane': focusAdjacentPane(false); break;
       case 'zoom-pane': toggleMaximize(); break;
       case 'next-attention': nextAttention(); break;
+      case 'terminal-status': if (root) addTab('terminals'); break;
       case 'settings': addTab('settings'); break;
       case 'terminal': case 'search': case 'diff': case 'problems': case 'output':
         if (root) addTab(action);
@@ -634,11 +683,16 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     const active = panels.findIndex(panel => panel === api.activePanel);
     const ordered = [...panels.slice(active + 1), ...panels.slice(0, active + 1)];
     const target = ordered.find(panel => attention.getSnapshot().has(panel.id));
-    if (!target) return;
-    if (api.hasMaximizedGroup() && target.group !== api.activeGroup) api.exitMaximizedGroup();
-    target.api.setActive();
-    api.focus();
-    attention.set(target.id);
+    if (target) {
+      if (api.hasMaximizedGroup() && target.group !== api.activeGroup) api.exitMaximizedGroup();
+      target.api.setActive();
+      api.focus();
+      attention.set(target.id);
+      return;
+    }
+    // AG-02: 未読通知がなければ待ち時間順の入力待ち／異常端末へ移動する
+    const nextWaiting = terminalStatuses.nextWaiting(api.activePanel?.id);
+    if (nextWaiting) focusTerminal(nextWaiting.panelId);
   }
 
   useEffect(() => {

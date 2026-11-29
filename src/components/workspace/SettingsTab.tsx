@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import {
+  agentHookTemplates,
+  buildHookPreview,
+  type AgentHookPresetId,
+} from '../../services/agentHooks';
+import {
   getSettings,
   saveSettings,
   terminalSettingLimits,
@@ -20,6 +25,7 @@ import {
   type CommandShortcutId,
 } from '../../services/keybindingService';
 import { errorMessage, invoke } from '../../services/tauriBridge';
+import { InstallSkillDialog } from './InstallSkillDialog';
 
 export function SettingsTab() {
   const labels = useDisplayLanguage();
@@ -31,6 +37,7 @@ export function SettingsTab() {
   const [editorFontFamily, setEditorFontFamily] = useState(initial.editorFontFamily);
   const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
   const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
+  const [editorIndentGuides, setEditorIndentGuides] = useState(initial.editorIndentGuides);
   const [editorTrimTrailingWhitespace, setEditorTrimTrailingWhitespace] = useState(initial.editorTrimTrailingWhitespace);
   const [editorInsertFinalNewline, setEditorInsertFinalNewline] = useState(initial.editorInsertFinalNewline);
   const [editorFormatOnSave, setEditorFormatOnSave] = useState(initial.editorFormatOnSave);
@@ -42,6 +49,7 @@ export function SettingsTab() {
   const [shellPath, setShellPath] = useState(initial.shellPath);
   const [language, setLanguage] = useState(initial.language);
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
+  const [terminalControlEnabled, setTerminalControlEnabled] = useState(initial.terminalControlEnabled);
   const [json, setJson] = useState(JSON.stringify(initial, null, 2));
   const [mode, setMode] = useState<'form' | 'json'>('form');
   const [filter, setFilter] = useState('');
@@ -50,6 +58,10 @@ export function SettingsTab() {
   const [trustedFolders, setTrustedFolders] = useState<string[]>([]);
   const [capturingShortcut, setCapturingShortcut] = useState<CommandShortcutId>();
   const [, setShortcutVersion] = useState(0);
+  const [hookPreset, setHookPreset] = useState<AgentHookPresetId>('claude-code');
+  const [existingHookText, setExistingHookText] = useState('');
+  const [hookCopied, setHookCopied] = useState(false);
+  const [skillDialogOpen, setSkillDialogOpen] = useState(false);
 
   useEffect(() => subscribeShortcuts(() => setShortcutVersion(v => v + 1)), []);
   useEffect(() => {
@@ -68,8 +80,8 @@ export function SettingsTab() {
   );
   const showTerminal = matches(
     labels.terminalSection, labels.theme, labels.fontSize, labels.scrollback,
-    labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts,
-    'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme',
+    labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts, labels.terminalControlEnabled,
+    'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme', 'wsctl', 'control',
   );
 
   function syncFromCurrent() {
@@ -81,6 +93,7 @@ export function SettingsTab() {
     setEditorFontFamily(current.editorFontFamily);
     setEditorWordWrap(current.editorWordWrap);
     setEditorRenderWhitespace(current.editorRenderWhitespace);
+    setEditorIndentGuides(current.editorIndentGuides);
     setEditorTrimTrailingWhitespace(current.editorTrimTrailingWhitespace);
     setEditorInsertFinalNewline(current.editorInsertFinalNewline);
     setEditorFormatOnSave(current.editorFormatOnSave);
@@ -92,6 +105,7 @@ export function SettingsTab() {
     setShellPath(current.shellPath);
     setLanguage(current.language);
     setTerminalPaneShortcuts(current.terminalPaneShortcuts);
+    setTerminalControlEnabled(current.terminalControlEnabled);
     setJson(JSON.stringify(current, null, 2));
   }
 
@@ -122,6 +136,7 @@ export function SettingsTab() {
                 editorFontFamily,
                 editorWordWrap,
                 editorRenderWhitespace,
+                editorIndentGuides,
                 editorTrimTrailingWhitespace,
                 editorInsertFinalNewline,
                 editorFormatOnSave,
@@ -133,6 +148,7 @@ export function SettingsTab() {
                 shellPath,
                 language,
                 terminalPaneShortcuts,
+                terminalControlEnabled,
               });
               syncFromCurrent();
               setSaved(true);
@@ -240,6 +256,10 @@ export function SettingsTab() {
                   <span>{labels.editorRenderWhitespace}</span>
                 </label>
                 <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorIndentGuides} onChange={event => setEditorIndentGuides(event.target.checked)} />
+                  <span>{labels.editorIndentGuides}</span>
+                </label>
+                <label className="settings-checkbox">
                   <input type="checkbox" checked={editorTrimTrailingWhitespace} onChange={event => setEditorTrimTrailingWhitespace(event.target.checked)} />
                   <span>{labels.editorTrimTrailingWhitespace}</span>
                 </label>
@@ -305,6 +325,10 @@ export function SettingsTab() {
                   <input type="checkbox" checked={terminalPaneShortcuts} onChange={event => setTerminalPaneShortcuts(event.target.checked)} />
                   <span>{labels.terminalPaneShortcuts}</span>
                 </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={terminalControlEnabled} onChange={event => setTerminalControlEnabled(event.target.checked)} />
+                  <span>{labels.terminalControlEnabled}</span>
+                </label>
               </fieldset>}
             </>
           ) : (
@@ -339,6 +363,85 @@ export function SettingsTab() {
             )}
           </section>
         )}
+
+        <section className="settings-group" aria-label={labels.agentHooksSection}>
+          <div className="settings-header">
+            <h3>{labels.agentHooksSection}</h3>
+            {window.__TAURI__ && (
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => setSkillDialogOpen(true)}
+              >
+                {labels['install-agent-skill']}
+              </button>
+            )}
+          </div>
+          <p className="settings-status">{labels.agentHooksNotice}</p>
+          {(() => {
+            const template = agentHookTemplates.find(item => item.id === hookPreset) ?? agentHookTemplates[0];
+            const preview = buildHookPreview(template, existingHookText);
+            return (
+              <div className="agent-hooks-box">
+                <div className="settings-grid">
+                  <label>
+                    <span>Agent</span>
+                    <select
+                      value={hookPreset}
+                      onChange={event => {
+                        setHookPreset(event.target.value as AgentHookPresetId);
+                        setHookCopied(false);
+                      }}
+                    >
+                      {agentHookTemplates.map(item => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>{labels.agentHooksTarget}</span>
+                    <input readOnly value={template.targetPath} />
+                  </label>
+                </div>
+                <p className="settings-status">
+                  {language === 'ja' ? template.descriptionJa : template.descriptionEn}
+                </p>
+                <textarea
+                  rows={4}
+                  spellCheck={false}
+                  placeholder={labels.agentHooksExistingPlaceholder}
+                  value={existingHookText}
+                  onChange={event => {
+                    setExistingHookText(event.target.value);
+                    setHookCopied(false);
+                  }}
+                />
+                {preview.ok ? (
+                  <>
+                    <label className="settings-json-field">
+                      <span>{labels.agentHooksDiffPreview}</span>
+                      <pre className="agent-hooks-diff">{preview.diff}</pre>
+                    </label>
+                    <div className="dialog-actions">
+                      {hookCopied && <span className="settings-status" role="status">{labels.agentHooksCopied}</span>}
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(preview.merged).then(() => setHookCopied(true)).catch(() => undefined);
+                        }}
+                      >
+                        {labels.agentHooksCopySnippet}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="settings-status" role="alert">{preview.error}</p>
+                )}
+              </div>
+            );
+          })()}
+        </section>
 
         <section className="settings-group" aria-label={labels.shortcuts}>
           <h3>{labels.shortcuts}</h3>
@@ -394,6 +497,7 @@ export function SettingsTab() {
           </dl>
         </section>
       </div>
+      {skillDialogOpen && <InstallSkillDialog onClose={() => setSkillDialogOpen(false)} />}
     </section>
   );
 }

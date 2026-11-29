@@ -2,26 +2,56 @@ import { StreamLanguage } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
 import { detectShebangExtension, isJsoncFile } from './editorMeta';
 
-// LG-01: ファイル名・拡張子・shebang ごとの言語定義登録表（必要時のみ遅延読み込み）
-export async function editorLanguage(name: string, content?: string): Promise<Extension | undefined> {
-  const base = (name.toLowerCase().split(/[/\\]/).at(-1) ?? '').trim();
-  if (isJsoncFile(base)) {
-    // コメント・末尾カンマを含む JSONC は JavaScript トークナイザでハイライトする（B5）
-    const { javascript } = await import('@codemirror/lang-javascript');
-    return javascript();
-  }
-  if (base === 'dockerfile' || base.startsWith('dockerfile.')) {
-    return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile);
-  }
-  if (base === 'makefile' || base === 'gnumakefile') {
-    return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell);
-  }
-  if (base === '.env' || base.startsWith('.env.') || base === '.editorconfig') {
-    return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/properties')).properties);
-  }
+export type LanguageOption = {
+  id: string;
+  label: string;
+};
 
-  const extension = (base.includes('.') ? base.split('.').at(-1) : '') || detectShebangExtension(content) || '';
-  switch (extension) {
+export const languageOptions: readonly LanguageOption[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'plaintext', label: 'Plain Text' },
+  { id: 'ts', label: 'TypeScript' },
+  { id: 'tsx', label: 'TypeScript JSX' },
+  { id: 'js', label: 'JavaScript' },
+  { id: 'jsx', label: 'JavaScript JSX' },
+  { id: 'json', label: 'JSON' },
+  { id: 'jsonc', label: 'JSON with Comments' },
+  { id: 'html', label: 'HTML' },
+  { id: 'css', label: 'CSS' },
+  { id: 'scss', label: 'SCSS' },
+  { id: 'sass', label: 'Sass' },
+  { id: 'vue', label: 'Vue' },
+  { id: 'svelte', label: 'Svelte' },
+  { id: 'md', label: 'Markdown' },
+  { id: 'yaml', label: 'YAML' },
+  { id: 'toml', label: 'TOML' },
+  { id: 'py', label: 'Python' },
+  { id: 'rs', label: 'Rust' },
+  { id: 'go', label: 'Go' },
+  { id: 'php', label: 'PHP' },
+  { id: 'cs', label: 'C#' },
+  { id: 'swift', label: 'Swift' },
+  { id: 'kt', label: 'Kotlin' },
+  { id: 'java', label: 'Java' },
+  { id: 'c', label: 'C' },
+  { id: 'cpp', label: 'C++' },
+  { id: 'sh', label: 'Shell' },
+  { id: 'sql', label: 'SQL' },
+  { id: 'xml', label: 'XML' },
+  { id: 'rb', label: 'Ruby' },
+  { id: 'lua', label: 'Lua' },
+  { id: 'ps1', label: 'PowerShell' },
+  { id: 'dockerfile', label: 'Dockerfile' },
+  { id: 'diff', label: 'Diff' },
+  { id: 'ini', label: 'INI / Env' },
+];
+
+export async function editorLanguageById(id: string): Promise<Extension | undefined> {
+  switch (id) {
+    case 'plaintext':
+      return undefined;
+    case 'jsonc':
+      return (await import('@codemirror/lang-javascript')).javascript();
     case 'js':
     case 'mjs':
     case 'cjs':
@@ -32,15 +62,21 @@ export async function editorLanguage(name: string, content?: string): Promise<Ex
     case 'tsx': {
       const { javascript } = await import('@codemirror/lang-javascript');
       return javascript({
-        typescript: extension === 'ts' || extension === 'mts' || extension === 'cts' || extension === 'tsx',
-        jsx: extension === 'jsx' || extension === 'tsx',
+        typescript: id === 'ts' || id === 'mts' || id === 'cts' || id === 'tsx',
+        jsx: id === 'jsx' || id === 'tsx',
       });
     }
     case 'html':
     case 'htm':
+    case 'vue':
+    case 'svelte':
       return (await import('@codemirror/lang-html')).html();
     case 'css':
       return (await import('@codemirror/lang-css')).css();
+    case 'scss':
+      return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/css')).sCSS);
+    case 'sass':
+      return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/sass')).sass);
     case 'json':
       return (await import('@codemirror/lang-json')).json();
     case 'yaml':
@@ -77,7 +113,15 @@ export async function editorLanguage(name: string, content?: string): Promise<Ex
     case 'hh':
       return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).cpp);
     case 'java':
+    case 'php':
       return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).java);
+    case 'cs':
+      return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).csharp);
+    case 'kt':
+    case 'kts':
+      return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).kotlin);
+    case 'swift':
+      return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/swift')).swift);
     case 'sql':
       return StreamLanguage.define((await import('@codemirror/legacy-modes/mode/sql')).standardSQL);
     case 'xml':
@@ -102,4 +146,19 @@ export async function editorLanguage(name: string, content?: string): Promise<Ex
     default:
       return undefined;
   }
+}
+
+// LG-01 / LG-02: ファイル名・拡張子・shebang ごとの言語定義登録表（必要時のみ遅延読み込み）
+export async function editorLanguage(name: string, content?: string, overrideId?: string): Promise<Extension | undefined> {
+  if (overrideId && overrideId !== 'auto') {
+    return editorLanguageById(overrideId);
+  }
+  const base = (name.toLowerCase().split(/[/\\]/).at(-1) ?? '').trim();
+  if (isJsoncFile(base)) return editorLanguageById('jsonc');
+  if (base === 'dockerfile' || base.startsWith('dockerfile.')) return editorLanguageById('dockerfile');
+  if (base === 'makefile' || base === 'gnumakefile') return editorLanguageById('sh');
+  if (base === '.env' || base.startsWith('.env.') || base === '.editorconfig') return editorLanguageById('ini');
+
+  const extension = (base.includes('.') ? base.split('.').at(-1) : '') || detectShebangExtension(content) || '';
+  return editorLanguageById(extension);
 }

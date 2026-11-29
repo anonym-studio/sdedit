@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { EditorDocument } from '../../services/editorDocument';
 import type { WorkspaceLanguageService } from '../../services/languageService';
 import type { RenamePlan } from '../../services/languageProtocol';
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage } from '../../services/tauriBridge';
 
 export function RenameSymbol({ file, target, service, apply, onClose }: {
@@ -11,6 +12,7 @@ export function RenameSymbol({ file, target, service, apply, onClose }: {
   apply(plan: RenamePlan, revision: number): Promise<void>;
   onClose(): void;
 }) {
+  const labels = useDisplayLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState('');
   const [preview, setPreview] = useState<{ plan: RenamePlan; revision: number }>();
@@ -31,12 +33,12 @@ export function RenameSymbol({ file, target, service, apply, onClose }: {
         return;
       }
       if (file.getSnapshot().content !== target.content) {
-        throw new Error('The source changed. Close this dialog and start the rename again.');
+        throw new Error(labels.renameSourceChanged);
       }
       const revision = service.getRevision();
       const plan = await service.request(file, target.content, 'rename', { position: target.position, name: name.trim() });
-      if (revision !== service.getRevision()) throw new Error('The project changed. Preview the rename again.');
-      if (plan.error || !plan.files.length) throw new Error(plan.error ?? 'No edits were found.');
+      if (revision !== service.getRevision()) throw new Error(labels.renameProjectChanged);
+      if (plan.error || !plan.files.length) throw new Error(plan.error ?? labels.renameNoEdits);
       setPreview({ plan, revision });
     } catch (error) {
       setError(errorMessage(error));
@@ -46,10 +48,10 @@ export function RenameSymbol({ file, target, service, apply, onClose }: {
     }
   }
 
-  return <dialog className="workspace-dialog rename-dialog" ref={dialog} aria-label="Rename Symbol"
+  return <dialog className="workspace-dialog rename-dialog" ref={dialog} aria-label={labels.renameSymbol}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <form onSubmit={submit}>
-      <label>New Symbol Name<input autoFocus required value={name} disabled={busy} onChange={event => {
+      <label>{labels.newSymbolName}<input autoFocus required value={name} disabled={busy} onChange={event => {
         setName(event.target.value);
         setPreview(undefined);
       }} /></label>
@@ -63,9 +65,9 @@ export function RenameSymbol({ file, target, service, apply, onClose }: {
         </li>)}
       </ol>}
       <div className="dialog-actions">
-        <button type="button" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" onClick={onClose} disabled={busy}>{labels.cancel}</button>
         <button type="submit" className="button-primary" disabled={busy || !name.trim()}>
-          {preview ? 'Apply Rename' : 'Preview Rename'}
+          {preview ? labels.applyRename : labels.previewRename}
         </button>
       </div>
     </form>

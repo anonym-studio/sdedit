@@ -149,6 +149,9 @@ pub(crate) fn mutation_target(root: &Path, path: &Path) -> Result<PathBuf, Strin
 pub(crate) fn rename(root: &Path, from: &Path, to: &Path) -> Result<(), String> {
     let from = mutation_target(root, from)?;
     let to = resolve_new(root, to)?;
+    if from.is_dir() && (to == from || to.starts_with(&from)) {
+        return Err("Cannot move a folder into itself.".into());
+    }
     rename_without_replace(&from, &to).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
             "conflict".into()
@@ -296,6 +299,72 @@ pub(crate) fn duplicate(root: &Path, path: &Path) -> Result<PathBuf, String> {
         let mut remaining = 1000usize;
         if let Err(error) = copy_dir_recursive(&source, &destination, &mut remaining) {
             // R3-8: 複製が途中で失敗した場合は作成途中のディレクトリを削除する
+            let _ = fs::remove_dir_all(&destination);
+            return Err(error);
+        }
+    } else {
+        fs::copy(&source, &destination).map_err(io_error)?;
+    }
+    invalidate_index(root);
+    Ok(destination)
+}
+
+/// E8: ワークスペース内のファイルまたはディレクトリを指定ディレクトリ配下へコピーする
+pub(crate) fn copy_to_dir(
+    root: &Path,
+    source: &Path,
+    target_dir: &Path,
+) -> Result<PathBuf, String> {
+    let source = resolve(root, source)?;
+    if source == root {
+        return Err("Cannot copy the workspace root.".into());
+    }
+    let target_dir = resolve(root, target_dir)?;
+    if !target_dir.is_dir() {
+        return Err("Select a destination folder inside the workspace.".into());
+    }
+    if source.is_dir() && (target_dir == source || target_dir.starts_with(&source)) {
+        return Err("Cannot copy a folder into itself.".into());
+    }
+    let name = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| "Invalid file name.".to_owned())?;
+
+    let direct = target_dir.join(name);
+    let destination = if !direct.exists() {
+        direct
+    } else {
+        let (stem, extension) = if source.is_dir() {
+            (name.to_owned(), None)
+        } else if let Some(dot) = name.rfind('.').filter(|&idx| idx > 0) {
+            (name[..dot].to_owned(), Some(&name[dot..]))
+        } else {
+            (name.to_owned(), None)
+        };
+        let mut chosen = None;
+        for index in 1..=999usize {
+            let suffix = if index == 1 {
+                " copy".to_owned()
+            } else {
+                format!(" copy {index}")
+            };
+            let candidate_name = match extension {
+                Some(ext) => format!("{stem}{suffix}{ext}"),
+                None => format!("{stem}{suffix}"),
+            };
+            let candidate = target_dir.join(candidate_name);
+            if !candidate.exists() {
+                chosen = Some(candidate);
+                break;
+            }
+        }
+        chosen.ok_or_else(|| "Could not choose a copy name.".to_owned())?
+    };
+
+    if source.is_dir() {
+        let mut remaining = 1000usize;
+        if let Err(error) = copy_dir_recursive(&source, &destination, &mut remaining) {
             let _ = fs::remove_dir_all(&destination);
             return Err(error);
         }
@@ -817,5 +886,40 @@ mod tests {
         let matches = find(&root, "beta");
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].relative_path, "beta.ts");
+    }
+
+    #[test]
+    fn copy_to_dir_and_rename_validate_target_and_prevent_self_nesting() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = canonicalize(workspace.path()).unwrap();
+        let dir_a = root.join("dir_a");
+        let dir_b = root.join("dir_b");
+        fs::create_dir(&dir_a).unwrap();
+        fs::create_dir(&dir_b).unwrap();
+        let file = dir_a.join("hello.txt");
+        fs::write(&file, "hello").unwrap();
+
+        // 別フォルダへコピー（初回はそのまま、2回目は " copy" で衝突回避）
+        let first = copy_to_dir(&root, &file, &dir_b).unwrap();
+        assert_eq!(first, dir_b.join("hello.txt"));
+        assert_eq!(fs::read_to_string(&first).unwrap(), "hello");
+        let second = copy_to_dir(&root, &file, &dir_b).unwrap();
+        assert_eq!(second, dir_b.join("hello copy.txt"));
+
+        // フォルダ自身やその配下へのコピー・移動は拒否
+        assert!(copy_to_dir(&root, &dir_a, &dir_a).is_err());
+        assert!(rename(&root, &dir_a, &dir_a.join("nested")).is_err());
+
+        // 別フォルダへの移動と同名衝突検出
+        assert_eq!(
+            rename(&root, &file, &dir_b.join("hello.txt"))
+                .err()
+                .as_deref(),
+            Some("conflict")
+        );
+        let moved = dir_b.join("moved.txt");
+        rename(&root, &file, &moved).unwrap();
+        assert!(!file.exists());
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "hello");
     }
 }

@@ -319,7 +319,9 @@ pub async fn pty_kill(
     session_id: String,
     ptys: State<'_, PtyManager>,
     flows: State<'_, OutputFlows>,
+    control: State<'_, crate::core::terminal_control::TerminalControl>,
 ) -> Result<(), PtyError> {
+    control.remove_session(&session_id);
     if let Ok(active) = flows.0.lock() {
         if let Some(flow) = active.get(&session_id) {
             flow.cancel();
@@ -329,6 +331,21 @@ pub async fn pty_kill(
     tauri::async_runtime::spawn_blocking(move || ptys.kill(&session_id))
         .await
         .map_err(|error| PtyError::OperationFailed(error.to_string()))?
+}
+
+/// AG-05: 受け側端末の Enter 送信許可を Rust 側で再確認した上で CR を書き込む
+#[tauri::command]
+pub fn pty_send_enter(
+    session_id: String,
+    ptys: State<'_, PtyManager>,
+    control: State<'_, crate::core::terminal_control::TerminalControl>,
+) -> Result<(), PtyError> {
+    if !control.is_enabled() || !control.is_enter_allowed(&session_id) {
+        return Err(PtyError::OperationFailed(
+            "Enter submission is not allowed for this terminal.".into(),
+        ));
+    }
+    ptys.write(&session_id, "\r")
 }
 
 #[tauri::command]

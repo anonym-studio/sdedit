@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import type { WorkspaceOutput } from '../../services/workspaceOutput';
 
 export function OutputTab({ api, params }: IDockviewPanelProps<{ output: WorkspaceOutput }>) {
+  const labels = useDisplayLanguage();
   const channels = useSyncExternalStore(params.output.subscribe, params.output.getSnapshot);
   const viewport = useRef<HTMLPreElement>(null);
   const [selected, setSelected] = useState('system');
@@ -36,16 +38,16 @@ export function OutputTab({ api, params }: IDockviewPanelProps<{ output: Workspa
     if (follow && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
   }, [follow, lines]);
 
-  return <section className="search-panel output-panel" aria-label="Workspace Output">
+  return <section className="search-panel output-panel" aria-label={labels.output}>
     <div className="diff-toolbar output-toolbar">
-      <select aria-label="Output channel" value={channel?.id ?? ''} onChange={event => setSelected(event.target.value)}>
-        {!channels.length && <option value="" disabled>No channels</option>}
+      <select aria-label={labels.outputChannel} value={channel?.id ?? ''} onChange={event => setSelected(event.target.value)}>
+        {!channels.length && <option value="" disabled>{labels.noChannels}</option>}
         {channels.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
       </select>
-      <input placeholder="Filter output" aria-label="Filter output" value={filter} onChange={event => setFilter(event.target.value)} />
-      <label><input type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} /> Follow</label>
-      <label><input type="checkbox" checked={capture} onChange={event => setCapture(event.target.checked)} /> Capture Terminal Output</label>
+      <input placeholder={labels.filterOutput} aria-label={labels.filterOutput} value={filter} onChange={event => setFilter(event.target.value)} />
+      <label><input type="checkbox" checked={follow} onChange={event => setFollow(event.target.checked)} /> {labels.followOutput}</label>
+      <label><input type="checkbox" checked={capture} onChange={event => setCapture(event.target.checked)} /> {labels.captureTerminalOutput}</label>
     </div>
-    <pre className="output-content" tabIndex={0} ref={viewport}>{lines || (filter ? 'No matching lines' : 'No output yet')}</pre>
+    <pre className="output-content" tabIndex={0} ref={viewport}>{lines || (filter ? labels.noMatchingLines : labels.noOutputYet)}</pre>
   </section>;
 }

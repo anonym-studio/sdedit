@@ -3,6 +3,7 @@ import { CircleAlert, TriangleAlert } from 'lucide-react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import type { ProjectProblems, SourceLocation } from '../../services/languageProtocol';
 import type { WorkspaceLanguageService } from '../../services/languageService';
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage } from '../../services/tauriBridge';
 
 type Props = {
@@ -11,6 +12,7 @@ type Props = {
 };
 
 export function ProblemsTab({ api, params }: IDockviewPanelProps<Props>) {
+  const labels = useDisplayLanguage();
   const { service, openSource } = params;
   const revision = useSyncExternalStore(service.subscribe, service.getRevision);
   const [visible, setVisible] = useState(api.isVisible);
@@ -38,24 +40,28 @@ export function ProblemsTab({ api, params }: IDockviewPanelProps<Props>) {
   }, [revision, service, visible]);
 
   const problems = result?.problems.filter(problem => filter === 'all' || problem.severity === filter);
-  return <section className="search-panel problems-panel" aria-label="Workspace Problems">
+  return <section className="search-panel problems-panel" aria-label={labels.problems}>
     <div className="diff-toolbar">
-      <label>Show <select value={filter} onChange={event => setFilter(event.target.value)}>
-        <option value="all">Errors and warnings</option>
-        <option value="error">Errors</option>
-        <option value="warning">Warnings</option>
+      <label>{labels.problemsShow} <select value={filter} onChange={event => setFilter(event.target.value)}>
+        <option value="all">{labels.problemsAll}</option>
+        <option value="error">{labels.problemsErrors}</option>
+        <option value="warning">{labels.problemsWarnings}</option>
       </select></label>
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
-    {!result && !error && <p className="notice" role="status">Checking TypeScript and JavaScript…</p>}
+    {!result && !error && <p className="notice" role="status">{labels.problemsChecking}</p>}
     {result && <p className="notice" role="status">
-      {problems?.length ? `${problems.length} problem${problems.length === 1 ? '' : 's'}` : 'No matching problems'}
-      {result.limited && ' · Partial results'}
+      {problems?.length
+        ? (problems.length === 1 ? labels.problemCountOne : `${problems.length} ${labels.problemsCount}`)
+        : labels.problemsNone}
+      {result.limited && ` · ${labels.problemsPartial}`}
     </p>}
     <ol className="search-results">
       {problems?.map((problem, index) => <li key={index}>
         <button onClick={() => openSource({ ...problem, path: service.absolutePath(problem.relativePath) })}>
-          {problem.severity === 'error' ? <CircleAlert aria-label="Error" /> : <TriangleAlert aria-label="Warning" />}
+          {problem.severity === 'error'
+            ? <CircleAlert aria-label={labels.problemsErrors} />
+            : <TriangleAlert aria-label={labels.problemsWarnings} />}
           <strong>{problem.relativePath}:{problem.line}:{problem.column}</strong>
           <span>{problem.message}</span>
         </button>

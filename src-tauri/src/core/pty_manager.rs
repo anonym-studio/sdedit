@@ -317,11 +317,21 @@ impl PtyManager {
         launch: PtyLaunch,
         send: impl Fn(PtyEvent) -> bool + Send + 'static,
     ) -> Result<(), PtyError> {
+        let is_program = matches!(launch, PtyLaunch::Program(_));
         let mut command = build_command(launch)?;
         command.cwd(cwd);
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         command.env_remove(sdedit_control::SOCKET_ENV);
+        // B4: macOS の GUI 起動時はアプリ本体の PATH が狭いため、Program 直接起動時のみログインシェルの PATH を補完する（引数はシェル解釈しない）
+        #[cfg(unix)]
+        if is_program {
+            if let Some(merged) = merge_program_path(command.get_env("PATH"), login_shell_path()) {
+                command.env("PATH", merged);
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = is_program;
         if let Some(socket) = control {
             command.env(sdedit_control::SOCKET_ENV, socket);
             command.env(sdedit_control::PANE_ENV, &id);
@@ -481,6 +491,27 @@ impl PtyManager {
             .is_ok_and(|sessions| sessions.contains_key(id))
     }
 
+    #[cfg(any(unix, windows))]
+    pub fn active_session_ids(&self) -> Vec<String> {
+        self.sessions
+            .lock()
+            .map(|sessions| sessions.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    #[cfg(any(unix, windows))]
+    pub fn active_session_pids(&self) -> Vec<(String, u32)> {
+        self.sessions
+            .lock()
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .filter_map(|(id, session)| session.shell_pid.map(|pid| (id.clone(), pid)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn has_sessions(&self) -> bool {
         self.sessions
             .lock()
@@ -522,6 +553,86 @@ fn bundled_control_path(
             .chain(inherited_paths.filter(|path| path != directory)),
     )
     .ok()
+}
+
+#[cfg(unix)]
+fn login_shell_path() -> Option<&'static std::ffi::OsStr> {
+    use std::{
+        ffi::OsString,
+        process::{Command, Stdio},
+        sync::OnceLock,
+    };
+    static CACHED: OnceLock<Option<OsString>> = OnceLock::new();
+    CACHED
+        .get_or_init(|| {
+            let shell = std::env::var("SHELL")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "/bin/sh".to_owned());
+            let mut child = Command::new(&shell)
+                .args(["-lc", "printf '%s' \"$PATH\""])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()?;
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        if !status.success() {
+                            return None;
+                        }
+                        let mut buf = Vec::new();
+                        if let Some(mut stdout) = child.stdout.take() {
+                            let _ = stdout.read_to_end(&mut buf);
+                        }
+                        let value = String::from_utf8(buf).ok()?;
+                        if value.trim().is_empty() {
+                            return None;
+                        }
+                        return Some(OsString::from(value));
+                    }
+                    Ok(None) if Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return None;
+                    }
+                }
+            }
+        })
+        .as_deref()
+}
+
+#[cfg(unix)]
+fn merge_program_path(
+    inherited: Option<&std::ffi::OsStr>,
+    login_path: Option<&std::ffi::OsStr>,
+) -> Option<std::ffi::OsString> {
+    let mut seen = std::collections::HashSet::new();
+    let mut merged = Vec::new();
+    for source in [inherited, login_path].into_iter().flatten() {
+        for dir in std::env::split_paths(source) {
+            if !dir.as_os_str().is_empty() && seen.insert(dir.clone()) {
+                merged.push(dir);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    for fallback in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        let dir = std::path::PathBuf::from(fallback);
+        if dir.is_dir() && seen.insert(dir.clone()) {
+            merged.push(dir);
+        }
+    }
+    if merged.is_empty() {
+        None
+    } else {
+        std::env::join_paths(merged).ok()
+    }
 }
 
 #[cfg(all(test, windows))]
@@ -688,7 +799,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(String::from_utf8(output).unwrap(), "日本語 ; $HOME");
+        let text = String::from_utf8(output).unwrap();
+        assert_eq!(text.trim_end_matches(['\r', '\n']), "日本語 ; $HOME");
     }
 
     #[test]
@@ -796,5 +908,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn merge_program_path_appends_login_entries_without_duplicates() {
+        let inherited = std::ffi::OsStr::new("/usr/bin:/bin");
+        let login = std::ffi::OsStr::new("/opt/custom/bin:/usr/bin:/Users/test/.local/bin");
+        let merged = merge_program_path(Some(inherited), Some(login)).unwrap();
+        let entries: Vec<_> = std::env::split_paths(&merged).collect();
+        assert_eq!(entries[0], std::path::PathBuf::from("/usr/bin"));
+        assert_eq!(entries[1], std::path::PathBuf::from("/bin"));
+        assert_eq!(entries[2], std::path::PathBuf::from("/opt/custom/bin"));
+        assert_eq!(
+            entries[3],
+            std::path::PathBuf::from("/Users/test/.local/bin")
+        );
+        // /usr/bin が重複しないこと
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|p| *p == &std::path::PathBuf::from("/usr/bin"))
+                .count(),
+            1
+        );
     }
 }
