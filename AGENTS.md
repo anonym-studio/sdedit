@@ -1,6 +1,6 @@
 # リポジトリガイドライン
 
-AI エージェントと開発者が共通で使う指示です。エージェント固有のファイルには内容を重複して書かず、このファイルを更新してください。読み込みの設定は `docs/agent_setup.md` を参照してください。
+AI エージェントと開発者が共通で使う指示です。エージェント固有のファイルには内容を重複して書かず、このファイルを更新してください。読み込みの設定は `docs/process/agent_setup.md` を参照してください。
 
 ## プロジェクト構成
 
@@ -11,20 +11,22 @@ sdedit は、CLI ベースの AI エージェントを複数のターミナル�
 | `src/` | React と TypeScript の UI。`components/workspace/`、`services/`、`workers/` |
 | `src-tauri/` | Rust バックエンド。IPC ハンドラーは `src-tauri/src/commands/`、ロジックは `src-tauri/src/core/` |
 | `cli/` | 制御 CLI `wsctl` と、アプリと共有する通信形式 |
-| `docs/` | 要件、設計、進捗、レビュー、テストの文書 |
+| `docs/` | 文書。配置は `docs/README.md` を参照 |
 | `scripts/` | 検証とバンドルのスクリプト |
 | `site/` | 製品サイトとオンラインマニュアル（GitHub Pages）。アプリのビルドとは独立 |
 | `CHANGELOG.md` | 版ごとの変更履歴 |
 
 ## 最初に読む文書
 
-1. `docs/status.md` — 実装済みの機能、未解決の不具合、未確認の範囲
-   - 次の版（`v0.1.3`）の作業では、続けて `docs/plan_v0.1.3.md` を読みます。対象、優先度、順序、公開の条件があります。同書は計画案のため、利用者が指示した項目（ID）だけを実装してください
-2. `docs/requirements.md` — 製品の範囲と設計原則
-3. `docs/roadmap.md` — 今後の機能とフェーズ。提案の段階のため、指示された項目（ID）だけを実装してください。M0 の不具合修正も、指示を受けてから着手します
-4. 変更内容に応じて `docs/architecture.md`（責務分担）、`docs/ipc_api.md`（データモデルと IPC）、`docs/design_decisions.md`（判断の背景）、`docs/acceptance_criteria.md` と `docs/test_plan.md`（合格条件）、`docs/design_review_3.md`（不具合の詳細）
+文書の一覧と置き場所は `docs/README.md` です。
 
-`docs/archive/` は過去の記録です。現在の仕様や状態の根拠にせず、更新もしません。コード中のコメントにある N 番号は `docs/archive/design_review_2.md`、機能の ID は `docs/roadmap.md` を指します。文書とコードが食い違う場合はコードを確認し、報告してください。
+1. `docs/status.md` — 実装済みの機能、未解決の不具合、未確認の範囲
+   - 次の版（`v0.1.3`）の作業では、続けて `docs/plans/plan_v0.1.3.md` を読みます。対象、優先度、順序、公開の条件があります。同書は計画案のため、利用者が指示した項目（ID）だけを実装してください
+2. `docs/spec/requirements.md` — 製品の範囲と設計原則
+3. `docs/roadmap.md` — 今後の機能とフェーズ。提案の段階のため、指示された項目（ID）だけを実装してください。M0 の不具合修正も、指示を受けてから着手します
+4. 変更内容に応じて `docs/spec/architecture.md`（責務分担）、`docs/spec/ipc_api.md`（データモデルと IPC）、`docs/spec/design_decisions.md`（判断の背景）、`docs/quality/acceptance_criteria.md` と `docs/quality/test_plan.md`（合格条件）
+
+`docs/archive/` は過去の記録です。現在の仕様や状態の根拠にせず、更新もしません。コード中のコメントにある N 番号は `docs/archive/design_review_2.md`、R3 番号は `docs/archive/design_review_3.md`、機能の ID は `docs/roadmap.md` を指します。文書とコードが食い違う場合はコードを確認し、報告してください。
 
 ## ビルドと検証
 
@@ -55,7 +57,7 @@ cargo test --locked --manifest-path cli/Cargo.toml
 ## 実装の決まりと注意点
 
 - フロントエンドの IPC は `src/services/tauriBridge.ts` を経由させます。
-- Tauri コマンドを追加・変更する場合は、`src-tauri/src/main.rs` の `generate_handler!` と `docs/ipc_api.md` を更新します。イベントの変更も同じ文書に反映します。
+- Tauri コマンドを追加・変更する場合は、`src-tauri/src/main.rs` の `generate_handler!` と `docs/spec/ipc_api.md` を更新します。イベントの変更も同じ文書に反映します。
 - 確認ダイアログに `window.confirm` と `window.alert` を使わないでください。ダイアログプラグインが非同期の関数に置き換えるため、判定が常に通ります。Rust のコマンドを `await` します。
 - パスの正規化は `std::fs::canonicalize` ではなく `core::paths::canonicalize` を使います（Windows の `\\?\` 形式を避けるため）。
 - `git` の実行は `core/git.rs` を経由させます。`core.fsmonitor` を無効にし、利用者がフォルダーを信頼していない間は実行しません。
@@ -66,13 +68,13 @@ cargo test --locked --manifest-path cli/Cargo.toml
 
 ## テスト
 
-変更に関係する `docs/acceptance_criteria.md` の条件を確認してください。レイアウトやターミナルを変更した場合は、ペインの分割、ドラッグ＆ドロップ、最大化と復元、およびターミナルを 4 つ同時に起動した状態でのリサイズを確認します。ファイル同期を変更した場合は、外部編集時に未保存の変更がないバッファーが再読み込みされること、未保存の変更が保持されること、エディター自身の保存で再読み込みが発生しないことを確認してください。
+変更に関係する `docs/quality/acceptance_criteria.md` の条件を確認してください。レイアウトやターミナルを変更した場合は、ペインの分割、ドラッグ＆ドロップ、最大化と復元、およびターミナルを 4 つ同時に起動した状態でのリサイズを確認します。ファイル同期を変更した場合は、外部編集時に未保存の変更がないバッファーが再読み込みされること、未保存の変更が保持されること、エディター自身の保存で再読み込みが発生しないことを確認してください。
 
 不具合を直す場合は、先に失敗するテストを追加します。ブラウザーの模擬 IPC で確認した結果を、デスクトップ版の確認として扱わないでください。実施していない確認は「未実施」と記録します。
 
 ## リリースと macOS の署名
 
-`v0.1.0` より後の macOS 版は、リリースのワークフローで Developer ID 署名と Apple の公証をしてから公開します。設定は完了していて、`dry_run` で確認済みです。手順と仕組みは `docs/release_signing.md`、次の版の準備状況は `docs/status.md` を参照してください。
+`v0.1.0` より後の macOS 版は、リリースのワークフローで Developer ID 署名と Apple の公証をしてから公開します。設定は完了していて、`dry_run` で確認済みです。手順と仕組みは `docs/process/release_signing.md`、次の版の準備状況は `docs/status.md` を参照してください。
 
 - リリースは利用者の指示を受けてから行います。`release`、`release:minor`、`release:major` のラベル、`v*` タグ、`dry_run` なしの手動実行は、公開につながります。
 - Environment `release-signing` の承認は利用者が行います。エージェントは承認せず、Environment とシークレットの設定も指示なしに変更しません。
@@ -88,8 +90,8 @@ cargo test --locked --manifest-path cli/Cargo.toml
 - `.env` などの秘密情報を読み出したり、コミットしたりしないでください。
 - 利用者の指示がなければ、`main` への直接プッシュ、強制プッシュ、履歴の書き換えをしないでください。
 - エージェントの権限やサンドボックスを緩める設定、利用者のホームにある設定の変更は、利用者の指示なしに行わないでください。
-- ブランチ名、プルリクエスト、自動チェック、タグの決まりは `docs/git_workflow.md` に従ってください。
-- 次の版の計画書は `docs/release_planning.md` に従って作成してください。計画書の作成は、実装の指示ではありません。
+- ブランチ名、プルリクエスト、自動チェック、タグの決まりは `docs/process/git_workflow.md` に従ってください。
+- 次の版の計画書は `docs/process/release_planning.md` に従って作成してください。計画書の作成は、実装の指示ではありません。
 
 ## コミットとプルリクエスト
 
@@ -104,6 +106,6 @@ cargo test --locked --manifest-path cli/Cargo.toml
 | 現在の実装状況、不具合の対応状況 | `docs/status.md`（追記せず、現在の状態に書き換える） |
 | ロードマップの項目の完了 | `docs/roadmap.md` の「現状」 |
 | 検証の結果 | `docs/test_results/YYYY-MM-DD_<OS>.md` |
-| コマンドとイベントの変更 | `docs/ipc_api.md` |
+| コマンドとイベントの変更 | `docs/spec/ipc_api.md` |
 | 利用者に影響する変更 | `CHANGELOG.md` の `Unreleased`（リリース時に版の見出しへ移す） |
 | 利用者向けの機能と操作 | `README.md`（英語）、`docs/README_JA.md`（日本語）、公開サイトの原稿 `site/content_ja.py`・`site/content_en.py`（日英を同時に更新し、`python3 site/build.py` で検査）。説明は事実を簡潔に書き、宣伝的な表現を避ける |

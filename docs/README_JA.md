@@ -308,7 +308,7 @@ npm run build:desktop  # リリースビルド（sdedit + wsctl）
 
 - **開発モード**: `npm run build` 後に `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` で起動します（フロントエンドのみの確認は `npm run dev`）。
 - **macOS ローカル `.app` バンドル**: `npm run bundle:macos` で `src-tauri/target/release/bundle/macos/sdedit.app` を生成します。環境変数がなければアドホック署名です。
-  - **署名と公証**: キーチェーンに「Developer ID Application」の証明書を用意し、`APPLE_SIGNING_IDENTITY` を設定して実行します。公証には `APPLE_API_ISSUER`、`APPLE_API_KEY`、`APPLE_API_KEY_PATH` の3つも必要で、アプリを Apple の公証サービスへ送信します。値はリポジトリの外のファイルで管理し、コミットしないでください。リリースでの署名は [macOS の署名と公証](release_signing.md) を参照してください。
+  - **署名と公証**: キーチェーンに「Developer ID Application」の証明書を用意し、`APPLE_SIGNING_IDENTITY` を設定して実行します。公証には `APPLE_API_ISSUER`、`APPLE_API_KEY`、`APPLE_API_KEY_PATH` の3つも必要で、アプリを Apple の公証サービスへ送信します。値はリポジトリの外のファイルで管理し、コミットしないでください。リリースでの署名は [macOS の署名と公証](process/release_signing.md) を参照してください。
 
     ```sh
     source <署名用の環境変数ファイル> && npm run bundle:macos
@@ -327,7 +327,7 @@ npm run build:desktop  # リリースビルド（sdedit + wsctl）
 2. **プルリクエスト**:
    - `main` から作業ブランチを作成し、変更を実装します。
    - 不具合修正は回帰テストを先に追加し、PR 作成前に必ず `npm run check` がすべて通過することを確認してください。
-   - IPC コマンドやイベントを変更した場合は [ipc_api.md](ipc_api.md) も合わせて更新してください。
+   - IPC コマンドやイベントを変更した場合は [ipc_api.md](spec/ipc_api.md) も合わせて更新してください。
 
 ---
 
@@ -356,7 +356,7 @@ npm run build:desktop  # リリースビルド（sdedit + wsctl）
 
 ### 4. その他対応
 - **正式名称の決定とアプリアイコン整備**: 暫定名「sdedit」から正式なアプリ名称を決定し、あわせて各 OS 向けのアプリアイコンを刷新・対応します。
-- **ユーザー向け製品ページ・オンラインマニュアルの運用**: GitHub Pages 上で製品紹介ページと日英オンラインマニュアルを公開済み（[公開サイト](https://anonym-studio.github.io/sdedit/) / [公開方針](product_site_plan.md)）。機能追加に合わせて継続更新します。
+- **ユーザー向け製品ページ・オンラインマニュアルの運用**: GitHub Pages 上で製品紹介ページと日英オンラインマニュアルを公開済み（[公開サイト](https://anonym-studio.github.io/sdedit/) / [公開方針](process/product_site_plan.md)）。機能追加に合わせて継続更新します。
 - **品質と性能の検証**: 実機受け入れ確認（`RL-04`）および起動時間・メモリ消費の基準値計測（`RL-05`）。
 - **配布の改善**: 自動更新、パッケージマネージャー（Homebrew 等）からの配布。
 
@@ -372,15 +372,16 @@ npm run build:desktop  # リリースビルド（sdedit + wsctl）
 | M3 独自の価値 | 端末状態・フック・`wsctl` 権限・スキル配布、変更追跡とチェックポイント、コメント送り返し | 一部先行実装済み（AG-01〜05） |
 | M4 拡張と配布 | プラグインシステム、自動更新、パッケージ配布（オンラインマニュアルは公開済み） | 計画中 |
 
+- [文書の一覧](README.md) — 開発の文書の一覧と置き場所
 - [CHANGELOG.md](../CHANGELOG.md) — 版ごとの変更履歴
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — コントリビュート手順と開発規約
 - [AGENTS.md](../AGENTS.md) — AI エージェント・開発者共通の実装ルール
-- [product_site_plan.md](product_site_plan.md) — GitHub Pages 製品ページ・オンラインマニュアル（日英）の公開方針
+- [product_site_plan.md](process/product_site_plan.md) — GitHub Pages 製品ページ・オンラインマニュアル（日英）の公開方針
 - [status.md](status.md) — 現在の実装状況と未確認範囲
 - [roadmap.md](roadmap.md) — 今後の機能一覧と設計方針
-- [architecture.md](architecture.md) / [ipc_api.md](ipc_api.md) — 責務分担と IPC 契約
-- [requirements.md](requirements.md) / [design_decisions.md](design_decisions.md) — 要件と判断の背景
-- [acceptance_criteria.md](acceptance_criteria.md) / [test_plan.md](test_plan.md) — 受け入れ条件とテスト計画
+- [architecture.md](spec/architecture.md) / [ipc_api.md](spec/ipc_api.md) — 責務分担と IPC 契約
+- [requirements.md](spec/requirements.md) / [design_decisions.md](spec/design_decisions.md) — 要件と判断の背景
+- [acceptance_criteria.md](quality/acceptance_criteria.md) / [test_plan.md](quality/test_plan.md) — 受け入れ条件とテスト計画
 
 ## ライセンス
 

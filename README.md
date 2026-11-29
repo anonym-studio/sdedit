@@ -324,7 +324,7 @@ npm run build:desktop  # release build (sdedit and wsctl)
 
 - **Development**: after `npm run build`, run `cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol` (`npm run dev` serves the frontend only).
 - **Local macOS bundle**: `npm run bundle:macos` creates `src-tauri/target/release/bundle/macos/sdedit.app`. Without the signing variables it is ad hoc signed.
-  - **Signing and notarization**: put a “Developer ID Application” certificate in your keychain and set `APPLE_SIGNING_IDENTITY`. Notarization also needs `APPLE_API_ISSUER`, `APPLE_API_KEY`, and `APPLE_API_KEY_PATH`, and sends the app to Apple's notary service. Keep these values in a file outside the repository and do not commit them. For signing in releases, see [macOS signing and notarization](docs/release_signing.md) (Japanese).
+  - **Signing and notarization**: put a “Developer ID Application” certificate in your keychain and set `APPLE_SIGNING_IDENTITY`. Notarization also needs `APPLE_API_ISSUER`, `APPLE_API_KEY`, and `APPLE_API_KEY_PATH`, and sends the app to Apple's notary service. Keep these values in a file outside the repository and do not commit them. For signing in releases, see [macOS signing and notarization](docs/process/release_signing.md) (Japanese).
 
     ```sh
     source <signing environment file> && npm run bundle:macos
@@ -343,7 +343,7 @@ Bug reports, feature requests, and pull requests are accepted. See [CONTRIBUTING
 2. **Pull requests**:
    - Create a branch from `main`.
    - For a bug fix, add a failing test first. Run `npm run check` before opening the pull request.
-   - If you change IPC commands or events, update [docs/ipc_api.md](docs/ipc_api.md) too.
+   - If you change IPC commands or events, update [docs/spec/ipc_api.md](docs/spec/ipc_api.md) too.
 
 ---
 
@@ -355,7 +355,7 @@ Development continues in the areas below. See the [roadmap](docs/roadmap.md) (Ja
 - **Working with agents**: a timeline of agent changes with checkpoints and per-file restore that leave Git history untouched; a list of unreviewed changes and sending comments on diff or editor lines back to agents; a Git worktree per agent; project tasks linked to `Problems`.
 - **Plugins**: connecting the existing plugin boundary (permission checks and command registration) to app operations and events, with loading, isolation, permission prompts, and API versioning for external plugins.
 - **Platforms**: macOS (Apple Silicon) is the main development platform, so features, signing, and hands-on testing come to macOS first. Automated builds and tests run on all three OSes. Windows and Linux hands-on testing, installers, and OS-specific behavior (shell, IME, paths, windows) follow later.
-- **Other**: the final name and app icons; the website and manual ([site](https://anonym-studio.github.io/sdedit/), [policy](docs/product_site_plan.md)); acceptance checks on real machines (`RL-04`) and baseline startup time and memory (`RL-05`); automatic updates and package manager distribution such as Homebrew.
+- **Other**: the final name and app icons; the website and manual ([site](https://anonym-studio.github.io/sdedit/), [policy](docs/process/product_site_plan.md)); acceptance checks on real machines (`RL-04`) and baseline startup time and memory (`RL-05`); automatic updates and package manager distribution such as Homebrew.
 
 ---
 
@@ -374,13 +374,14 @@ The documents below are in Japanese.
 - [CHANGELOG.md](CHANGELOG.md): changes by version
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute
 - [AGENTS.md](AGENTS.md): rules shared by AI agents and developers
+- [docs/README.md](docs/README.md): index of the development documents
 - [docs/README_JA.md](docs/README_JA.md): this README in Japanese
-- [docs/product_site_plan.md](docs/product_site_plan.md): policy for the website and manual
+- [docs/process/product_site_plan.md](docs/process/product_site_plan.md): policy for the website and manual
 - [docs/status.md](docs/status.md): implementation status and unverified areas
 - [docs/roadmap.md](docs/roadmap.md): planned features and design direction
-- [docs/architecture.md](docs/architecture.md) / [docs/ipc_api.md](docs/ipc_api.md): responsibilities and the IPC contract
-- [docs/requirements.md](docs/requirements.md) / [docs/design_decisions.md](docs/design_decisions.md): requirements and decisions
-- [docs/acceptance_criteria.md](docs/acceptance_criteria.md) / [docs/test_plan.md](docs/test_plan.md): acceptance criteria and test plan
+- [docs/spec/architecture.md](docs/spec/architecture.md) / [docs/spec/ipc_api.md](docs/spec/ipc_api.md): responsibilities and the IPC contract
+- [docs/spec/requirements.md](docs/spec/requirements.md) / [docs/spec/design_decisions.md](docs/spec/design_decisions.md): requirements and decisions
+- [docs/quality/acceptance_criteria.md](docs/quality/acceptance_criteria.md) / [docs/quality/test_plan.md](docs/quality/test_plan.md): acceptance criteria and test plan
 
 ## License
 

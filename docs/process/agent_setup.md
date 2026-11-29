@@ -75,8 +75,8 @@ git worktree add ../sdedit-<作業名> -b <ブランチ名>
 残り:
 
 - Windows と Linux での `npm run check` は未実行。
-- CI（`.github/workflows/`）は個別のコマンドを実行している。`npm run check` への統一は、CI の不具合（[現状](status.md) の R3-1、R3-2）を直してから検討する。
-- 画面の自動テストは未整備（[テスト計画](test_plan.md) 7章）。
+- CI（`.github/workflows/`）は個別のコマンドを実行している。`npm run check` への統一は、CI の不具合（[現状](../status.md) の R3-1、R3-2）を直してから検討する。
+- 画面の自動テストは未整備（[テスト計画](../quality/test_plan.md) 7章）。
 
 ## 参考資料
 

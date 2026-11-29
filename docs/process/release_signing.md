@@ -1,6 +1,6 @@
 # macOS の署名と公証（リリース）
 
-リリース用ワークフロー（[release.yml](../.github/workflows/release.yml)）の `sign-macos` ジョブが、macOS のアプリを Developer ID で署名し、Apple の公証を受けてから公開します。ローカルのビルドは [README](README_JA.md#ソースからのビルドと開発) を参照してください。
+リリース用ワークフロー（[release.yml](../../.github/workflows/release.yml)）の `sign-macos` ジョブが、macOS のアプリを Developer ID で署名し、Apple の公証を受けてから公開します。ローカルのビルドは [README](../README_JA.md#ソースからのビルドと開発) を参照してください。
 
 **このリポジトリの状態（2026-11-28）:** 2章の設定は完了し、`v0.1.1`（Run `46141711971`）で Developer ID 署名・公証済みの初回リリースを公開しました。通常のリリースでは 4章の操作だけが必要です。2章は、鍵の入れ替えや別のリポジトリで設定する場合に使います。
 
@@ -9,7 +9,7 @@
 | ジョブ | 内容 | 署名の鍵 |
 | --- | --- | --- |
 | `build` | 3 OS の検証とビルド。macOS はアドホック署名の成果物 `unsigned-macos` を作る | 使わない |
-| `sign-macos` | [sign-macos.sh](../scripts/sign-macos.sh) で署名、公証、ステープルを行う。npm と cargo の依存コードは実行しない | Environment `release-signing` の承認後に使う |
+| `sign-macos` | [sign-macos.sh](../../scripts/sign-macos.sh) で署名、公証、ステープルを行う。npm と cargo の依存コードは実行しない | Environment `release-signing` の承認後に使う |
 | `publish` | 署名済みの成果物を公開する。`unsigned-macos` は公開しない | 使わない |
 
 シークレットが足りない、署名できない、公証が通らない場合は、`sign-macos` が失敗し、リリースは公開されません。
