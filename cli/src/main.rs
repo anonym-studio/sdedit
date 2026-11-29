@@ -193,7 +193,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 &pane,
                 &states,
                 std::time::Duration::from_secs(timeout_secs),
-                std::time::Duration::from_millis(100),
+                std::time::Duration::from_millis(500),
                 || {
                     let res = send_request(
                         &path,

@@ -241,14 +241,22 @@ pub(crate) fn resolve_sender_with_lookup(
 
 #[cfg(target_os = "macos")]
 fn parent_pid(pid: u32) -> Option<u32> {
-    let output = std::process::Command::new("/bin/ps")
-        .args(["-o", "ppid=", "-p", &pid.to_string()])
-        .output()
-        .ok()?;
-    if !output.status.success() {
+    let pid = libc::pid_t::try_from(pid).ok()?;
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let expected = std::mem::size_of::<libc::proc_bsdinfo>();
+    let bytes = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            i32::try_from(expected).ok()?,
+        )
+    };
+    if bytes != i32::try_from(expected).ok()? || info.pbi_pid != pid as u32 {
         return None;
     }
-    String::from_utf8_lossy(&output.stdout).trim().parse().ok()
+    (info.pbi_ppid > 0).then_some(info.pbi_ppid)
 }
 
 #[cfg(target_os = "linux")]
@@ -295,6 +303,15 @@ mod tests {
         assert_eq!(
             resolve_sender_with_lookup(999, &sessions, |pid| tree.get(&pid).copied()),
             None
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reads_parent_pid_from_proc_info() {
+        assert_eq!(
+            parent_pid(std::process::id()),
+            Some(unsafe { libc::getppid() } as u32)
         );
     }
 

@@ -9,6 +9,7 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 ### 変更
 
 - `wsctl list` の上限を256端末に、制御応答の上限を256 KiBに変更。`split` の起動待ちは新端末の `status` を使用。
+- macOS の `wsctl` 接続元確認で、親 PID の取得に外部の `ps` を起動しないよう変更。
 
 - README を英語にし、日本語版を [docs/README_JA.md](docs/README_JA.md) に分けて、相互に切り替えるリンクを追加。
 - README と製品サイトの特徴の説明を書き直し、エージェント用スキルの説明を追加。
