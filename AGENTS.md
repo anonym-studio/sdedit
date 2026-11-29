@@ -21,7 +21,7 @@ sdedit は、CLI ベースの AI エージェントを複数のターミナル�
 文書の一覧と置き場所は `docs/README.md` です。
 
 1. `docs/status.md` — 実装済みの機能、未解決の不具合、未確認の範囲
-   - 次の版（`v0.1.3`）の作業では、続けて `docs/plans/plan_v0.1.3.md` を読みます。対象、優先度、順序、公開の条件があります。同書は計画案のため、利用者が指示した項目（ID）だけを実装してください
+   - 次の版（`v0.1.4`）の作業では、続けて `docs/plans/plan_v0.1.4.md` を読みます。対象、優先度、順序、公開の条件があります。同書は計画案のため、利用者が指示した項目（ID）だけを実装してください
 2. `docs/spec/requirements.md` — 製品の範囲と設計原則
 3. `docs/roadmap.md` — 今後の機能とフェーズ。提案の段階のため、指示された項目（ID）だけを実装してください。M0 の不具合修正も、指示を受けてから着手します
 4. 変更内容に応じて `docs/spec/architecture.md`（責務分担）、`docs/spec/ipc_api.md`（データモデルと IPC）、`docs/spec/design_decisions.md`（判断の背景）、`docs/quality/acceptance_criteria.md` と `docs/quality/test_plan.md`（合格条件）
