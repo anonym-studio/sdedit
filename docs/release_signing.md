@@ -1,6 +1,6 @@
 # macOS の署名と公証（リリース）
 
-リリース用ワークフロー（[release.yml](../.github/workflows/release.yml)）の `sign-macos` ジョブが、macOS のアプリを Developer ID で署名し、Apple の公証を受けてから公開します。ローカルのビルドは [README](../README.md) を参照してください。
+リリース用ワークフロー（[release.yml](../.github/workflows/release.yml)）の `sign-macos` ジョブが、macOS のアプリを Developer ID で署名し、Apple の公証を受けてから公開します。ローカルのビルドは [README](README_JA.md#ソースからのビルドと開発) を参照してください。
 
 **このリポジトリの状態（2026-11-28）:** 2章の設定は完了し、`v0.1.1`（Run `46141711971`）で Developer ID 署名・公証済みの初回リリースを公開しました。通常のリリースでは 4章の操作だけが必要です。2章は、鍵の入れ替えや別のリポジトリで設定する場合に使います。
 

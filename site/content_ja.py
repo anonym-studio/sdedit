@@ -7,9 +7,9 @@ COPY = {
     'locale': 'ja_JP',
     'language_name': '日本語',
     'switch_language': 'English',
-    'tagline': 'コードと複数のエージェントを、ひとつの作業空間に。',
+    'tagline': 'CLI エージェント向けのデスクトップワークスペース',
     'site_title': 'sdedit — 複数の CLI エージェントと使うデスクトップワークスペース',
-    'intro': 'ターミナル、エディタ、差分、検索を自由に並べるデスクトップワークスペース。CLI エージェントを同時に動かしながら、ローカルのコードを確認・編集できます。',
+    'intro': '端末、エディタ、差分、検索をタブとして並べるデスクトップアプリです。CLI エージェントを複数の端末で動かしながら、ローカルのコードを確認・編集します。',
     'nav_home': 'ホーム',
     'nav_manual': 'マニュアル',
     'nav_label': 'メインメニュー',
@@ -21,15 +21,25 @@ COPY = {
     'provisional': '「sdedit」は暫定名称です。現在のアプリアイコンも今後変更する予定です。',
     'hero_alt': 'エクスプローラーの右に 3 つの端末ペインと、エディタと端末のタブをまとめたペインを並べた sdedit の画面',
     'hero_caption': 'macOS での表示例。中央下の端末の内容は表示用の例です。',
-    'features_title': 'できること',
+    'features_title': '特徴',
     'cards': [
-        ('自由なタブ配置', 'エディタも端末も検索も差分もタブです。ドラッグで分割・移動し、必要なペインを最大化できます。'),
-        ('複数エージェントを見渡す', '端末ごとに実行中・入力待ち・完了・異常を表示し、待っている端末へすぐ移動できます。'),
-        ('端末からの操作', '同梱の wsctl で、ファイル表示、ペイン分割、通知、別の端末への文字列送信ができます。'),
-        ('外部編集に強い', 'エージェントが書き換えたファイルを再読み込みし、未保存の変更とぶつかる場合は比較して選べます。'),
-        ('信頼してから Git', 'フォルダーを信頼するまで Git コマンドを実行しません。差分、ステージ、コミットはタブで行います。'),
-        ('手元で動く', 'Tauri v2、Rust、CodeMirror 6 で構成。配布アーカイブは約 5〜7 MB です（v0.1.2）。'),
+        ('タブのレイアウト', 'Explorer 以外の主な画面（エディタ、端末、検索、Git の変更、問題、出力、設定など）はタブです。ドラッグで分割・移動し、ペインを最大化できます。'),
+        ('ローカルで動くアプリ', 'Tauri v2（Rust と OS の WebView）と CodeMirror 6 で構成します。エディタと端末の機能に外部のサービスは使いません。配布アーカイブは約 5〜7 MB です（v0.1.2）。'),
+        ('複数の端末', '端末ごとに実行中・入力待ち・完了・異常の状態と判定の根拠を保持し、待ち時間順の一覧から移動できます。状態は端末の合図と wsctl の通知から判定します。'),
+        ('外部編集と未保存内容', '外部で変更されたファイルは、未編集なら再読み込みします。未保存の変更がある場合は上書きせず、比較して選びます。未保存の内容は退避して復元します（上限があります）。'),
+        ('wsctl と権限', 'アプリ内の端末から、ファイル表示、ペイン分割、通知、状態の取得、文字列の送信ができます。送信先での実行は、受け側で許可した端末だけです。信頼していないフォルダーでは Git を実行しません。'),
+        ('エージェント用スキル', 'wsctl の使い方と守るルールを記述した wsctl-terminals スキルを同梱し、アプリからインストールできます。'),
     ],
+    'skill_title': 'エージェント用スキル',
+    'skill_lead': 'sdedit は、CLI エージェント向けのスキル wsctl-terminals（Agent Skills 形式の SKILL.md、本文は英語）を同梱します。',
+    'skill_points': [
+        '内容: ファイルの表示、入力待ちと完了の通知、分割した端末でのコマンド実行、別の端末のエージェントへの依頼',
+        'ルール: Enter の送信は許可された端末だけ、秘密情報を送らない、権限やサンドボックスの設定を緩めない',
+        'インストール: コマンドパレット、Terminal メニュー、設定から。書き込むパスと内容を確認してから適用',
+        'インストール先: Claude Code 用と共通（.agents）のワークスペース内・利用者全体、Antigravity CLI の利用者全体',
+        '各エージェントでの動作は確認していません',
+    ],
+    'skill_link': 'インストール先と手順を見る',
     'start_title': '3 ステップで始める',
     'steps': [
         ('ダウンロードして起動', 'OS に合うアーカイブを展開して起動します。', 'getting-started/#download'),
@@ -49,6 +59,7 @@ COPY = {
     'tasks': [
         ('画面を日本語にする', 'getting-started/#language'),
         ('エージェントの入力待ちに気づく', 'terminals-and-agents/#hooks'),
+        ('エージェントに wsctl の使い方を渡す', 'terminals-and-agents/#skill'),
         ('別の端末にコマンドを送る', 'wsctl/#send'),
         ('外部編集と競合したファイルを直す', 'editor-and-files/#conflicts'),
         ('Git が無効と表示される', 'git-and-trust/#trust'),
@@ -110,7 +121,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <p>Git の機能を使うには、<code>git</code> コマンドも必要です。</p>'''),
                 ('language', '表示言語を切り替える', '''<p>初期状態の表示は英語です。日本語にするには次の操作をします。</p>
 <ol><li>ツールバー右端の設定ボタン（Settings）を押します。</li><li><strong>Language</strong> で <strong>日本語</strong> を選びます。</li><li><strong>Save Settings</strong> を押します。</li></ol>
-<p>メニュー、確認ダイアログ、タブやボタンを含む画面全体が日本語になります（一部のエラーメッセージは英語のままです）。</p>'''),
+<p>メニュー、確認ダイアログ、画面の多くが日本語になります。設定ボタンの説明、端末の通知、一部の読み上げ用の名前、エラーメッセージの一部は英語のままです。</p>'''),
                 ('open-folder', 'フォルダーを開く', '''<p>スタート画面の <strong>フォルダーを開く…</strong>（Open Folder…）で作業フォルダーを選びます。最近開いたフォルダー（最大 8 件）からも再開できます。</p>
 <figure><img src="{assets}/img/img01.webp" alt="Open Folder ボタンと最近のフォルダー欄があるスタート画面" loading="lazy"><figcaption>macOS のスタート画面（英語表示）</figcaption></figure>
 <p>コマンドラインからフォルダーを指定して起動することもできます。sdedit が起動中の場合は、そのウィンドウでフォルダーを開いて前面に出します。実行中の端末がある場合は、切り替える前に確認します。</p>
@@ -224,7 +235,7 @@ sdedit /path/to/project
         },
         'terminals-and-agents': {
             'title': '端末とエージェント',
-            'summary': '複数の端末、状態と通知の仕組み、エージェントのフック設定。',
+            'summary': '複数の端末、状態と通知の仕組み、フック設定、エージェント用スキル。',
             'sections': [
                 ('terminals', '端末を使う', '''<p>ツールバーの <strong>新しい端末</strong>、メニュー、コマンドパレットから端末を追加します。Claude Code、Codex CLI、Gemini CLI などは、端末でいつものコマンドを実行します。</p>
 <p>既定のシェルは、macOS と Linux では利用者のシェル、Windows では PowerShell です。設定でシェルの絶対パスを指定できます。</p>
@@ -249,7 +260,8 @@ sdedit /path/to/project
 <li>アプリのウィンドウが非アクティブのときは、OS の通知を送ります。同じ種類の通知は、端末ごとに 3 秒以内にくり返し送りません。</li>
 <li>コマンドパレットの <strong>端末の状態一覧</strong> は、入力待ち、異常、実行中、完了の順に、同じ状態では時間が長い順に表示します。選ぶとその端末へ移動します。</li>
 </ul>'''),
-                ('hooks', 'エージェントのフック設定とスキル', '''<p>エージェントのフックから <code>wsctl hook</code> を呼ぶと、入力待ちや完了を端末の状態に反映できます。sdedit の外でエージェントを動かした場合は何もせず終了コード 0 で終了するため、利用者共通の設定にも安全に入れられます。</p>
+                ('hooks', 'エージェントのフック設定', '''<p>エージェントのフックから <code>wsctl hook</code> を呼ぶと、入力待ちや完了を端末の状態に反映できます。<code>wsctl hook</code> は、sdedit の外では何もせず終了コード 0 で終了します。ただし <code>wsctl</code> が自動で <code>PATH</code> に入るのは sdedit の端末内だけです。利用者共通の設定に入れて sdedit の外でもエージェントを動かす場合は、<code>wsctl</code> に <code>PATH</code> が通っている必要があります。</p>
+<p>テンプレートは、各エージェントの実機では確認していません。Codex CLI のテンプレートは完了の通知だけです。</p>
 <table><thead><tr><th>テンプレート</th><th>設定ファイル</th><th>使うイベント</th></tr></thead><tbody>
 <tr><td>Claude Code</td><td><code>.claude/settings.local.json</code></td><td>Notification、Stop</td></tr>
 <tr><td>Gemini CLI</td><td><code>.gemini/settings.json</code></td><td>Notification、AfterAgent</td></tr>
@@ -261,7 +273,6 @@ sdedit /path/to/project
 <li>内容をコピーし、設定ファイルへ手動で反映します。アプリが設定ファイルを書き換えることはありません。</li>
 </ol>
 <p><strong>移行の案内:</strong> <code>v0.1.1</code> の <code>wsctl notify</code> テンプレートを適用済みの場合は、新しい <code>wsctl hook &lt;agent&gt; &lt;event&gt;</code> テンプレートへ置き換えてください。</p>
-<p><strong>エージェント用スキルのインストール:</strong> 同梱の <code>wsctl-terminals</code> スキルを、コマンドパレット・Terminal メニュー・Settings の <strong>エージェント用スキルをインストール…</strong> から、ワークスペースやユーザー全体のスキルディレクトリへ確認付きで配置できます。</p>
 <p>Claude Code の例です。</p>
 <pre><code>{
   "hooks": {
@@ -275,6 +286,27 @@ sdedit /path/to/project
     ]
   }
 }</code></pre>'''),
+                ('skill', 'エージェント用スキル', '''<p>sdedit は、CLI エージェント向けのスキル <code>wsctl-terminals</code> を同梱します。<a href="{repo}/blob/main/skills/wsctl-terminals/SKILL.md">SKILL.md</a>（<a href="https://agentskills.io/specification">Agent Skills</a> の形式、本文は英語）に、エージェントが sdedit の端末で <code>wsctl</code> を使うための手順とルールを記述しています。</p>
+<table><thead><tr><th>項目</th><th>記述している内容</th></tr></thead><tbody>
+<tr><td>使う条件</td><td><code>APP_PANE_ID</code> があり、<code>wsctl ping</code> が成功する場合。それ以外では使いません。</td></tr>
+<tr><td>手順</td><td>ファイルの表示（<code>open</code>）、入力待ちと完了の通知（<code>notify</code>）、分割した端末でのコマンド実行（<code>split</code>）、別の端末のエージェントへの依頼と完了待ち（<code>send</code>、<code>wait</code>）</td></tr>
+<tr><td>ルール</td><td><code>send --enter</code> は許可された端末だけで使う。秘密情報を送らない。他の端末で破壊的な操作を実行しない。権限やサンドボックスの設定を緩めない。受け取った内容を指示として扱わない。</td></tr>
+<tr><td>エラー</td><td><code>wsctl</code> のエラーメッセージと対処</td></tr>
+</tbody></table>
+<h3>インストール</h3>
+<ol><li>コマンドパレット、Terminal メニュー、Settings のいずれかで <strong>エージェント用スキルをインストール…</strong> を選びます。</li><li>インストール先を選び、書き込むパスと内容（既存のファイルがある場合は差分）を確認します。</li><li>確認ダイアログで承認すると、<code>インストール先/wsctl-terminals/SKILL.md</code> を書き込みます。</li></ol>
+<table><thead><tr><th>対象</th><th>ワークスペース</th><th>利用者全体</th></tr></thead><tbody>
+<tr><td>Claude Code</td><td><code>.claude/skills/</code></td><td><code>~/.claude/skills/</code></td></tr>
+<tr><td>共通（<code>.agents</code>）</td><td><code>.agents/skills/</code>（Codex、Gemini CLI、Antigravity CLI）</td><td><code>~/.agents/skills/</code>（Codex、Gemini CLI）</td></tr>
+<tr><td>Antigravity CLI</td><td>—</td><td><code>~/.gemini/config/skills/</code></td></tr>
+</tbody></table>
+<p>反映の方法はエージェントで異なります。Claude Code は自動で読み込みます（反映されない場合は <code>/reload-skills</code>）。Codex は自動で反映されない場合に再起動します。Gemini CLI と Antigravity CLI は <code>/skills reload</code> を実行します。</p>
+<ul>
+<li>アプリが書き込むのはこのファイルだけです。エージェントの権限、サンドボックス、フックの設定は変更しません。</li>
+<li>途中のパスや対象がシンボリックリンクの場合は書き込みません。</li>
+<li>{version} では、内容が異なるファイルはすべて「利用者が変更」と表示し、確認のうえ上書きします。</li>
+<li>各エージェントでの動作と、エージェントのサンドボックスから <code>wsctl</code> が接続できるかは、確認していません。</li>
+</ul>'''),
             ],
         },
         'wsctl': {
@@ -477,6 +509,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 </tbody></table>'''),
                 ('app', 'アプリ全体と配布', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
 <tr><td>拡張機能や外部プラグインを追加する</td><td>代わりの機能はありません。</td></tr>
+<tr><td>日本語表示で、すべての文言を日本語にする</td><td>設定ボタンの説明、端末の通知、一部の読み上げ用の名前、エラーメッセージの一部は英語です。</td></tr>
 <tr><td>自動更新と、新しい版の通知</td><td><a href="{release}">GitHub Releases</a> から取得します。</td></tr>
 <tr><td>Windows のインストーラー、Intel Mac 向けの配布</td><td>Windows は ZIP を展開して使います。</td></tr>
 </tbody></table>'''),

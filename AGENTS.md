@@ -94,7 +94,7 @@ cargo test --locked --manifest-path cli/Cargo.toml
 
 作業中の変更と検証記録はローカルに蓄積してください。コミットとプッシュは利用者の明示の指示があったときに行い、同じ作業に伴う再試行、検証結果、関連文書の更新をまとめてください。一時停止時は、再開に必要な検証結果と残作業を `docs/` に記録してください。
 
-コミットの件名は短く、変更内容が伝わるように書いてください。既存の履歴に合わせて、英語の命令形を使います。プルリクエストには変更内容と理由、実施した確認を記載し、関連する Issue があればリンクを付けてください。レイアウトや操作に影響する変更には、スクリーンショットまたは短い画面録画を添えてください。**追加開発・修正のプルリクエストを作成する前に、関連するドキュメント（`docs/`、`README.md`、`CHANGELOG.md`）および公開サイト原稿（`site/content_ja.py`・`site/content_en.py`）に更新漏れがないか必ず確認し、対応してください。**
+コミットの件名は短く、変更内容が伝わるように書いてください。既存の履歴に合わせて、英語の命令形を使います。プルリクエストには変更内容と理由、実施した確認を記載し、関連する Issue があればリンクを付けてください。レイアウトや操作に影響する変更には、スクリーンショットまたは短い画面録画を添えてください。**追加開発・修正のプルリクエストを作成する前に、関連するドキュメント（`docs/`、`README.md`、`docs/README_JA.md`、`CHANGELOG.md`）および公開サイト原稿（`site/content_ja.py`・`site/content_en.py`）に更新漏れがないか必ず確認し、対応してください。**
 
 記録する場所は次のとおりです。
 
@@ -105,4 +105,4 @@ cargo test --locked --manifest-path cli/Cargo.toml
 | 検証の結果 | `docs/test_results/YYYY-MM-DD_<OS>.md` |
 | コマンドとイベントの変更 | `docs/ipc_api.md` |
 | 利用者に影響する変更 | `CHANGELOG.md` の `Unreleased`（リリース時に版の見出しへ移す） |
-| 利用者向けの機能と操作 | `README.md` と、公開サイトの原稿 `site/content_ja.py`・`site/content_en.py`（日英を同時に更新し、`python3 site/build.py` で検査） |
+| 利用者向けの機能と操作 | `README.md`（英語）、`docs/README_JA.md`（日本語）、公開サイトの原稿 `site/content_ja.py`・`site/content_en.py`（日英を同時に更新し、`python3 site/build.py` で検査）。説明は事実を簡潔に書き、宣伝的な表現を避ける |
