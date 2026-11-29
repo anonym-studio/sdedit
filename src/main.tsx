@@ -1,4 +1,4 @@
-import { Braces, ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
+import { ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
@@ -25,6 +25,7 @@ import { getWorkspaceMenuContext, subscribeWorkspaceMenuContext } from './servic
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
+import appIcon from './assets/app-icon.png';
 import './style.css';
 
 type FileNode = { name: string; path: string; isDirectory: boolean };
@@ -772,7 +773,7 @@ function App() {
     <>
       <header className={window.__TAURI__ && /Mac/.test(navigator.platform) ? 'app-bar app-bar-macos' : 'app-bar'} data-tauri-drag-region>
         <div className="app-identity" data-tauri-drag-region>
-          <Braces data-tauri-drag-region className="app-mark" aria-hidden="true" />
+          <img data-tauri-drag-region className="app-mark" src={appIcon} alt="" draggable={false} />
           <strong data-tauri-drag-region>sdedit</strong>
           {root && <span data-tauri-drag-region className="app-project" title={root}>{rootName}</span>}
         </div>

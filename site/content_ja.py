@@ -18,7 +18,7 @@ COPY = {
     'download': '最新版をダウンロード',
     'read_manual': 'マニュアルを読む',
     'meta_line': '{version} · MIT License · macOS / Windows / Linux',
-    'provisional': '「sdedit」は暫定名称です。現在のアプリアイコンも今後変更する予定です。',
+    'provisional': '「sdedit」は暫定名称です。',
     'hero_alt': 'エクスプローラーの右に 3 つの端末ペインと、エディタと端末のタブをまとめたペインを並べた sdedit の画面',
     'hero_caption': 'macOS での表示例。中央下の端末の内容は表示用の例です。',
     'features_title': '特徴',

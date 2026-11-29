@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent
 OUT = ROOT / 'public'
 SITE = PRODUCT['site']
 BASE_PATH = urlsplit(SITE).path  # '/sdedit/'; only the 404 page needs absolute paths.
-SHARE_IMAGE = 'assets/img/img05.png'
+SHARE_IMAGE = 'assets/img/banner.png'
+SHARE_IMAGE_ALT = 'sdedit: A desktop workspace for CLI agents'
 DEFAULT_LANG = 'en'
 GTM_HEAD = '''<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M8988N7C"></script>
 <script>
@@ -83,9 +84,9 @@ def head(lang, title, description, path, alternates, root):
 <meta property="og:title" content="{escape(title)}"><meta property="og:description" content="{escape(description)}">
 <meta property="og:url" content="{SITE}{path}"><meta property="og:locale" content="{COPY[lang]['locale']}">
 <meta property="og:image" content="{SITE}{SHARE_IMAGE}"><meta property="og:image:width" content="{image_width}"><meta property="og:image:height" content="{image_height}">
-<meta property="og:image:alt" content="{escape(COPY[lang]['hero_alt'])}"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:alt" content="{escape(SHARE_IMAGE_ALT)}"><meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d171c">
-<link rel="stylesheet" href="{root}assets/style.css"><link rel="icon" href="{root}assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{root}assets/style.css"><link rel="icon" href="{root}assets/favicon.png" type="image/png"><link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
 {GTM_HEAD}'''
 
 
@@ -110,7 +111,7 @@ def page(lang, title, description, body, suffix):
     return f'''<!doctype html>
 <html lang="{lang}"><head>{head(lang, title, description, path, alternates, root)}
 </head><body><a class="skip" href="#main">{escape(c['skip'])}</a><header class="topbar"><div class="wrap bar">
-<a class="brand" href="{root}{lang}/"><span class="mark" aria-hidden="true">s</span>{PRODUCT['name']}<small>{escape(c['preview_badge'])}</small></a>
+<a class="brand" href="{root}{lang}/"><span class="mark" aria-hidden="true"></span>{PRODUCT['name']}<small>{escape(c['preview_badge'])}</small></a>
 <nav aria-label="{escape(c['nav_label'])}"><a href="{root}{lang}/"{home_current}>{escape(c['nav_home'])}</a><a href="{root}{lang}/manual/"{manual_current}>{escape(c['nav_manual'])}</a><a href="{PRODUCT['repo']}">GitHub</a><a class="language" href="{root}{other}/{suffix}" lang="{other}" hreflang="{other}">{escape(c['switch_language'])}</a></nav>
 </div></header><main id="main">{body}</main><footer><div class="wrap footer"><span>{PRODUCT['name']} · {escape(c['provisional'])}</span><nav aria-label="Project">{footer}</nav></div></footer></body></html>'''
 
@@ -216,7 +217,7 @@ def not_found_page():
     return f'''<!doctype html>
 <html lang="{DEFAULT_LANG}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>404 · {PRODUCT['name']}</title><meta name="robots" content="noindex"><meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="{BASE_PATH}assets/style.css"><link rel="icon" href="{BASE_PATH}assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{BASE_PATH}assets/style.css"><link rel="icon" href="{BASE_PATH}assets/favicon.png" type="image/png"><link rel="apple-touch-icon" href="{BASE_PATH}assets/apple-touch-icon.png">
 {GTM_HEAD}
 </head><body><main class="wrap manual-index"><h1>404</h1>{blocks}</main></body></html>'''
 

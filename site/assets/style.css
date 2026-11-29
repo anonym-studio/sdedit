@@ -71,7 +71,7 @@ h1, h2, h3 { line-height: 1.25; }
 .bar { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .brand { display: flex; align-items: center; gap: 9px; text-decoration: none; font-size: 1.2rem; font-weight: 800; letter-spacing: -.04em; }
 .brand small { font-size: .67rem; letter-spacing: .04em; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 30px; padding: 1px 7px; }
-.mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #102732; color: var(--mint); font-family: ui-monospace, monospace; font-size: 1.1rem; }
+.mark { width: 30px; height: 30px; background: url("favicon.png") center / contain no-repeat; }
 .bar nav { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
 .bar nav a { text-decoration: none; font-weight: 600; font-size: .92rem; padding: 4px 0; border-bottom: 2px solid transparent; }
 .bar nav a:hover { color: var(--accent); }

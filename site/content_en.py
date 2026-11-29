@@ -18,7 +18,7 @@ COPY = {
     'download': 'Download latest release',
     'read_manual': 'Read the manual',
     'meta_line': '{version} · MIT License · macOS / Windows / Linux',
-    'provisional': '“sdedit” is a provisional name. The current app icon will also change.',
+    'provisional': '“sdedit” is a provisional name.',
     'hero_alt': 'sdedit with Explorer, three terminal panes, and a pane of editor and terminal tabs',
     'hero_caption': 'Example on macOS. The text in the lower middle terminal is sample content.',
     'features_title': 'Features',

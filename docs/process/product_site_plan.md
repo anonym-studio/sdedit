@@ -57,7 +57,7 @@ GitHub Pages を使って **製品トップページ＋オンラインマニュ�
 - 「現在できないこと」は、サイトの `limitations` 章、トップページの要約（`limits_main`）、`README.md`（英語）、`docs/README_JA.md`（日本語）にある。機能を追加したら、同じ変更で該当する項目を外す。
 - 説明は事実を簡潔に書き、宣伝的な表現を避ける。確認していない動作は、確認していないと書く。
 - トップページの特徴（`cards`）は、README の「特徴」と内容をそろえる。
-- スクリーンショットは可逆の WebP（`cwebp -lossless`）を `site/assets/img/` に置く。共有時の画像（`img05.png`）だけは PNG も置く。
+- スクリーンショットは可逆の WebP（`cwebp -lossless`）を `site/assets/img/` に置く。共有時の画像（`banner.png`、1200×630）、ファビコン（`favicon.png`、96×96）、`apple-touch-icon.png`（180×180）は PNG を使う。
 
 ## 5. コンテンツ構成案
 
