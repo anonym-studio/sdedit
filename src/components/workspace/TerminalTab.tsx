@@ -1,4 +1,5 @@
-import { useDisplayLanguage } from '../../services/displayLanguage';
+import { getDisplayLanguage, useDisplayLanguage } from '../../services/displayLanguage';
+import { formatShortcut, getEffectiveShortcut, matchesAppShortcut, type AppCommandId } from '../../services/keybindingService';
 import { getSettings, subscribeSettings } from '../../services/settings';
 import { terminalThemes } from '../../services/editorThemes';
 import { findTerminalMatches, stepMatchIndex } from '../../services/terminalSearch';
@@ -15,7 +16,8 @@ import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/work
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
 import type { TerminalLifecycleState, TerminalStatusStore } from '../../services/terminalStatus';
-import type { TerminalColor } from '../../services/workspaceState';
+import { workspacePathContains, type TerminalColor } from '../../services/workspaceState';
+import type { WorksetVisibility } from '../../services/worksetModel';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
 export type TerminalLaunch = { program: string; args: string[] };
@@ -34,7 +36,7 @@ const emptyAttention = new Map<string, Attention>();
 const noAttention = () => emptyAttention;
 const noSubscription = () => () => {};
 
-export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; statuses?: TerminalStatusStore; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void }>) {
+export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; root?: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; statuses?: TerminalStatusStore; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void; worksetVisibility?: WorksetVisibility; startupDelayMs?: number; splitSelf?: (direction: 'right' | 'below') => void; closeSelf?: () => void }>) {
   const labels = useDisplayLanguage();
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
@@ -118,14 +120,17 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (!disposed) setError(errorMessage(error));
       });
     };
+    const isWorksetVisible = () => params.worksetVisibility?.isVisible() ?? true;
+    const isRenderedVisible = () => api.isVisible && isWorksetVisible();
     const initialSettings = getSettings();
     const defaultTerminalFont = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     const terminal = new Terminal({
       linkHandler: { activate: (event, url) => { if (event.metaKey || event.ctrlKey) openUrl(url); } },
-      cursorBlink: api.isVisible,
+      cursorBlink: isRenderedVisible(),
       fontSize: initialSettings.fontSize,
       fontFamily: initialSettings.terminalFontFamily || defaultTerminalFont,
       scrollback: initialSettings.scrollback,
+      overviewRuler: { width: 8 },
       theme: terminalThemes[initialSettings.theme] ?? terminalThemes.dark,
     });
     const fit = new FitAddon();
@@ -154,7 +159,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         // Keep xterm's default renderer when the WebView has no WebGL context.
       }
     }
-    updateRenderer(api.isVisible);
+    updateRenderer(isRenderedVisible());
 
     const sessionId = params.initialSessionId
       || Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('');
@@ -224,7 +229,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
 
     function acknowledge() {
-      if (api.isActive && api.isGroupActive && document.hasFocus()) params.attention?.set(api.id);
+      if (isRenderedVisible() && api.isActive && api.isGroupActive && document.hasFocus()) params.attention?.set(api.id);
     }
 
     function updateTitle() {
@@ -233,7 +238,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       if (api.title !== label) api.setTitle(label);
       params.statuses?.updateTitle(api.id, label);
       if (window.__TAURI__) {
-        void invoke('set_terminal_title', { sessionId, title: custom || label }).catch(() => undefined);
+        void invoke('set_terminal_title', { sessionId, title: label, isCustom: Boolean(custom) }).catch(() => undefined);
       }
       if (api.getParameters()?.restoreCwd !== terminalCwd) {
         api.updateParameters({ restoreCwd: terminalCwd });
@@ -242,14 +247,19 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     }
     updateTitleRef.current = updateTitle;
 
+    let lastBackgroundMetadata = 0;
     async function refreshMetadata() {
       if (!ready || disposed || exited || !api.isVisible || metadataPending) return;
+      const worksetVisible = isWorksetVisible();
+      const now = performance.now();
+      if (!worksetVisible && now - lastBackgroundMetadata < 5000) return;
       metadataPending = true;
-      const includeDetails = performance.now() >= nextDetails;
+      const includeDetails = worksetVisible && now >= nextDetails;
       const cwdHint = reportedCwd;
       try {
         const metadata = await invoke<PtyMetadata>('pty_metadata', { sessionId, includeDetails, reportedCwd: cwdHint });
         if (disposed || exited || cwdHint !== reportedCwd) return;
+        if (!worksetVisible) lastBackgroundMetadata = performance.now();
         if (includeDetails) {
           nextDetails = performance.now() + 5000;
           setDetails({ gitBranch: metadata.gitBranch, gitWorktree: metadata.gitWorktree, ports: metadata.ports });
@@ -378,29 +388,55 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         ['rose', labels.colorRose],
         ['purple', labels.colorPurple],
       ];
+      const currentColor = (api.getParameters()?.terminalColor ?? params.terminalColor ?? 'default') as TerminalColor;
+      const canRevealCwd = Boolean(terminalCwd && params.root && workspacePathContains(params.root, terminalCwd));
+      const mac = /Mac/.test(navigator.platform);
+      const keyFor = (id: AppCommandId) => formatShortcut(getEffectiveShortcut(id, mac), mac) ?? undefined;
       return [
-        { label: labels.findInTerminal, run: () => {
+        { id: 'terminal-find', label: labels.findInTerminal, shortcut: keyFor('terminal-find'), run: () => {
           setSearchOpen(true);
           requestAnimationFrame(() => searchInputRef.current?.focus());
         } },
-        { label: labels.renameTerminal, run: () => {
+        ...(params.splitSelf ? [
+          { id: 'split-right', label: labels['split-right'], shortcut: keyFor('split-right'), run: () => params.splitSelf?.('right') },
+          { id: 'split-below', label: labels['split-below'], shortcut: keyFor('split-below'), run: () => params.splitSelf?.('below') },
+        ] : []),
+        { type: 'separator', id: 'sep-edit' },
+        { id: 'copy-selection', label: labels.copySelection, disabled: !terminal.hasSelection(),
+          run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
+        { id: 'paste', label: labels.paste, disabled: !ready || exited,
+          run: () => void navigator.clipboard.readText().then(text => paste(text)).catch(error => setError(errorMessage(error))) },
+        { id: 'select-all', label: labels.selectAll, run: () => terminal.selectAll() },
+        { type: 'separator', id: 'sep-terminal-config' },
+        { id: 'rename-terminal', label: labels.renameTerminal, run: () => {
           setRenameDraft(customTitleRef.current);
           setRenameOpen(true);
           requestAnimationFrame(() => renameInputRef.current?.focus());
         } },
-        { label: allowEnterRef.current ? labels.revokeEnterSend : labels.allowEnterSend,
+        {
+          type: 'submenu',
+          id: 'terminal-color-menu',
+          label: labels.terminalColor,
+          items: colorOptions.map(([color, name]) => ({
+            id: `terminal-color-${color}`,
+            label: name,
+            checked: currentColor === color,
+            run: () => applyTerminalColor(color),
+          })),
+        },
+        { id: 'toggle-enter-send', label: allowEnterRef.current ? labels.revokeEnterSend : labels.allowEnterSend,
           disabled: exited,
           run: () => toggleAllowEnter() },
-        ...colorOptions.map(([color, name]) => ({
-          label: `${labels.terminalColor}: ${name}`,
-          run: () => applyTerminalColor(color),
-        })),
-        { label: labels.copySelection, disabled: !terminal.hasSelection(),
-          run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
-        { label: labels.paste, disabled: !ready || exited,
-          run: () => void navigator.clipboard.readText().then(text => paste(text)).catch(error => setError(errorMessage(error))) },
-        { label: labels.selectAll, run: () => terminal.selectAll() },
-        { label: labels.clearScrollback, run: () => terminal.clear() },
+        { type: 'separator', id: 'sep-paths' },
+        { id: 'copy-terminal-id', label: labels.copyTerminalId,
+          run: () => void copyText(sessionId).catch(error => setError(errorMessage(error))) },
+        { id: 'copy-cwd', label: labels.copyWorkingDirectory, disabled: !terminalCwd,
+          run: () => void copyText(terminalCwd).catch(error => setError(errorMessage(error))) },
+        { id: 'reveal-cwd', label: labels.revealWorkingDirectory, disabled: !canRevealCwd,
+          run: () => void invoke('fs_reveal_in_os', { path: terminalCwd }).catch(error => setError(errorMessage(error))) },
+        { type: 'separator', id: 'sep-danger' },
+        { id: 'clear-scrollback', label: labels.clearScrollback, run: () => terminal.clear() },
+        ...(params.closeSelf ? [{ id: 'close-terminal', label: labels.closeTerminal, run: () => params.closeSelf?.() }] : []),
       ];
     };
 
@@ -438,7 +474,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     const nativeDrop = window.__TAURI__ && getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (disposed) return;
-      if (payload.type === 'leave' || !api.isVisible) {
+      if (payload.type === 'leave' || !isRenderedVisible()) {
         clearDropTarget();
         return;
       }
@@ -467,7 +503,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     resize.observe(element);
     const controlNotice = window.__TAURI__ && listen<Attention & { pane: string }>(
       'control:terminal-notify', ({ payload }) => {
-        if (!disposed && payload.pane === sessionId) notify(payload.kind, payload.message || 'Terminal notification');
+        if (!disposed && payload.pane === sessionId) notify(payload.kind, payload.message || getDisplayLanguage().terminalNotification);
       },
     ).catch(() => undefined);
 
@@ -481,23 +517,23 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     ).catch(() => undefined);
 
     const subscriptions = [
-      terminal.onBell(() => notify('notice', 'Terminal bell')),
+      terminal.onBell(() => notify('notice', getDisplayLanguage().terminalBell)),
       terminal.parser.registerOscHandler(9, message => {
         if (message.startsWith('9;')) reportWindowsCwd(message.slice(2).replace(/^"(.*)"$/, '$1'));
-        else if (!message.startsWith('4;')) notify('notice', message.trim() || 'Terminal notification');
+        else if (!message.startsWith('4;')) notify('notice', message.trim() || getDisplayLanguage().terminalNotification);
         return true;
       }),
       terminal.parser.registerOscHandler(133, data => {
         const status = /^D;(\d+)(?:;|$)/.exec(data);
         if (status) {
           const code = Number(status[1]);
-          notify(code ? 'error' : 'completed', `Command exited with code ${code}`);
+          notify(code ? 'error' : 'completed', getDisplayLanguage().commandExitedWithCode.replace('{code}', String(code)));
         }
         return false;
       }),
       terminal.parser.registerOscHandler(777, data => {
         const [command, ...parts] = data.split(';');
-        if (command === 'notify') notify('notice', parts.filter(Boolean).join(' · ') || 'Terminal notification');
+        if (command === 'notify') notify('notice', parts.filter(Boolean).join(' · ') || getDisplayLanguage().terminalNotification);
         return true;
       }),
       terminalLinkProvider(terminal, target => {
@@ -552,13 +588,22 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         return true;
       }),
       api.onDidVisibilityChange(({ isVisible }) => {
-        updateRenderer(isVisible);
+        updateRenderer(isVisible && isWorksetVisible());
         if (isVisible) layout();
       }),
-      api.onDidFocusChange(event => { if (event.isFocused) { acknowledge(); terminal.focus(); } }),
+      api.onDidFocusChange(event => { if (event.isFocused && isWorksetVisible()) { acknowledge(); terminal.focus(); } }),
       api.onDidActiveChange(acknowledge),
       api.onDidActiveGroupChange(acknowledge),
     ];
+    const unsubscribeWorkset = params.worksetVisibility?.subscribe(() => {
+      const visible = isRenderedVisible();
+      updateRenderer(visible);
+      if (visible) {
+        layout();
+        acknowledge();
+        void refreshMetadata();
+      }
+    });
     const unsubscribeSettings = subscribeSettings(() => {
       const settings = getSettings();
       terminal.options.fontSize = settings.fontSize;
@@ -572,10 +617,19 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     element.addEventListener('dragover', onDragOver);
     element.addEventListener('dragleave', onDragLeave);
     element.addEventListener('drop', onDrop);
-    layout();
+    let startupTimer: number | undefined;
+    if (!isWorksetVisible() && params.startupDelayMs && params.startupDelayMs > 0) {
+      startupTimer = window.setTimeout(() => {
+        if (!disposed) layout();
+      }, params.startupDelayMs);
+    } else {
+      layout();
+    }
 
     return () => {
       disposed = true;
+      if (startupTimer !== undefined) window.clearTimeout(startupTimer);
+      unsubscribeWorkset?.();
       unsubscribeSettings();
       params.attention?.set(api.id);
       params.statuses?.remove(api.id);
@@ -596,9 +650,38 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     };
   }, [api, params.cwd, params.output, params.fallbackToRoot, params.persistLayout, params.openSource, params.attention, params.launch]);
 
+  useEffect(() => {
+    const onPanelAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ panelId?: string; action?: string }>).detail;
+      if (!detail || detail.panelId !== api.id || !(params.worksetVisibility?.isVisible() ?? true)) return;
+      switch (detail.action) {
+        case 'find':
+        case 'terminal-find':
+          setSearchOpen(true);
+          requestAnimationFrame(() => searchInputRef.current?.focus());
+          break;
+        case 'rename-terminal':
+          setRenameDraft(customTitleRef.current);
+          setRenameOpen(true);
+          requestAnimationFrame(() => renameInputRef.current?.focus());
+          break;
+        case 'clear-scrollback':
+          terminalRef.current?.clear();
+          break;
+        default:
+          if (detail.action?.startsWith('set-terminal-color:')) {
+            applyTerminalColor(detail.action.slice('set-terminal-color:'.length) as TerminalColor);
+          }
+          break;
+      }
+    };
+    window.addEventListener('sdedit:panel-action', onPanelAction);
+    return () => window.removeEventListener('sdedit:panel-action', onPanelAction);
+  }, [api.id]);
+
   return <div className="terminal-panel" data-attention={attention?.kind} onKeyDown={event => {
     const mac = /Mac/.test(navigator.platform);
-    if (mac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.code === 'KeyF') {
+    if (matchesAppShortcut(event.nativeEvent, 'terminal-find', mac)) {
       event.preventDefault();
       event.stopPropagation();
       setSearchOpen(true);
@@ -681,7 +764,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       </div>
     )}
     {(terminalStatus || allowEnter || details?.gitWorktree || details?.gitBranch || Boolean(details?.ports?.length)) &&
-      <div className="terminal-details" aria-label="Terminal details">
+      <div className="terminal-details" aria-label={labels.terminalDetails}>
         {terminalStatus && (
           <span
             className="terminal-state-badge"

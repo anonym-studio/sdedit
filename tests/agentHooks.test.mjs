@@ -69,3 +69,12 @@ test('agentHookTemplates includes Claude Code, Gemini CLI, and Codex CLI presets
   const ids = agentHookTemplates.map(item => item.id);
   assert.deepEqual(ids, ['claude-code', 'gemini-cli', 'codex-cli']);
 });
+
+test('hook templates disclose unverified agent behavior and the external PATH prerequisite (R2, R3)', () => {
+  for (const template of agentHookTemplates) {
+    assert.match(template.descriptionEn, /not verified/i);
+    assert.match(template.descriptionJa, /未確認/);
+    assert.match(template.descriptionEn, /PATH/);
+    assert.match(template.descriptionJa, /PATH/);
+  }
+});

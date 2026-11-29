@@ -10,8 +10,13 @@ use std::{
 };
 
 pub const SKILL_NAME: &str = "wsctl-terminals";
-pub const SKILL_VERSION: &str = "0.1.2";
 pub const BUNDLED_SKILL_MD: &str = include_str!("../../../skills/wsctl-terminals/SKILL.md");
+
+/// 以前の版に同梱していた SKILL.md の SHA-256 一覧（R4: 更新あり判定用）
+const KNOWN_PREVIOUS_SKILL_HASHES: &[&str] = &[
+    // v0.1.2 同梱版
+    "dad6d26a8ab2658c243d253f798179d722ec388c4badd2663c52afd0dcf01903",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,15 +149,27 @@ fn resolve_target<'a>(
     Ok((spec, base))
 }
 
+fn classify_skill_state(
+    existing: &str,
+    bundled: &str,
+    previous_hashes: &[&str],
+) -> SkillInstallState {
+    let existing_hash = sha256_hex(existing);
+    if existing_hash == sha256_hex(bundled) {
+        SkillInstallState::UpToDate
+    } else if previous_hashes.iter().any(|hash| *hash == existing_hash) {
+        SkillInstallState::Outdated
+    } else {
+        SkillInstallState::Modified
+    }
+}
+
 fn inspect_target(spec: &TargetSpec, base: &Path) -> Result<SkillTargetInfo, String> {
     let target_path = reject_symlinks(base, spec.segments)?;
     let (state, existing_content) = match fs::read_to_string(&target_path) {
         Ok(content) => {
-            let state = if sha256_hex(&content) == sha256_hex(BUNDLED_SKILL_MD) {
-                SkillInstallState::UpToDate
-            } else {
-                SkillInstallState::Modified
-            };
+            let state =
+                classify_skill_state(&content, BUNDLED_SKILL_MD, KNOWN_PREVIOUS_SKILL_HASHES);
             (state, Some(content))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -285,6 +302,27 @@ mod tests {
 
         // 不正なターゲット ID は拒否
         assert!(install("../evil", Some(&ws_root), Some(&home_root), true).is_err());
+    }
+
+    #[test]
+    fn classifies_up_to_date_outdated_and_modified_skills() {
+        let old_content = "# old bundled skill\n";
+        let old_hash = sha256_hex(old_content);
+        let new_content = "# new bundled skill\n";
+        let known = [old_hash.as_str()];
+
+        assert_eq!(
+            classify_skill_state(new_content, new_content, &known),
+            SkillInstallState::UpToDate
+        );
+        assert_eq!(
+            classify_skill_state(old_content, new_content, &known),
+            SkillInstallState::Outdated
+        );
+        assert_eq!(
+            classify_skill_state("# user custom edits\n", new_content, &known),
+            SkillInstallState::Modified
+        );
     }
 
     #[cfg(unix)]

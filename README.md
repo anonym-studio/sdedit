@@ -1,4 +1,4 @@
-<h1 align="center"><img src="assets/img/readme-header.svg" alt="sdedit: A desktop workspace for CLI agents" width="100%"></h1>
+<h1 align="center"><img src="assets/img/readme-header.png" alt="sdedit: A desktop workspace for CLI agents" width="100%"></h1>
 
 <p align="center"><strong>English</strong> | <a href="docs/README_JA.md">日本語</a></p>
 
@@ -17,7 +17,7 @@ sdedit is a desktop app for viewing, editing, and previewing code while CLI-base
 
 > **Status**: a prerelease published under the MIT License (latest: `v0.1.2`).
 > - **macOS signing**: signed with an Apple Developer ID and notarized since `v0.1.1` (`v0.1.0` is ad hoc signed).
-> - **Provisional name and icon**: “sdedit” is a provisional name. The final name and app icons for each OS are not decided yet.
+> - **Provisional name**: “sdedit” is a provisional name. The final name is not decided yet. The new app icon is included from `v0.1.3`.
 > - **Missing features**: some features common in editors are not available. See [Current limitations](#current-limitations).
 > - **Verification**: automated tests and builds for all three OSes passed for the `v0.1.2` release. Some manual checks on real desktops and performance measurements have not been done. See [the status document](docs/status.md) (Japanese).
 
@@ -355,7 +355,7 @@ Development continues in the areas below. See the [roadmap](docs/roadmap.md) (Ja
 - **Working with agents**: a timeline of agent changes with checkpoints and per-file restore that leave Git history untouched; a list of unreviewed changes and sending comments on diff or editor lines back to agents; a Git worktree per agent; project tasks linked to `Problems`.
 - **Plugins**: connecting the existing plugin boundary (permission checks and command registration) to app operations and events, with loading, isolation, permission prompts, and API versioning for external plugins.
 - **Platforms**: macOS (Apple Silicon) is the main development platform, so features, signing, and hands-on testing come to macOS first. Automated builds and tests run on all three OSes. Windows and Linux hands-on testing, installers, and OS-specific behavior (shell, IME, paths, windows) follow later.
-- **Other**: the final name and app icons; the website and manual ([site](https://anonym-studio.github.io/sdedit/), [policy](docs/process/product_site_plan.md)); acceptance checks on real machines (`RL-04`) and baseline startup time and memory (`RL-05`); automatic updates and package manager distribution such as Homebrew.
+- **Other**: the final name; the website and manual ([site](https://anonym-studio.github.io/sdedit/), [policy](docs/process/product_site_plan.md)); acceptance checks on real machines (`RL-04`) and baseline startup time and memory (`RL-05`); automatic updates and package manager distribution such as Homebrew.
 
 ---
 

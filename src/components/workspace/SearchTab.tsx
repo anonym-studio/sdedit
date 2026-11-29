@@ -4,6 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import type { WorkspaceEditFile } from '../../services/languageProtocol';
 import { errorMessage, invoke } from '../../services/tauriBridge';
+import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 
 export type SearchMatch = {
   path: string;
@@ -16,10 +17,11 @@ export type SearchMatch = {
 
 type SearchResult = { matches: SearchMatch[]; truncated: boolean; replacements: WorkspaceEditFile[] };
 
-export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (match: SearchMatch) => void; applyReplacements(files: WorkspaceEditFile[]): Promise<void> }>) {
+export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (match: SearchMatch) => void; openMatchToSide?: (match: SearchMatch) => void; applyReplacements(files: WorkspaceEditFile[]): Promise<void>; initialInclude?: string }>) {
   const labels = useDisplayLanguage();
   const input = useRef<HTMLInputElement>(null);
   const request = useRef(0);
+  const [context, setContext] = useState<ContextMenuState>();
   const [query, setQuery] = useState('');
   const [replace, setReplace] = useState(false);
   const [replacement, setReplacement] = useState('');
@@ -28,7 +30,7 @@ export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (mat
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [isRegex, setIsRegex] = useState(false);
-  const [include, setInclude] = useState('');
+  const [include, setInclude] = useState(params.initialInclude ?? '');
   const [exclude, setExclude] = useState('');
   const [result, setResult] = useState<SearchResult>();
   const [busy, setBusy] = useState(false);
@@ -36,8 +38,15 @@ export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (mat
 
   useEffect(() => {
     const focus = api.onDidFocusChange(event => { if (event.isFocused) input.current?.focus(); });
+    const paramSub = api.onDidParametersChange(() => {
+      const nextInclude = api.getParameters()?.initialInclude;
+      if (typeof nextInclude === 'string') {
+        setInclude(nextInclude);
+        input.current?.focus();
+      }
+    });
     if (api.isActive) input.current?.focus();
-    return () => { focus.dispose(); request.current += 1; };
+    return () => { focus.dispose(); paramSub.dispose(); request.current += 1; };
   }, [api]);
 
   function clearResult() {
@@ -145,7 +154,17 @@ export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (mat
             </summary>
             <ol>
               {matches.map(match => <li key={`${match.path}:${match.line}:${match.column}`}>
-                <button onClick={() => params.openMatch(match)} title={`${match.relativePath}:${match.line}:${match.column}`}>
+                <button
+                  onClick={() => params.openMatch(match)}
+                  title={`${match.relativePath}:${match.line}:${match.column}`}
+                  onContextMenu={event => setContext(menuAt(event, [
+                    { id: 'open-match', label: labels.openFileItem, run: () => params.openMatch(match) },
+                    ...(params.openMatchToSide ? [{ id: 'open-match-side', label: labels.openToSide, run: () => params.openMatchToSide?.(match) }] : []),
+                    { type: 'separator', id: 'sep-copy' },
+                    { id: 'copy-path-line', label: labels.copyPathWithLine, run: () => void copyText(`${match.relativePath}:${match.line}`).catch(err => setError(errorMessage(err))) },
+                    { id: 'copy-content', label: labels.copyContent, run: () => void copyText(match.text).catch(err => setError(errorMessage(err))) },
+                  ]))}
+                >
                   <strong>{match.line}:{match.column}</strong>
                   <code>{match.text}</code>
                   {match.replacement && <code className="search-replacement-preview">
@@ -158,5 +177,6 @@ export function SearchTab({ api, params }: IDockviewPanelProps<{ openMatch: (mat
         ))}
       </div>
     </>}
+    {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
   </section>;
 }

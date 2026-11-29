@@ -38,14 +38,12 @@ type TerminalStatusEntry = {
 
 ### 1.3 ワークスペースの保存
 
-配置は WebView のローカルストレージに、キー `sdedit.workspace.v1:<ルートパス>` で保存します（`src/services/workspaceState.ts`）。復元時は `initialCwd` で新しいシェルを起動し、使えない場合はワークスペースのルートを使います。
+配置は WebView のローカルストレージに、版 2 キー `sdedit.workspace.v2:<ルートパス>` でタブグループ（`worksets`）ごとに保存します（`src/services/workspaceState.ts`）。版 2 がない場合は従来の版 1 キー `sdedit.workspace.v1:<ルートパス>` を 1 グループとして読み込み、版 1 データは残します。破損したグループがある場合はそのグループだけを初期化し、他のグループは復元します。復元時は `initialCwd` で新しいシェルを起動し、使えない場合はワークスペースのルートを使います。
 
 ```typescript
-type SavedWorkspace = {
-  version: 1;
-  rootPath: string;
-  sidebarVisible: boolean;
-  sidebarWidth: number;
+type SavedWorkset = {
+  id: string;
+  name: string;
   dockviewLayout: unknown; // Dockview の直列化。パネルの params は保存しない
   tabs: Array<{
     id: string;
@@ -53,8 +51,20 @@ type SavedWorkspace = {
     title: string;
     isPinned: boolean;
     filePath?: string;     // editor
+    isUntitled?: boolean;  // editor
     initialCwd?: string;   // terminal
+    customTitle?: string;  // terminal
+    terminalColor?: string;// terminal
   }>;
+};
+
+type SavedWorkspaceV2 = {
+  version: 2;
+  rootPath: string;
+  sidebarVisible: boolean;
+  sidebarWidth: number;
+  activeWorksetId: string;
+  worksets: SavedWorkset[];
 };
 ```
 
@@ -79,15 +89,19 @@ type SavedWorkspace = {
 | `open_workspace_path` | `{ path }` | `string \| null` | 指定パスの既存ディレクトリをワークスペースとして開く（最近のフォルダー一覧等から使用）。切り替え時に旧ルートの PTY を終了し、監視対象を更新する |
 | `get_app_info` | `{}` | `{ version, os, arch, logPath }` | アプリのバージョン・OS・アーキテクチャ・エラーログ保存先を返す |
 | `log_client_error` | `{ source, message }` | `string` | 画面の未捕捉例外をサニタイズしてアプリログファイルへ追記（1 MiB でローテーション）し、ログパスを返す |
+| `reveal_error_log` | `{}` | `void` | アプリのエラーログファイル（未作成時はログディレクトリを作成してその場所）を OS のファイルマネージャーで表示する（MN1） |
 | `set_display_language` | `{ language }` | `void` | 表示言語（`en` / `ja`）を Rust 側へ反映し、ネイティブメニューと確認ダイアログの文言を切り替える（ST-03） |
+| `set_recent_folders` | `{ folders }` | `void` | 最近開いたフォルダー一覧（最大8件）を Rust 側へ反映し、ネイティブメニューの「最近開いたフォルダー」子メニューを更新する（MN1） |
+| `set_menu_state` | `{ state }` | `void` | フォルダー・アクティブタブ・言語機能・トグル設定（エクスプローラー、ステータスバー、折り返し、空白、インデントガイド）の状態を Rust 側へ同期し、変化時にネイティブメニューの有効／無効とチェック表示を更新する（MN2） |
 | `set_terminal_control_enabled` | `{ enabled }` | `void` | `wsctl` による端末間操作（`list` / `split` / `send`）の有効・無効を切り替える（AG-05） |
 | `set_terminal_allow_enter` | `{ sessionId, allow }` | `void` | 指定端末タブへの `wsctl send --enter` 許可を切り替える（保存せず、終了・再起動で解除）（AG-05） |
-| `set_terminal_title` | `{ sessionId, title }` | `void` | `wsctl list` および `wsctl send --to` 用のタブ名を Rust 側へ同期する（AG-04） |
+| `set_terminal_title` | `{ sessionId, title, isCustom }` | `void` | タブ名と利用者が付けた名前かどうかを Rust 側へ同期する。`list` はどちらも表示し、`send --to` は利用者が付けた名前だけを対象にする（C1） |
 | `set_terminal_status` | `{ sessionId, state }` | `void` | `wsctl list` / `status` / `wait` 用の端末状態（`running` / `waiting` / `completed` / `error`）を Rust 側へ同期する（判定根拠は送らない）（A1） |
 | `take_initial_workspace` | `{}` | `string \| null` | コマンドライン引数で渡された初期ワークスペースディレクトリを一度だけ取得する |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
 | `confirm_terminal_close` | `{ sessionId }` | `boolean` | 実行中の端末を閉じる場合に確認を表示する。終了済みの端末は true を返す |
+| `confirm_workset_close` | `{ name, tabCount, pinnedCount }` | `boolean` | タブがあるタブグループを閉じる前に確認を表示する（ピン留め件数を含む）（TG1） |
 | `normalize_terminal_drop_paths` | `{ paths }` | `string[]` | Windows のドロップパスを、解決先が同じ場合に通常形式へ変換する |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
 | `fs_read_file` | `{ path }` | `{ content, revision, readOnly, totalBytes, truncated }` | テキストファイル内容の取得。1 MiB を超える UTF-8 ファイルは先頭 1 MiB までを `readOnly: true, truncated: true` で返す |

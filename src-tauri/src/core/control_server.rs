@@ -1,4 +1,4 @@
-use sdedit_control::{read_message, write_message, Request, Response};
+use sdedit_control::{read_message, write_response, Request, Response};
 use std::{
     io::{self, Read},
     os::unix::{
@@ -130,7 +130,7 @@ fn serve(
         Ok(request) => handle(request, peer),
         Err(error) => Response::err(error.to_string()),
     };
-    write_message(&mut stream, &response)
+    write_response(&mut stream, &response)
 }
 
 struct DeadlineReader<'a> {
@@ -175,7 +175,7 @@ mod tests {
 
         let mut next = UnixStream::connect(server.socket_path()).unwrap();
         next.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        write_message(&mut next, &Request::Ping).unwrap();
+        sdedit_control::write_message(&mut next, &Request::Ping).unwrap();
         assert!(read_message::<Response>(next).unwrap().error.is_none());
     }
 

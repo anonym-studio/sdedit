@@ -2,13 +2,28 @@ import { useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import rehypeSlug from 'rehype-slug';
 import remarkGfm from 'remark-gfm';
+import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage, invoke } from '../../services/tauriBridge';
+import { ContextMenu, copyText, menuAt, selectElementContents, type ContextMenuState } from './ContextMenu';
 
 export default function MarkdownPreview({ content }: { content: string }) {
+  const labels = useDisplayLanguage();
   const [linkError, setLinkError] = useState<string>();
+  const [context, setContext] = useState<ContextMenuState>();
   const previewHost = useRef<HTMLDivElement>(null);
   return (
-    <div className="markdown-preview" tabIndex={0} ref={previewHost}>
+    <div
+      className="markdown-preview"
+      tabIndex={0}
+      ref={previewHost}
+      onContextMenu={event => {
+        const selectedText = window.getSelection()?.toString() ?? '';
+        setContext(menuAt(event, [
+          { id: 'copy', label: labels.copy, disabled: !selectedText, run: () => void copyText(selectedText).catch(error => setLinkError(errorMessage(error))) },
+          { id: 'select-all', label: labels.selectAll, run: () => selectElementContents(previewHost.current) },
+        ]));
+      }}
+    >
       {linkError && <p role="alert">{linkError}</p>}
       <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeSlug, { prefix: 'md-' }]]}
         components={{
@@ -33,6 +48,7 @@ export default function MarkdownPreview({ content }: { content: string }) {
         }}>
         {content}
       </Markdown>
+      {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
     </div>
   );
 }

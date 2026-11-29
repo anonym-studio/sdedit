@@ -1,17 +1,18 @@
-import { adjacentTabIndex, canHandleKey, matchesCommandShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut } from '../../services/keybindingService';
+import { adjacentTabIndex, ariaShortcut, ariaShortcuts, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut, matchWorksetShortcut, shortcutGroupTooltip, shortcutTooltip, subscribeShortcuts, type AppCommandId } from '../../services/keybindingService';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { clearEditorConfigCache } from '../../services/editorConfig';
 import { NavigationHistory } from '../../services/navigationHistory';
 import { getSettings } from '../../services/settings';
 import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
-import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Search, Settings2, SquareTerminal } from 'lucide-react';
-import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
+import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Plus, Search, Settings2, SquareTerminal } from 'lucide-react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type MouseEvent, type Ref } from 'react';
 import {
   DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
   type IDockviewPanelHeaderProps,
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
+import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { TerminalAttention } from '../../services/terminalAttention';
 import { TerminalStatusStore } from '../../services/terminalStatus';
 import { WorkspaceOutput } from '../../services/workspaceOutput';
@@ -20,9 +21,19 @@ import type { TerminalLaunch } from './TerminalTab';
 import type { EditorParams } from './EditorTab';
 import { parentPath } from '../../services/filePaths';
 import type { RenamePlan } from '../../services/languageProtocol';
-import { readWorkspaceState, workspacePathContains, writeWorkspaceState } from '../../services/workspaceState';
+import { readWorkspaceWorksets, workspacePathContains, writeWorkspaceWorksets, type SavedWorkset } from '../../services/workspaceState';
+import {
+  adjacentWorksetId,
+  nextActiveWorksetAfterRemove,
+  nextWorksetName,
+  normalizeWorksetName,
+  reorderWorksets,
+  WorksetVisibility,
+} from '../../services/worksetModel';
 import { WorkspaceLanguageService } from '../../services/languageService';
 import { clearActiveEditorStatus } from '../../services/statusBarStore';
+import { updateWorkspaceMenuContext } from '../../services/menuStateStore';
+import { isTypeScriptOrJavaScript } from '../../services/languageProtocol';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
 import { readHotExitDraft } from '../../services/hotExit';
@@ -36,6 +47,9 @@ type Direction = 'left' | 'right' | 'above' | 'below';
 
 export type WorkspaceHandle = {
   openFile(file: File, preview?: boolean, location?: { line: number; column: number }): void;
+  openFileToSide(file: File): void;
+  openTerminalIn(cwd: string): void;
+  searchInFolder(includePattern: string): void;
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
   renamePath(oldPath: string, newPath: string): void;
@@ -57,7 +71,7 @@ function FileTab(props: IDockviewPanelHeaderProps<EditorParams & { attention?: T
   if (props.params.attention) return <AttentionTab {...props} store={props.params.attention} />;
   return props.params.file
     ? <OpenFileTab {...props} file={props.params.file} />
-    : <DockviewDefaultTab {...props} data-pinned={pinned} closeActionOverride={() => void closePanel(props.api, props.containerApi)} />;
+    : <DockviewDefaultTab {...props} data-panel-id={props.api.id} data-pinned={pinned} closeActionOverride={() => void closePanel(props.api, props.containerApi)} />;
 }
 
 function useTerminalColor({ api, containerApi }: IDockviewPanelHeaderProps) {
@@ -70,7 +84,7 @@ function useTerminalColor({ api, containerApi }: IDockviewPanelHeaderProps) {
 function AttentionTab({ store, ...props }: IDockviewPanelHeaderProps & { store: TerminalAttention }) {
   const attention = useSyncExternalStore(store.subscribe, store.getSnapshot).get(props.api.id);
   const color = useTerminalColor(props);
-  return <DockviewDefaultTab {...props} data-pinned={usePinned(props)} data-terminal-color={color} closeActionOverride={() => void closePanel(props.api, props.containerApi)}
+  return <DockviewDefaultTab {...props} data-panel-id={props.api.id} data-pinned={usePinned(props)} data-terminal-color={color} closeActionOverride={() => void closePanel(props.api, props.containerApi)}
     data-attention={attention?.kind} title={attention?.message}
     aria-label={attention ? `${props.api.title ?? 'Terminal'} · ${attention.message}` : undefined} />;
 }
@@ -79,13 +93,29 @@ type ClosedTab = { kind: string; file?: File; cwd?: string; pinned: boolean };
 const recentlyClosed = new Map<string, ClosedTab[]>();
 
 const closingPanels = new WeakSet<IDockviewPanelHeaderProps['api']>();
+const registeredDockApis = new Set<DockviewApi>();
 
-async function closePanel(api: IDockviewPanelHeaderProps['api'], container: DockviewApi, file?: EditorDocument) {
+async function closePanel(
+  api: IDockviewPanelHeaderProps['api'],
+  container: DockviewApi,
+  file?: EditorDocument,
+  allContainers?: Iterable<DockviewApi>,
+) {
   if (closingPanels.has(api)) return false;
   closingPanels.add(api);
   try {
-    const views = file ? container.panels.filter(panel => panel.params?.file === file) : [];
-    if (file && views.length <= 1 && !await file.confirmClose()) return false;
+    let viewCount = 0;
+    if (file) {
+      const containers = allContainers
+        ? [...allContainers]
+        : registeredDockApis.size > 0
+          ? [...registeredDockApis]
+          : [container];
+      for (const dock of containers) {
+        viewCount += dock.panels.filter(panel => panel.params?.file === file).length;
+      }
+    }
+    if (file && viewCount <= 1 && !await file.confirmClose()) return false;
     const sessionId = api.getParameters()?.sessionId;
     if (sessionId && !await invoke<boolean>('confirm_terminal_close', { sessionId })) return false;
     const panel = container.getPanel(api.id);
@@ -121,7 +151,7 @@ function OpenFileTab(props: IDockviewPanelHeaderProps<EditorParams> & { file: Ed
     api.setTitle(dirty ? `● ${currentName}` : currentName);
     if (dirty && rest.params.preview) api.updateParameters({ preview: false });
   }, [api, dirty, currentName, file.path, rest.params.path, rest.params.name, rest.params.preview]);
-  return <DockviewDefaultTab {...rest} data-pinned={usePinned(props)} data-preview={rest.params.preview && !dirty}
+  return <DockviewDefaultTab {...rest} data-panel-id={api.id} data-pinned={usePinned(props)} data-preview={rest.params.preview && !dirty}
     onDoubleClick={() => api.updateParameters({ preview: false })}
     api={api} containerApi={containerApi} closeActionOverride={() => void closePanel(api, containerApi, file)} />;
 }
@@ -150,32 +180,94 @@ const components = {
 };
 
 const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
+const splitShortcutIds = ['split-left', 'split-right', 'split-above', 'split-below'] as const;
 
-export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder, openRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
+type WorksetRuntime = {
+  id: string;
+  name: string;
+  visibility: WorksetVisibility;
+  initialSaved?: SavedWorkset;
+  startupOrder: number;
+};
+
+export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQuickly, chooseFolder, openRecentFolder, removeRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
   root?: string;
   openQuickly: () => void;
   chooseFolder: () => void;
   openRecentFolder?: (path: string) => void;
+  removeRecentFolder?: (path: string) => void;
   recentFolders?: string[];
   choosing: boolean;
   sidebarVisible: boolean;
   sidebarWidth: number;
   toggleSidebar?: () => void;
+  onRevealInExplorer?: (path: string) => void;
 }) {
   const labels = useDisplayLanguage();
-  const [api, setApi] = useState<DockviewApi>();
+  const mac = /Mac/.test(navigator.platform);
+  useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
+
+  const initialState = useMemo(() => {
+    const saved = root ? readWorkspaceWorksets(root, labels.tabGroupPrefix) : undefined;
+    if (saved && saved.worksets.length > 0) {
+      let bgOrder = 0;
+      const list: WorksetRuntime[] = saved.worksets.map(entry => {
+        const active = entry.id === saved.activeWorksetId;
+        return {
+          id: entry.id,
+          name: entry.name,
+          visibility: new WorksetVisibility(active),
+          initialSaved: entry,
+          startupOrder: active ? 0 : ++bgOrder,
+        };
+      });
+      return { worksets: list, activeId: saved.activeWorksetId };
+    }
+    const id = 'ws-1';
+    return {
+      worksets: [{ id, name: `${labels.tabGroupPrefix} 1`, visibility: new WorksetVisibility(true), startupOrder: 0 }],
+      activeId: id,
+    };
+  }, [root]);
+
+  const [worksets, setWorksets] = useState<WorksetRuntime[]>(() => initialState.worksets);
+  const [activeWorksetId, setActiveWorksetId] = useState<string>(() => initialState.activeId);
+  const [renamingWorksetId, setRenamingWorksetId] = useState<string>();
+  const [renameDraft, setRenameDraft] = useState('');
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [switcherQuery, setSwitcherQuery] = useState('');
+  const [switcherActive, setSwitcherActive] = useState(0);
+  const switcherDialogRef = useRef<HTMLDialogElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const [apiReadyVersion, setApiReadyVersion] = useState(0);
+  const [badgeTick, setBadgeTick] = useState(0);
   const [hasPanel, setHasPanel] = useState(false);
   const [maximized, setMaximized] = useState(false);
+  const [tabContext, setTabContext] = useState<ContextMenuState>();
+
+  const worksetsRef = useRef(worksets);
+  worksetsRef.current = worksets;
+  const activeWorksetIdRef = useRef(activeWorksetId);
+  activeWorksetIdRef.current = activeWorksetId;
+  const apisRef = useRef(new Map<string, DockviewApi>());
+  const disposersRef = useRef(new Map<string, () => void>());
+  const restoredWorksetsRef = useRef(new Set<string>());
+  const sharedDocumentsRef = useRef(new Map<string, EditorDocument>());
+  const worksetSeqRef = useRef(initialState.worksets.length);
+  const saveTimerRef = useRef<number | undefined>(undefined);
   const nextId = useRef(0);
   const controlEditorGroups = useRef(new Map<string, string>());
-  const restored = useRef(false);
   const sidebarState = useRef({ sidebarVisible, sidebarWidth });
   useEffect(() => { sidebarState.current = { sidebarVisible, sidebarWidth }; }, [sidebarVisible, sidebarWidth]);
+
+  const api = apisRef.current.get(activeWorksetId);
+  const activeWorkset = worksets.find(item => item.id === activeWorksetId) ?? worksets[0];
 
   const attention = useMemo(() => new TerminalAttention(), []);
   const terminalStatuses = useMemo(() => new TerminalStatusStore(), [root]);
   const unread = useSyncExternalStore(attention.subscribe, attention.getSnapshot);
+  const statusList = useSyncExternalStore(terminalStatuses.subscribe, terminalStatuses.getSnapshot);
   const output = useMemo(() => new WorkspaceOutput(), []);
   const history = useMemo(() => new NavigationHistory(), [root]);
   useEffect(() => {
@@ -183,77 +275,216 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     return () => output.dispose();
   }, [output, root]);
 
+  function allApis(): DockviewApi[] {
+    const list: DockviewApi[] = [];
+    for (const item of worksetsRef.current) {
+      const dock = apisRef.current.get(item.id);
+      if (dock) list.push(dock);
+    }
+    return list;
+  }
+
+  function activeApi(): DockviewApi | undefined {
+    return apisRef.current.get(activeWorksetIdRef.current);
+  }
+
+  function findPanelOwner(predicate: (panel: DockviewApi['panels'][number]) => boolean) {
+    for (const item of worksetsRef.current) {
+      const dock = apisRef.current.get(item.id);
+      if (!dock) continue;
+      const panel = dock.panels.find(predicate);
+      if (panel) return { workset: item, api: dock, panel };
+    }
+    return undefined;
+  }
+
+  function openDocuments() {
+    const files = new Set<EditorDocument>();
+    for (const dock of allApis()) {
+      for (const panel of dock.panels) {
+        if (panel.params?.file) files.add(panel.params.file);
+      }
+    }
+    return files;
+  }
+
   const editorDocuments = useRef<() => Iterable<EditorDocument>>(() => []);
   const languageService = useMemo(() =>
     root ? new WorkspaceLanguageService(root, () => editorDocuments.current()) : undefined, [root]);
-  useEffect(() => { editorDocuments.current = openDocuments; }, [api]);
+  useEffect(() => { editorDocuments.current = openDocuments; }, [apiReadyVersion, worksets]);
   useEffect(() => () => languageService?.dispose(), [languageService]);
 
   useEffect(() => {
-    if (!api) return;
-    return () => { recentlyClosed.delete(api.id); };
-  }, [api]);
-
-  function onReady(event: DockviewReadyEvent) {
-    setApi(event.api);
-  }
+    const docs = [...openDocuments()];
+    const unsubs = docs.map(doc => doc.subscribe(() => setBadgeTick(n => n + 1)));
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+  }, [apiReadyVersion, badgeTick, worksets]);
 
   useEffect(() => {
-    if (!api) return;
-    const active = api.onDidActivePanelChange(panel => {
-      setHasPanel(Boolean(panel));
-      if (!api.activePanel || api.activePanel.view.contentComponent !== 'editor') clearActiveEditorStatus();
-    });
-    const zoom = api.onDidMaximizedGroupChange(() => setMaximized(api.hasMaximizedGroup()));
     return () => {
-      active.dispose();
-      zoom.dispose();
+      window.clearTimeout(saveTimerRef.current);
+      for (const dispose of disposersRef.current.values()) dispose();
+      disposersRef.current.clear();
+      for (const dock of apisRef.current.values()) {
+        registeredDockApis.delete(dock);
+        recentlyClosed.delete(dock.id);
+      }
+      apisRef.current.clear();
     };
-  }, [api]);
+  }, []);
+
+  useEffect(() => {
+    for (const item of worksets) {
+      item.visibility.setVisible(item.id === activeWorksetId);
+    }
+    const currentApi = apisRef.current.get(activeWorksetId);
+    setHasPanel(Boolean(currentApi?.activePanel));
+    setMaximized(Boolean(currentApi?.hasMaximizedGroup()));
+    if (!currentApi?.activePanel || currentApi.activePanel.view.contentComponent !== 'editor') {
+      clearActiveEditorStatus();
+    }
+    const activePanel = currentApi?.activePanel;
+    const activeFilePath: string | undefined = activePanel?.params?.file?.path ?? activePanel?.params?.path;
+    const isEditor = Boolean(activePanel?.view.contentComponent === 'editor' && activePanel?.params?.file);
+    const activeName: string = activePanel?.params?.name ?? activeFilePath ?? '';
+    updateWorkspaceMenuContext({
+      hasPanel: Boolean(activePanel),
+      hasEditor: isEditor,
+      hasActiveFile: Boolean(activeFilePath),
+      hasLanguageService: Boolean(isEditor && languageService && isTypeScriptOrJavaScript(activeName)),
+      hasTerminal: activePanel?.view.contentComponent === 'terminal',
+      canCloseWorkset: worksets.length > 1,
+    });
+    persistLayout();
+  }, [activeWorksetId, worksets, apiReadyVersion, badgeTick, languageService]);
+
+  useEffect(() => {
+    if (switcherOpen) {
+      setSwitcherQuery('');
+      setSwitcherActive(0);
+      switcherDialogRef.current?.showModal();
+    } else if (switcherDialogRef.current?.open) {
+      switcherDialogRef.current.close();
+    }
+  }, [switcherOpen]);
+
+  useEffect(() => {
+    if (renamingWorksetId) {
+      requestAnimationFrame(() => {
+        renameInputRef.current?.focus();
+        renameInputRef.current?.select();
+      });
+    }
+  }, [renamingWorksetId]);
 
   function focusTerminal(panelId: string) {
-    if (!api) return;
-    const target = api.getPanel(panelId);
-    if (!target) return;
-    if (api.hasMaximizedGroup() && target.group !== api.activeGroup) api.exitMaximizedGroup();
-    target.api.setActive();
-    api.focus();
+    const owner = findPanelOwner(panel => panel.id === panelId);
+    if (!owner) return;
+    if (owner.workset.id !== activeWorksetIdRef.current) {
+      setActiveWorksetId(owner.workset.id);
+    }
+    if (owner.api.hasMaximizedGroup() && owner.panel.group !== owner.api.activeGroup) {
+      owner.api.exitMaximizedGroup();
+    }
+    owner.panel.api.setActive();
+    owner.api.focus();
   }
 
-  function panelParams(kind: string, cwd = root) {
+  function panelParams(
+    kind: string,
+    cwd = root,
+    workset: WorksetRuntime | undefined = worksetsRef.current.find(w => w.id === activeWorksetIdRef.current),
+    startupDelayMs = 0,
+  ) {
     switch (kind) {
-      case 'terminal': return { cwd, output, attention, statuses: terminalStatuses, fallbackToRoot: cwd !== root, persistLayout, openSource: openMatch };
+      case 'terminal': return {
+        cwd, root, output, attention, statuses: terminalStatuses, fallbackToRoot: cwd !== root,
+        persistLayout, openSource: openMatch, worksetVisibility: workset?.visibility, startupDelayMs,
+        splitSelf: (direction: 'right' | 'below') => splitTerminal(direction),
+        closeSelf: () => {
+          const currentApi = activeApi();
+          const activePanel = currentApi?.activePanel;
+          if (currentApi && activePanel) void closePanel(activePanel.api, currentApi, activePanel.params?.file, allApis());
+        },
+      };
       case 'terminals': return { statuses: terminalStatuses, focusTerminal };
-      case 'search': return { openMatch, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
+      case 'search': return { openMatch, openMatchToSide, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
       case 'diff': return { root, openSource: openMatch };
-      case 'problems': return { service: languageService, openSource: openMatch };
+      case 'problems': return { service: languageService, openSource: openMatch, openSourceToSide: openMatchToSide };
       case 'output': return { output };
     }
   }
 
-  function editorParams(file: File, document: EditorDocument, preview = false, location?: { line: number; column: number }) {
-    return { path: file.path, name: file.name, root, file: document, preview, location, languageService, openSource: openMatch, applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision) };
+  function editorParams(
+    file: File,
+    document: EditorDocument,
+    preview = false,
+    location?: { line: number; column: number },
+    workset: WorksetRuntime | undefined = worksetsRef.current.find(w => w.id === activeWorksetIdRef.current),
+  ) {
+    return {
+      path: file.path, name: file.name, root, file: document, preview, location, languageService,
+      openSource: openMatch, worksetVisibility: workset?.visibility,
+      splitRight: () => split('right'),
+      openDiff: () => { if (root) addTab('diff'); },
+      applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision),
+    };
   }
 
   function persistLayout() {
-    if (!api || !root || !restored.current) return;
+    if (!root) return;
+    const list = worksetsRef.current;
+    if (list.length === 0 || !list.some(item => restoredWorksetsRef.current.has(item.id))) return;
     const sidebar = sidebarState.current;
-    writeWorkspaceState(api, root, sidebar.sidebarVisible, sidebar.sidebarWidth);
+    writeWorkspaceWorksets({
+      root,
+      sidebarVisible: sidebar.sidebarVisible,
+      sidebarWidth: sidebar.sidebarWidth,
+      activeWorksetId: activeWorksetIdRef.current,
+      worksets: list.map(item => ({
+        id: item.id,
+        name: item.name,
+        api: apisRef.current.get(item.id),
+        fallback: item.initialSaved,
+      })),
+    });
+  }
+
+  function queueSave() {
+    window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(persistLayout, 180);
   }
 
   useEffect(() => {
-    if (!api || !root) return;
-    const saved = readWorkspaceState(root);
-    if (saved && !api.panels.length) {
+    const onPageHide = () => persistLayout();
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, [root]);
+
+  useEffect(() => { persistLayout(); }, [sidebarVisible, sidebarWidth]);
+
+  function onWorksetReady(workset: WorksetRuntime, event: DockviewReadyEvent) {
+    const dockApi = event.api;
+    const prevDispose = disposersRef.current.get(workset.id);
+    if (prevDispose) prevDispose();
+    apisRef.current.set(workset.id, dockApi);
+    registeredDockApis.add(dockApi);
+
+    const saved = workset.initialSaved;
+    if (root && saved?.dockviewLayout && !dockApi.panels.length && !restoredWorksetsRef.current.has(workset.id)) {
       try {
-        const documents = new Map<string, EditorDocument>();
-        const layout = saved.dockviewLayout;
+        const layout = structuredClone(saved.dockviewLayout);
         if (Object.keys(layout.panels).length !== saved.tabs.length || new Set(saved.tabs.map(tab => tab.id)).size !== saved.tabs.length) {
-          throw new Error('Invalid workspace layout.');
+          throw new Error('Invalid workset layout.');
         }
+        const delayMs = workset.startupOrder * 150;
         for (const tab of saved.tabs) {
           const state = layout.panels[tab.id];
-          if (!Object.hasOwn(layout.panels, tab.id) || state.contentComponent !== tab.kind || (tab.kind !== 'editor' && !Object.hasOwn(titles, tab.kind))) throw new Error('Invalid workspace layout.');
+          if (!Object.hasOwn(layout.panels, tab.id) || state.contentComponent !== tab.kind || (tab.kind !== 'editor' && !Object.hasOwn(titles, tab.kind))) {
+            throw new Error('Invalid workset layout.');
+          }
           if (tab.kind === 'editor') {
             const path = tab.filePath;
             if (!path || !workspacePathContains(root, path)) throw new Error('Invalid editor path.');
@@ -261,14 +492,16 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
               state.params = { path, name: tab.title, root };
             } else {
               const untitled = tab.isUntitled === true || readHotExitDraft(path)?.untitled === true;
-              const document = documents.get(path) ?? new EditorDocument(path, untitled);
-              documents.set(path, document);
-              state.params = editorParams({ path, name: tab.title }, document);
+              const existingDoc = sharedDocumentsRef.current.get(path)
+                ?? findPanelOwner(panel => panel.params?.path === path)?.panel.params?.file;
+              const document = existingDoc ?? new EditorDocument(path, untitled);
+              sharedDocumentsRef.current.set(path, document);
+              state.params = editorParams({ path, name: tab.title }, document, false, undefined, workset);
             }
           } else {
             const cwd = tab.initialCwd && workspacePathContains(root, tab.initialCwd) ? tab.initialCwd : root;
             state.params = {
-              ...panelParams(tab.kind, cwd),
+              ...panelParams(tab.kind, cwd, workset, delayMs),
               ...(tab.kind === 'terminal' ? { customTitle: tab.customTitle, terminalColor: tab.terminalColor } : {}),
             };
           }
@@ -277,59 +510,142 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           const id = Number(tab.id);
           if (Number.isSafeInteger(id) && id < Number.MAX_SAFE_INTEGER) nextId.current = Math.max(nextId.current, id);
         }
-        api.fromJSON(layout);
+        dockApi.fromJSON(layout);
       } catch {
-        api.clear();
+        dockApi.clear();
       }
     }
-    restored.current = true;
-    setHasPanel(Boolean(api.activePanel));
-    let timer: number | undefined;
-    const queueSave = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(persistLayout, 180);
-    };
-    const layout = api.onDidLayoutChange(queueSave);
-    const active = api.onDidActivePanelChange(queueSave);
-    window.addEventListener('pagehide', persistLayout);
-    return () => {
-      layout.dispose();
-      active.dispose();
-      window.clearTimeout(timer);
-      window.removeEventListener('pagehide', persistLayout);
-    };
-  }, [api, root]);
+    restoredWorksetsRef.current.add(workset.id);
 
-  useEffect(() => { persistLayout(); }, [sidebarVisible, sidebarWidth]);
+    const activeSub = dockApi.onDidActivePanelChange(() => {
+      if (workset.id === activeWorksetIdRef.current) {
+        setHasPanel(Boolean(dockApi.activePanel));
+        if (!dockApi.activePanel || dockApi.activePanel.view.contentComponent !== 'editor') clearActiveEditorStatus();
+      }
+      setBadgeTick(n => n + 1);
+      queueSave();
+    });
+    const layoutSub = dockApi.onDidLayoutChange(() => {
+      if (workset.id === activeWorksetIdRef.current) {
+        setHasPanel(Boolean(dockApi.activePanel));
+      }
+      setBadgeTick(n => n + 1);
+      queueSave();
+    });
+    const zoomSub = dockApi.onDidMaximizedGroupChange(() => {
+      if (workset.id === activeWorksetIdRef.current) {
+        setMaximized(dockApi.hasMaximizedGroup());
+      }
+    });
+    disposersRef.current.set(workset.id, () => {
+      activeSub.dispose();
+      layoutSub.dispose();
+      zoomSub.dispose();
+    });
+
+    if (workset.id === activeWorksetIdRef.current) {
+      setHasPanel(Boolean(dockApi.activePanel));
+      setMaximized(dockApi.hasMaximizedGroup());
+    }
+    setApiReadyVersion(v => v + 1);
+  }
+
+  function createWorkset() {
+    if (!root) return;
+    worksetSeqRef.current += 1;
+    const id = `ws-${worksetSeqRef.current}`;
+    const name = nextWorksetName(worksetsRef.current.map(item => item.name), labels.tabGroupPrefix);
+    const created: WorksetRuntime = {
+      id,
+      name,
+      visibility: new WorksetVisibility(true),
+      startupOrder: 0,
+    };
+    setWorksets(current => [...current, created]);
+    setActiveWorksetId(id);
+    setRenamingWorksetId(id);
+    setRenameDraft(name);
+  }
+
+  function beginRenameWorkset(id = activeWorksetIdRef.current) {
+    const target = worksetsRef.current.find(item => item.id === id);
+    if (!target) return;
+    setRenamingWorksetId(target.id);
+    setRenameDraft(target.name);
+  }
+
+  function commitRenameWorkset(id: string, raw: string) {
+    setWorksets(current => current.map(item => (
+      item.id === id ? { ...item, name: normalizeWorksetName(raw, item.name) } : item
+    )));
+    setRenamingWorksetId(undefined);
+    queueSave();
+  }
+
+  function moveWorkset(id: string, direction: 'left' | 'right') {
+    setWorksets(current => reorderWorksets(current, id, direction));
+    queueSave();
+  }
+
+  async function closeWorkset(id = activeWorksetIdRef.current) {
+    const list = worksetsRef.current;
+    if (list.length <= 1) return;
+    const target = list.find(item => item.id === id);
+    if (!target) return;
+    const targetApi = apisRef.current.get(id);
+    const panels = targetApi ? [...targetApi.panels] : [];
+    if (panels.length > 0) {
+      const pinnedCount = panels.filter(panel => (panel.api.getParameters()?.pinned ?? panel.params?.pinned) === true).length;
+      if (window.__TAURI__) {
+        const confirmed = await invoke<boolean>('confirm_workset_close', {
+          name: target.name,
+          tabCount: panels.length,
+          pinnedCount,
+        });
+        if (!confirmed) return;
+      }
+      for (const panel of panels) {
+        if (targetApi && targetApi.getPanel(panel.id)) {
+          if (!await closePanel(panel.api, targetApi, panel.params?.file, allApis())) return;
+        }
+      }
+    }
+    const nextActive = nextActiveWorksetAfterRemove(worksetsRef.current, id, activeWorksetIdRef.current);
+    disposersRef.current.get(id)?.();
+    disposersRef.current.delete(id);
+    if (targetApi) {
+      registeredDockApis.delete(targetApi);
+      recentlyClosed.delete(targetApi.id);
+    }
+    apisRef.current.delete(id);
+    restoredWorksetsRef.current.delete(id);
+    setWorksets(current => current.filter(item => item.id !== id));
+    if (nextActive) setActiveWorksetId(nextActive);
+    queueSave();
+  }
 
   function addTab(kind: keyof typeof titles) {
+    const currentApi = activeApi();
+    if (!currentApi) return;
     if (kind === 'problems' && !languageService) return;
     if (kind !== 'terminal') {
-      const existing = api?.panels.find(panel => panel.view.contentComponent === kind);
+      const existing = currentApi.panels.find(panel => panel.view.contentComponent === kind);
       if (existing) {
         existing.api.setActive();
-        api?.focus();
+        currentApi.focus();
         return;
       }
     }
-    api?.addPanel({
+    currentApi.addPanel({
       tabComponent: 'workspace', id: String(++nextId.current), component: kind, title: titles[kind],
       params: panelParams(kind),
       renderer: kind === 'settings' ? undefined : 'always',
     });
-    if (kind !== 'settings') api?.focus();
-  }
-
-  function openDocuments() {
-    const files = new Set<EditorDocument>();
-    for (const panel of api?.panels ?? []) {
-      if (panel.params?.file) files.add(panel.params.file);
-    }
-    return files;
+    if (kind !== 'settings') currentApi.focus();
   }
 
   useEffect(() => {
-    if (!root || !api || !window.__TAURI__) return;
+    if (!root || !window.__TAURI__) return;
     let disposed = false;
     type ControlAction = { root: string } & (
       { action: 'open'; pane?: string | null; path: string; line: number; column: number }
@@ -355,12 +671,14 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             openMatch({ ...payload, relativePath: payload.path });
             return;
           }
-          const terminal = api.panels.find(panel => panel.view.contentComponent === 'terminal'
+          // 要求元の端末があるグループで開き、表示中のグループは切り替えない
+          const owner = findPanelOwner(panel => panel.view.contentComponent === 'terminal'
             && panel.params?.sessionId === payload.pane);
-          if (!terminal) return;
-          if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+          if (!owner) return;
+          const { api: targetApi, panel: terminal, workset: targetWorkset } = owner;
+          if (targetApi.hasMaximizedGroup()) targetApi.exitMaximizedGroup();
           const groupId = controlEditorGroups.current.get(terminal.group.id);
-          const group = groupId ? api.getGroup(groupId) : undefined;
+          const group = groupId ? targetApi.getGroup(groupId) : undefined;
           const reference = group?.panels.find(panel => panel.view.contentComponent === 'editor');
           const terminalBounds = terminal.group.element.getBoundingClientRect();
           const editorBounds = reference?.group.element.getBoundingClientRect();
@@ -368,17 +686,20 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             && terminalBounds.top < editorBounds.bottom && editorBounds.top < terminalBounds.bottom;
           const file = { path: payload.path, name: payload.path.split(/[/\\]/).at(-1) ?? payload.path };
           const editor = openFile(file, false, { line: payload.line, column: payload.column }, undefined,
-            reference && adjacent ? { reference, direction: 'within' } : { reference: terminal, direction: 'right' });
+            reference && adjacent ? { reference, direction: 'within' } : { reference: terminal, direction: 'right' },
+            true, targetApi, targetWorkset);
           if (editor) controlEditorGroups.current.set(terminal.group.id, editor.group.id);
         } else {
-          const parent = api.panels.find(panel => panel.view.contentComponent === 'terminal' && panel.params?.sessionId === payload.pane);
-          if (!parent) return;
-          if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
-          api.addPanel({
+          const owner = findPanelOwner(panel => panel.view.contentComponent === 'terminal'
+            && panel.params?.sessionId === payload.pane);
+          if (!owner) return;
+          const { api: targetApi, panel: parent, workset: targetWorkset } = owner;
+          if (targetApi.hasMaximizedGroup()) targetApi.exitMaximizedGroup();
+          targetApi.addPanel({
             tabComponent: 'workspace', id: String(++nextId.current), component: 'terminal', title: titles.terminal, renderer: 'always',
             position: { referencePanel: parent.id, direction: payload.direction },
             params: {
-              ...panelParams('terminal', payload.cwd),
+              ...panelParams('terminal', payload.cwd, targetWorkset),
               initialSessionId: payload.newPane,
               launch: payload.launch ?? undefined,
               fallbackToRoot: false,
@@ -393,10 +714,22 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
       void auditSubscription.then(unlisten => unlisten()).catch(() => undefined);
     };
-  }, [api, root]);
+  }, [root]);
 
   function openMatch({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
+  }
+
+  function openMatchToSide({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
+    const currentApi = activeApi();
+    const active = currentApi?.activePanel;
+    openFile(
+      { path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath },
+      false,
+      { line, column },
+      undefined,
+      active ? { reference: active, direction: 'right' } : undefined,
+    );
   }
 
   function relativeToRoot(filePath: string) {
@@ -408,8 +741,17 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     return filePath;
   }
 
-  function openFile(file: File, preview = false, location?: { line: number; column: number }, prepared?: EditorDocument, placement?: Placement, recordHistory = true) {
-    if (!api) return;
+  function openFile(
+    file: File,
+    preview = false,
+    location?: { line: number; column: number },
+    prepared?: EditorDocument,
+    placement?: Placement,
+    recordHistory = true,
+    targetApi: DockviewApi | undefined = activeApi(),
+    targetWorkset: WorksetRuntime | undefined = worksetsRef.current.find(w => w.id === activeWorksetIdRef.current),
+  ) {
+    if (!targetApi) return;
     if (recordHistory) {
       history.push({
         path: file.path,
@@ -419,9 +761,9 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         column: location?.column,
       });
     }
-    const active = placement?.reference ?? api.activePanel;
-    const group = placement?.direction === 'right' ? undefined : placement?.reference.group ?? api.activeGroup;
-    const existing = api.panels.find(panel => panel.group === group && panel.params?.path === file.path);
+    const active = placement?.reference ?? targetApi.activePanel;
+    const group = placement?.direction === 'right' ? undefined : placement?.reference.group ?? targetApi.activeGroup;
+    const existing = targetApi.panels.find(panel => panel.group === group && panel.params?.path === file.path);
     if (existing) {
       if (!preview) existing.api.updateParameters({ preview: false });
       if (location) existing.api.updateParameters({ location });
@@ -430,15 +772,14 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     }
     const previousPreview = preview ? group?.panels.find(panel =>
       panel.params?.preview && !panel.params.file?.getSnapshot().dirty) : undefined;
+    // 全グループを通して同じファイルの EditorDocument を共有する
+    const sharedDoc = findPanelOwner(panel => panel.params?.path === file.path)?.panel.params?.file
+      ?? prepared
+      ?? new EditorDocument(file.path);
     const params = isImageFile(file.name)
       ? { path: file.path, name: file.name, root, preview }
-      : editorParams(
-        file,
-        api.panels.find(panel => panel.params?.path === file.path)?.params?.file ?? prepared ?? new EditorDocument(file.path),
-        preview,
-        location,
-      );
-    const newPanel = api.addPanel({
+      : editorParams(file, sharedDoc, preview, location, targetWorkset);
+    const newPanel = targetApi.addPanel({
       tabComponent: 'workspace', id: String(++nextId.current), component: 'editor', title: file.name,
       params, renderer: 'always',
       position: active ? { referencePanel: active.id, direction: placement?.direction ?? 'within' } : undefined,
@@ -448,7 +789,8 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   }
 
   async function applyWorkspaceEdits(files: RenamePlan['files'], revision?: number) {
-    if (!api || !languageService || languageService.getRevision() !== revision) {
+    const currentApi = activeApi();
+    if (!currentApi || !languageService || languageService.getRevision() !== revision) {
       throw new Error('The project changed. Preview the edits again.');
     }
     const byPath = new Map([...openDocuments()].map(document => [document.path, document]));
@@ -471,10 +813,10 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
     for (const { document, changes } of edits) document.applyChanges(changes);
     languageService.changed();
-    const origin = api.activePanel;
+    const origin = currentApi.activePanel;
     for (const { file, document } of edits) {
-      const panel = api.panels.find(panel => panel.params?.file === document);
-      if (panel) panel.api.updateParameters({ preview: false });
+      const owner = findPanelOwner(panel => panel.params?.file === document);
+      if (owner) owner.panel.api.updateParameters({ preview: false });
       else openFile({ path: document.path, name: file.relativePath.split('/').at(-1)! }, false, undefined, document);
     }
     origin?.api.setActive();
@@ -490,10 +832,12 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           discardedUntitled.add(file);
         }
       }
-      if (api && discardedUntitled.size) {
-        for (const panel of [...api.panels]) {
-          if (panel.params?.file && discardedUntitled.has(panel.params.file)) {
-            panel.api.close();
+      if (discardedUntitled.size) {
+        for (const dock of allApis()) {
+          for (const panel of [...dock.panels]) {
+            if (panel.params?.file && discardedUntitled.has(panel.params.file)) {
+              panel.api.close();
+            }
           }
         }
       }
@@ -513,26 +857,28 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       }
     },
     renamePath(oldPath, newPath) {
-      if (!api || oldPath === newPath) return;
+      if (oldPath === newPath) return;
       history.renamePath(oldPath, newPath);
       const renamedDocuments = new Set<EditorDocument>();
-      for (const panel of api.panels) {
-        const file: EditorDocument | undefined = panel.params?.file;
-        if (!file) continue;
-        let nextPath: string | undefined;
-        if (file.path === oldPath) {
-          nextPath = newPath;
-        } else if (file.path.startsWith(oldPath + '/') || file.path.startsWith(oldPath + '\\')) {
-          nextPath = newPath + file.path.slice(oldPath.length);
+      for (const dock of allApis()) {
+        for (const panel of dock.panels) {
+          const file: EditorDocument | undefined = panel.params?.file;
+          if (!file) continue;
+          let nextPath: string | undefined;
+          if (file.path === oldPath) {
+            nextPath = newPath;
+          } else if (file.path.startsWith(oldPath + '/') || file.path.startsWith(oldPath + '\\')) {
+            nextPath = newPath + file.path.slice(oldPath.length);
+          }
+          if (!nextPath) continue;
+          if (!renamedDocuments.has(file)) {
+            file.rename(nextPath);
+            renamedDocuments.add(file);
+          }
+          const nextName = nextPath.split(/[/\\]/).at(-1) ?? nextPath;
+          panel.api.updateParameters({ path: nextPath, name: nextName });
+          panel.api.setTitle(file.getSnapshot().dirty ? `● ${nextName}` : nextName);
         }
-        if (!nextPath) continue;
-        if (!renamedDocuments.has(file)) {
-          file.rename(nextPath);
-          renamedDocuments.add(file);
-        }
-        const nextName = nextPath.split(/[/\\]/).at(-1) ?? nextPath;
-        panel.api.updateParameters({ path: nextPath, name: nextName });
-        panel.api.setTitle(file.getSnapshot().dirty ? `● ${nextName}` : nextName);
       }
       if (renamedDocuments.size) persistLayout();
     },
@@ -554,9 +900,48 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       }));
     },
     openFile,
+    openFileToSide(file: File) {
+      const currentApi = activeApi();
+      const active = currentApi?.activePanel;
+      openFile(file, false, undefined, undefined, active ? { reference: active, direction: 'right' } : undefined);
+    },
+    openTerminalIn(cwd: string) {
+      const currentApi = activeApi();
+      if (!currentApi || !root) return;
+      const safeCwd = workspacePathContains(root, cwd) ? cwd : root;
+      currentApi.addPanel({
+        tabComponent: 'workspace',
+        id: String(++nextId.current),
+        component: 'terminal',
+        title: titles.terminal,
+        params: panelParams('terminal', safeCwd),
+        renderer: 'always',
+      });
+      currentApi.focus();
+    },
+    searchInFolder(includePattern: string) {
+      const currentApi = activeApi();
+      if (!currentApi || !root) return;
+      const existing = currentApi.panels.find(panel => panel.view.contentComponent === 'search');
+      if (existing) {
+        existing.api.updateParameters({ initialInclude: includePattern });
+        existing.api.setActive();
+        currentApi.focus();
+        return;
+      }
+      currentApi.addPanel({
+        tabComponent: 'workspace',
+        id: String(++nextId.current),
+        component: 'search',
+        title: titles.search,
+        params: { ...panelParams('search'), initialInclude: includePattern },
+        renderer: 'always',
+      });
+      currentApi.focus();
+    },
     persistLayout,
     runMenuAction,
-  }), [api]);
+  }), [apiReadyVersion, activeWorksetId, worksets]);
 
   function split(direction: Direction, panel = api?.activePanel) {
     if (!api || !panel) return;
@@ -598,10 +983,153 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     }
   }
 
-  function toggleMaximize() {
-    if (!api?.activePanel) return;
+  function toggleMaximize(panel = api?.activePanel) {
+    if (!api || !panel) return;
     if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
-    else api.maximizeGroup(api.activePanel);
+    else api.maximizeGroup(panel);
+  }
+
+  function movePanelToWorkset(panel: DockviewApi['panels'][number], targetWorkset: WorksetRuntime) {
+    const targetApi = apisRef.current.get(targetWorkset.id);
+    if (!targetApi) return;
+    const kind = panel.view.contentComponent;
+    if (kind === 'terminal') return;
+    const pinned = (panel.api.getParameters()?.pinned ?? panel.params?.pinned) === true;
+    if (kind === 'editor') {
+      const path: string | undefined = panel.params?.file?.path ?? panel.params?.path;
+      if (!path) return;
+      const name: string = panel.params?.name ?? path.split(/[/\\]/).at(-1) ?? 'Editor';
+      const lastLocation = panel.api.getParameters()?.lastLocation ?? panel.params?.location;
+      const moved = openFile(
+        { path, name },
+        false,
+        lastLocation,
+        panel.params?.file,
+        undefined,
+        false,
+        targetApi,
+        targetWorkset,
+      );
+      moved?.api.updateParameters({ pinned, preview: false });
+      panel.api.close();
+      persistLayout();
+      return;
+    }
+    if (Object.hasOwn(titles, kind)) {
+      const existing = targetApi.panels.find(item => item.view.contentComponent === kind);
+      if (existing) {
+        if (pinned) existing.api.updateParameters({ pinned: true });
+        existing.api.setActive();
+      } else {
+        targetApi.addPanel({
+          tabComponent: 'workspace',
+          id: String(++nextId.current),
+          component: kind,
+          title: titles[kind as keyof typeof titles],
+          params: { ...panelParams(kind, root, targetWorkset), pinned },
+          renderer: kind === 'settings' ? undefined : 'always',
+        });
+      }
+      panel.api.close();
+      persistLayout();
+    }
+  }
+
+  function showTabMenu(event: MouseEvent<HTMLDivElement>) {
+    const currentApi = activeApi();
+    if (!currentApi) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const tabElement = target.closest<HTMLElement>('.dv-tab');
+    if (!tabElement) return;
+    const panelId = tabElement.querySelector<HTMLElement>('[data-panel-id]')?.dataset.panelId;
+    if (!panelId) return;
+    const panel = currentApi.getPanel(panelId);
+    if (!panel) return;
+    const panels = panel.group.panels;
+    const index = panels.indexOf(panel);
+    const pinned = (panel.api.getParameters()?.pinned ?? panel.params?.pinned) === true;
+    const groupMaximized = currentApi.hasMaximizedGroup();
+    const hasClosed = (recentlyClosed.get(currentApi.id)?.length ?? 0) > 0;
+    const filePath: string | undefined = panel.params?.file?.path ?? panel.params?.path;
+    const isFileTab = Boolean(filePath);
+    const isTerminalTab = panel.view.contentComponent === 'terminal';
+    const revealLabel = /Mac/.test(navigator.platform)
+      ? labels.revealInFinder
+      : /Windows/.test(navigator.userAgent)
+        ? labels.revealInExplorer
+        : labels.revealInFileManager;
+    const savedTabs = panels.filter(tab => !tab.params?.file?.getSnapshot().dirty);
+    const currentColor = (panel.api.getParameters()?.terminalColor ?? panel.params?.terminalColor ?? 'default') as string;
+    const colorOptions: Array<[string, string]> = [
+      ['default', labels.colorDefault],
+      ['blue', labels.colorBlue],
+      ['green', labels.colorGreen],
+      ['amber', labels.colorAmber],
+      ['rose', labels.colorRose],
+      ['purple', labels.colorPurple],
+    ];
+    const keyFor = (id: AppCommandId) => formatShortcut(getEffectiveShortcut(id, mac), mac) ?? undefined;
+    const otherWorksets = worksetsRef.current.filter(item => item.id !== activeWorksetIdRef.current);
+    setTabContext(menuAt(event, [
+      { id: 'split-left', label: labels.splitLeft, shortcut: keyFor('split-left'), run: () => split('left', panel) },
+      { id: 'split-right', label: labels['split-right'], shortcut: keyFor('split-right'), run: () => split('right', panel) },
+      { id: 'split-above', label: labels.splitUp, shortcut: keyFor('split-above'), run: () => split('above', panel) },
+      { id: 'split-below', label: labels['split-below'], shortcut: keyFor('split-below'), run: () => split('below', panel) },
+      { id: 'toggle-maximize', label: groupMaximized ? labels.restorePane : labels.maximizePane, shortcut: keyFor('zoom-pane'), run: () => toggleMaximize(panel) },
+      ...(isTerminalTab
+        ? [{ id: 'move-to-group-unsupported', label: labels.moveTabToGroupTerminalUnsupported, disabled: true, run: () => undefined }]
+        : [{
+          type: 'submenu' as const,
+          id: 'move-to-group',
+          label: labels.moveTabToGroup,
+          disabled: otherWorksets.length === 0,
+          items: otherWorksets.map(target => ({
+            id: `move-to-group-${target.id}`,
+            label: target.name,
+            run: () => movePanelToWorkset(panel, target),
+          })),
+        }]),
+      ...(isTerminalTab ? [
+        { type: 'separator' as const, id: 'sep-terminal-tab' },
+        { id: 'rename-terminal', label: labels.renameTerminal, run: () => {
+          panel.api.setActive();
+          window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: panel.id, action: 'rename-terminal' } }));
+        } },
+        {
+          type: 'submenu' as const,
+          id: 'terminal-color-menu',
+          label: labels.terminalColor,
+          items: colorOptions.map(([color, name]) => ({
+            id: `terminal-color-${color}`,
+            label: name,
+            checked: currentColor === color,
+            run: () => {
+              window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: panel.id, action: `set-terminal-color:${color}` } }));
+            },
+          })),
+        },
+      ] : []),
+      ...(isFileTab && filePath ? [
+        { type: 'separator' as const, id: 'sep-file-paths' },
+        { id: 'copy-path', label: labels.copyAbsolutePath, run: () => void copyText(filePath).catch(() => undefined) },
+        { id: 'copy-relative-path', label: labels.copyRelativePath, run: () => void copyText(relativeToRoot(filePath)).catch(() => undefined) },
+        { id: 'reveal-in-os', label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: filePath }).catch(() => undefined) },
+        ...(onRevealInExplorer ? [{ id: 'reveal-in-explorer', label: labels.revealInExplorerTree, run: () => onRevealInExplorer(filePath) }] : []),
+      ] : []),
+      { type: 'separator', id: 'sep-tab-close' },
+      { id: 'toggle-pin', label: pinned ? labels.unpinTab : labels.pinTab, run: () => {
+        panel.api.updateParameters({ pinned: !pinned, preview: false });
+        persistLayout();
+      } },
+      { id: 'close-tab', label: labels['close-tab'], shortcut: keyFor('close-tab'), run: () => void closePanel(panel.api, currentApi, panel.params?.file, allApis()) },
+      { id: 'close-other-tabs', label: labels.closeOtherTabs, disabled: panels.length <= 1, run: () => void closeTabs(currentApi, panels.filter(tab => tab !== panel)) },
+      { id: 'close-tabs-left', label: labels.closeTabsLeft, disabled: index <= 0, run: () => void closeTabs(currentApi, panels.slice(0, index)) },
+      { id: 'close-tabs-right', label: labels.closeTabsRight, disabled: index >= panels.length - 1, run: () => void closeTabs(currentApi, panels.slice(index + 1)) },
+      { id: 'close-saved-tabs', label: labels.closeSavedTabs, disabled: savedTabs.length === 0, run: () => void closeTabs(currentApi, savedTabs) },
+      { id: 'close-all-tabs', label: labels.closeAllTabs, disabled: panels.length === 0, run: () => void closeTabs(currentApi, panels) },
+      { id: 'restore-closed-tab', label: labels['restore-closed-tab'], shortcut: keyFor('restore-closed-tab'), disabled: !hasClosed, run: restoreClosedTab },
+    ], tabElement));
   }
 
   function focusAdjacentPane(previous: boolean) {
@@ -618,6 +1146,26 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
     const panels = active.group.panels;
     const nextIndex = adjacentTabIndex(panels.length, panels.indexOf(active), previous);
     panels[nextIndex]?.api.setActive();
+  }
+
+  function splitTerminal(direction: 'right' | 'below') {
+    if (!api || !root) return;
+    const reference = api.activePanel;
+    if (!reference) {
+      addTab('terminal');
+      return;
+    }
+    const cwd = reference.params?.restoreCwd ?? reference.params?.cwd ?? root;
+    if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+    api.addPanel({
+      tabComponent: 'workspace',
+      id: String(++nextId.current),
+      component: 'terminal',
+      title: titles.terminal,
+      renderer: 'always',
+      position: { referencePanel: reference.id, direction },
+      params: panelParams('terminal', cwd),
+    });
   }
 
   function runMenuAction(action: string) {
@@ -652,6 +1200,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           if (document.getSnapshot().dirty) void document.save();
         }
         break;
+      case 'reveal-active-file': {
+        const activePath: string | undefined = panel?.params?.file?.path ?? panel?.params?.path;
+        if (activePath) void invoke('fs_reveal_in_os', { path: activePath }).catch(() => undefined);
+        break;
+      }
       case 'close-tab': if (panel) void closePanel(panel.api, api, panel.params?.file); break;
       case 'navigate-back': {
         const target = history.back();
@@ -663,14 +1216,47 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         if (target) openFile({ path: target.path, name: target.name }, false, target.line ? { line: target.line, column: target.column ?? 1 } : undefined, undefined, undefined, false);
         break;
       }
+      case 'split-left': split('left'); break;
       case 'split-right': split('right'); break;
+      case 'split-above': split('above'); break;
       case 'split-below': split('below'); break;
+      case 'split-terminal-right': splitTerminal('right'); break;
+      case 'split-terminal-below': splitTerminal('below'); break;
       case 'previous-pane': focusAdjacentPane(true); break;
       case 'next-pane': focusAdjacentPane(false); break;
+      case 'previous-tab': focusAdjacentTab(true); break;
+      case 'next-tab': focusAdjacentTab(false); break;
+      case 'workset-new': createWorkset(); break;
+      case 'workset-rename': beginRenameWorkset(); break;
+      case 'workset-prev': {
+        const prev = adjacentWorksetId(worksetsRef.current, activeWorksetIdRef.current, true);
+        if (prev) setActiveWorksetId(prev);
+        break;
+      }
+      case 'workset-next': {
+        const next = adjacentWorksetId(worksetsRef.current, activeWorksetIdRef.current, false);
+        if (next) setActiveWorksetId(next);
+        break;
+      }
+      case 'workset-switch': setSwitcherOpen(true); break;
+      case 'workset-close': void closeWorkset(); break;
       case 'zoom-pane': toggleMaximize(); break;
       case 'next-attention': nextAttention(); break;
       case 'terminal-status': if (root) addTab('terminals'); break;
       case 'settings': addTab('settings'); break;
+      case 'find':
+      case 'rename-symbol':
+      case 'format-document':
+      case 'quick-fix':
+      case 'go-to-definition':
+      case 'find-references':
+      case 'terminal-find':
+      case 'rename-terminal':
+      case 'clear-scrollback':
+        if (panel) {
+          window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: panel.id, action } }));
+        }
+        break;
       case 'terminal': case 'search': case 'diff': case 'problems': case 'output':
         if (root) addTab(action);
         break;
@@ -678,20 +1264,30 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
   }
 
   function nextAttention() {
-    if (!api) return;
-    const panels = api.panels;
-    const active = panels.findIndex(panel => panel === api.activePanel);
-    const ordered = [...panels.slice(active + 1), ...panels.slice(0, active + 1)];
-    const target = ordered.find(panel => attention.getSnapshot().has(panel.id));
+    const allEntries = worksetsRef.current.flatMap(workset => {
+      const dock = apisRef.current.get(workset.id);
+      return dock ? dock.panels.map(panel => ({ workset, api: dock, panel })) : [];
+    });
+    const currentApi = activeApi();
+    const activeIndex = allEntries.findIndex(entry => entry.panel === currentApi?.activePanel);
+    const ordered = activeIndex >= 0
+      ? [...allEntries.slice(activeIndex + 1), ...allEntries.slice(0, activeIndex + 1)]
+      : allEntries;
+    const target = ordered.find(entry => attention.getSnapshot().has(entry.panel.id));
     if (target) {
-      if (api.hasMaximizedGroup() && target.group !== api.activeGroup) api.exitMaximizedGroup();
-      target.api.setActive();
-      api.focus();
-      attention.set(target.id);
+      if (target.workset.id !== activeWorksetIdRef.current) {
+        setActiveWorksetId(target.workset.id);
+      }
+      if (target.api.hasMaximizedGroup() && target.panel.group !== target.api.activeGroup) {
+        target.api.exitMaximizedGroup();
+      }
+      target.panel.api.setActive();
+      target.api.focus();
+      attention.set(target.panel.id);
       return;
     }
     // AG-02: 未読通知がなければ待ち時間順の入力待ち／異常端末へ移動する
-    const nextWaiting = terminalStatuses.nextWaiting(api.activePanel?.id);
+    const nextWaiting = terminalStatuses.nextWaiting(currentApi?.activePanel?.id);
     if (nextWaiting) focusTerminal(nextWaiting.panelId);
   }
 
@@ -702,11 +1298,11 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
       const paneShortcut = api?.activePanel
         ? matchPaneShortcut(event, mac, getSettings().terminalPaneShortcuts)
         : undefined;
-      if (root && matchesCommandShortcut(event, 'search', mac) && canHandleKey(event, { terminalIntercept: mac })) {
+      if (root && matchesAppShortcut(event, 'search', mac) && canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         addTab('search');
-      } else if (matchesCommandShortcut(event, 'next-attention', mac) && unread.size && canHandleKey(event, { terminalIntercept: true })) {
+      } else if (matchesAppShortcut(event, 'next-attention', mac) && unread.size && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         nextAttention();
@@ -715,36 +1311,54 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
         event.stopPropagation();
         if (paneShortcut.action === 'split') split(paneShortcut.direction);
         else focusAdjacentPane(paneShortcut.action === 'previous-pane');
-      } else if (matchesCommandShortcut(event, 'zoom-pane', mac) && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
+      } else if (matchesAppShortcut(event, 'zoom-pane', mac) && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
         event.preventDefault();
         event.stopPropagation();
         toggleMaximize();
-      } else if (matchesCommandShortcut(event, 'toggle-explorer', mac) && toggleSidebar &&
+      } else if (matchesAppShortcut(event, 'toggle-explorer', mac) && toggleSidebar &&
         canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         toggleSidebar();
-      } else if (matchesCommandShortcut(event, 'close-tab', mac) && api?.activePanel &&
+      } else if (matchesAppShortcut(event, 'close-tab', mac) && api?.activePanel &&
         canHandleKey(event, { terminalIntercept: false })) {
         event.preventDefault();
         event.stopPropagation();
         void closePanel(api.activePanel.api, api, api.activePanel.params?.file);
-      } else if (matchesCommandShortcut(event, 'save-all', mac) && root &&
+      } else if (matchesAppShortcut(event, 'save-all', mac) && root &&
         canHandleKey(event, { terminalIntercept: mac })) {
         event.preventDefault();
         event.stopPropagation();
         runMenuAction('save-all');
-      } else if ((mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyN' && root &&
+      } else if (matchesAppShortcut(event, 'new-file', mac) && root &&
         canHandleKey(event, { terminalIntercept: false })) {
         event.preventDefault();
         event.stopPropagation();
         runMenuAction('new-file');
-      } else if ((mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && event.shiftKey && event.code === 'KeyS' && api?.activePanel?.params?.file &&
+      } else if (matchesAppShortcut(event, 'save-as', mac) && api?.activePanel?.params?.file &&
         canHandleKey(event, { terminalIntercept: false })) {
         event.preventDefault();
         event.stopPropagation();
         runMenuAction('save-as');
       } else {
+        const worksetShortcut = root ? matchWorksetShortcut(event, mac) : undefined;
+        if (worksetShortcut && canHandleKey(event, { terminalIntercept: true })) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (worksetShortcut.action === 'select') {
+            const target = worksetsRef.current[worksetShortcut.index];
+            if (target) setActiveWorksetId(target.id);
+          } else if (worksetShortcut.action === 'previous') {
+            const prev = adjacentWorksetId(worksetsRef.current, activeWorksetIdRef.current, true);
+            if (prev) setActiveWorksetId(prev);
+          } else if (worksetShortcut.action === 'next') {
+            const next = adjacentWorksetId(worksetsRef.current, activeWorksetIdRef.current, false);
+            if (next) setActiveWorksetId(next);
+          } else if (worksetShortcut.action === 'switch') {
+            setSwitcherOpen(true);
+          }
+          return;
+        }
         const nav = matchNavigationShortcut(event, mac);
         if (nav && root && canHandleKey(event, { terminalIntercept: false })) {
           event.preventDefault();
@@ -752,7 +1366,7 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           runMenuAction(nav === 'back' ? 'navigate-back' : 'navigate-forward');
           return;
         }
-        const tabSwitch = matchTabSwitchShortcut(event);
+        const tabSwitch = matchTabSwitchShortcut(event, mac);
         if (tabSwitch && api?.activePanel && canHandleKey(event, { terminalIntercept: true })) {
           event.preventDefault();
           event.stopPropagation();
@@ -766,25 +1380,25 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
 
   return (
     <main>
-      <div className="workspace-actions" role="group" aria-label="Workspace actions">
+      <div className="workspace-actions" role="group" aria-label={labels.workspaceActions}>
         {root && <>
-          <button className="terminal-button" title={labels.terminal} aria-label={labels.terminal} disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>{labels.terminal}</span></button>
-          <button className="icon-button" title={labels.search} aria-label={labels.search} disabled={!api}
+          <button className="terminal-button" title={shortcutTooltip(labels.terminal, 'terminal', mac)} aria-label={labels.terminal} aria-keyshortcuts={ariaShortcut('terminal', mac)} disabled={!api} onClick={() => addTab('terminal')}><SquareTerminal aria-hidden="true" /><span>{labels.terminal}</span></button>
+          <button className="icon-button" title={shortcutTooltip(labels.search, 'search', mac)} aria-label={labels.search} aria-keyshortcuts={ariaShortcut('search', mac)} disabled={!api}
             onClick={() => addTab('search')}><Search aria-hidden="true" /></button>
-          <button className="icon-button" title={labels.diff} aria-label={labels.diff} disabled={!api}
+          <button className="icon-button" title={shortcutTooltip(labels.diff, 'diff', mac)} aria-label={labels.diff} aria-keyshortcuts={ariaShortcut('diff', mac)} disabled={!api}
             onClick={() => addTab('diff')}><FileDiff aria-hidden="true" /></button>
-          <button className="icon-button" title={labels.problems} aria-label={labels.problems} disabled={!api}
+          <button className="icon-button" title={shortcutTooltip(labels.problems, 'problems', mac)} aria-label={labels.problems} aria-keyshortcuts={ariaShortcut('problems', mac)} disabled={!api}
             onClick={() => addTab('problems')}><CircleAlert aria-hidden="true" /></button>
-          <button className="icon-button" title={labels.output} aria-label={labels.output} disabled={!api}
+          <button className="icon-button" title={shortcutTooltip(labels.output, 'output', mac)} aria-label={labels.output} aria-keyshortcuts={ariaShortcut('output', mac)} disabled={!api}
             onClick={() => addTab('output')}><ListTree aria-hidden="true" /></button>
-          <button className="icon-button attention-button" title={labels['next-attention']} aria-label={labels['next-attention']}
+          <button className="icon-button attention-button" title={shortcutTooltip(labels['next-attention'], 'next-attention', mac)} aria-label={labels['next-attention']} aria-keyshortcuts={ariaShortcut('next-attention', mac)}
             data-unread={unread.size > 0} disabled={!unread.size} onClick={nextAttention}>
             <BellRing aria-hidden="true" />
           </button>
           <span className="toolbar-divider" aria-hidden="true" />
           <label className="split-control">
             <PanelsTopLeft aria-hidden="true" />
-            <select aria-label={labels.splitPane} disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
+            <select aria-label={labels.splitPane} aria-keyshortcuts={ariaShortcuts(splitShortcutIds, mac)} title={shortcutGroupTooltip(labels.splitPane, splitShortcutIds, mac)} disabled={!hasPanel} value="" onChange={event => split(event.target.value as Direction)}>
               <option value="" disabled>{labels.splitPane}</option>
               <option value="left">{labels.splitLeft}</option>
               <option value="right">{labels.splitRight}</option>
@@ -793,36 +1407,124 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
             </select>
             <ChevronDown aria-hidden="true" />
           </label>
-          <button className="icon-button" disabled={!hasPanel} onClick={toggleMaximize}
-            title={maximized ? labels.restorePane : labels.maximizePane} aria-label={maximized ? labels.restorePane : labels.maximizePane}>
+          <button className="icon-button" disabled={!hasPanel} onClick={() => toggleMaximize()}
+            title={shortcutTooltip(maximized ? labels.restorePane : labels.maximizePane, 'zoom-pane', mac)} aria-label={maximized ? labels.restorePane : labels.maximizePane} aria-keyshortcuts={ariaShortcut('zoom-pane', mac)}>
             {maximized ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
           </button>
         </>}
-        <button className="settings-button icon-button" title="Settings" aria-label="Settings" disabled={!api} onClick={() => addTab('settings')}>
+        <button className="settings-button icon-button" title={shortcutTooltip(labels.settings, 'settings', mac)} aria-label={labels.settings} aria-keyshortcuts={ariaShortcut('settings', mac)} disabled={!api} onClick={() => addTab('settings')}>
           <Settings2 aria-hidden="true" />
         </button>
       </div>
-      <div className="dock-area">
-        <DockviewReact components={components} onReady={onReady} theme={themeAbyss} dndStrategy="pointer" tabComponents={tabComponents} defaultTabComponent={FileTab}
-          getTabContextMenuItems={({ panel, api }) => {
-            const panels = panel.group.panels;
-            const index = panels.indexOf(panel);
-            const pinned = panel.api.getParameters()?.pinned ?? panel.params?.pinned;
-            return [
-              { label: labels['split-right'], action: () => split('right', panel) },
-              { label: labels['split-below'], action: () => split('below', panel) },
-              'maximize', 'separator',
-              { label: pinned ? labels.unpinTab : labels.pinTab, action: () => {
-                panel.api.updateParameters({ pinned: !pinned, preview: false });
-                persistLayout();
-              } },
-              { label: labels['close-tab'], action: () => void closePanel(panel.api, api, panel.params?.file) },
-              { label: labels.closeOtherTabs, action: () => void closeTabs(api, panels.filter(tab => tab !== panel)) },
-              { label: labels.closeTabsLeft, action: () => void closeTabs(api, panels.slice(0, index)) },
-              { label: labels.closeTabsRight, action: () => void closeTabs(api, panels.slice(index + 1)) },
-              { label: labels['restore-closed-tab'], action: restoreClosedTab },
-            ];
-          }} />
+      {root && (
+        <div className="workset-bar" role="tablist" aria-label={labels.tabGroups}>
+          {worksets.map((workset, index) => {
+            const dock = apisRef.current.get(workset.id);
+            const panels = dock?.panels ?? [];
+            const panelIds = new Set(panels.map(panel => panel.id));
+            let attentionCount = 0;
+            let hasError = false;
+            for (const id of panelIds) {
+              const unreadNotice = unread.get(id);
+              const status = statusList.get(id);
+              if (unreadNotice || status?.state === 'waiting' || status?.state === 'error') {
+                attentionCount += 1;
+                if (unreadNotice?.kind === 'error' || status?.state === 'error') hasError = true;
+              }
+            }
+            const hasDirty = panels.some(panel => panel.params?.file?.getSnapshot().dirty);
+            const selected = workset.id === activeWorkset?.id;
+            const selectCommandId = index < 9 ? `workset-select-${index + 1}` as AppCommandId : undefined;
+            const tabTitle = selectCommandId ? shortcutTooltip(workset.name, selectCommandId, mac) : workset.name;
+            const tabAriaShortcut = selectCommandId ? ariaShortcut(selectCommandId, mac) : undefined;
+            if (renamingWorksetId === workset.id) {
+              return (
+                <input
+                  key={workset.id}
+                  ref={renameInputRef}
+                  className="workset-rename-input"
+                  aria-label={labels['workset-rename']}
+                  value={renameDraft}
+                  maxLength={40}
+                  onChange={event => setRenameDraft(event.target.value)}
+                  onBlur={() => commitRenameWorkset(workset.id, renameDraft)}
+                  onKeyDown={event => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      commitRenameWorkset(workset.id, renameDraft);
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault();
+                      setRenamingWorksetId(undefined);
+                    }
+                  }}
+                />
+              );
+            }
+            return (
+              <button
+                key={workset.id}
+                type="button"
+                role="tab"
+                className="workset-tab"
+                aria-selected={selected}
+                aria-keyshortcuts={tabAriaShortcut}
+                title={tabTitle}
+                onClick={() => setActiveWorksetId(workset.id)}
+                onDoubleClick={() => beginRenameWorkset(workset.id)}
+                onContextMenu={event => setTabContext(menuAt(event, [
+                  { id: 'workset-rename', label: labels['workset-rename'], run: () => beginRenameWorkset(workset.id) },
+                  { id: 'workset-move-left', label: labels.moveGroupLeft, disabled: index <= 0, run: () => moveWorkset(workset.id, 'left') },
+                  { id: 'workset-move-right', label: labels.moveGroupRight, disabled: index >= worksets.length - 1, run: () => moveWorkset(workset.id, 'right') },
+                  { type: 'separator', id: 'sep-workset-close' },
+                  { id: 'workset-close', label: labels['workset-close'], disabled: worksets.length <= 1, run: () => void closeWorkset(workset.id) },
+                ]))}
+              >
+                <span className="workset-tab-name">{workset.name}</span>
+                {hasDirty && <span className="workset-dirty" aria-hidden="true">●</span>}
+                {attentionCount > 0 && (
+                  <span className="workset-badge" data-error={hasError ? 'true' : undefined}>
+                    {attentionCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="workset-add"
+            title={shortcutTooltip(labels['workset-new'], 'workset-new', mac)}
+            aria-label={labels['workset-new']}
+            aria-keyshortcuts={ariaShortcut('workset-new', mac)}
+            onClick={createWorkset}
+          >
+            <Plus aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <div className="dock-area" onContextMenu={showTabMenu}>
+        <div className="dock-stack">
+          {worksets.map(workset => {
+            const isActive = workset.id === activeWorkset?.id;
+            return (
+              <div
+                key={workset.id}
+                className="dock-pane-layer"
+                data-active={isActive ? 'true' : 'false'}
+                inert={!isActive}
+              >
+                <DockviewReact
+                  components={components}
+                  onReady={event => onWorksetReady(workset, event)}
+                  theme={themeAbyss}
+                  dndStrategy="pointer"
+                  tabComponents={tabComponents}
+                  defaultTabComponent={FileTab}
+                />
+              </div>
+            );
+          })}
+        </div>
         {!hasPanel && (
           <section className="empty">
             <div className="empty-icon">{root ? <FileText aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}</div>
@@ -840,7 +1542,18 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
                     const name = folder.split(/[/\\]/).filter(Boolean).at(-1) ?? folder;
                     return (
                       <li key={folder}>
-                        <button type="button" disabled={choosing} onClick={() => openRecentFolder(folder)} title={folder}>
+                        <button
+                          type="button"
+                          disabled={choosing}
+                          onClick={() => openRecentFolder(folder)}
+                          title={folder}
+                          onContextMenu={event => setTabContext(menuAt(event, [
+                            { id: 'open-recent', label: labels.openFileItem, disabled: choosing, run: () => openRecentFolder(folder) },
+                            ...(removeRecentFolder ? [{ id: 'remove-recent', label: labels.removeFromRecent, run: () => removeRecentFolder(folder) }] : []),
+                            { type: 'separator', id: 'sep-recent-copy' },
+                            { id: 'copy-recent-path', label: labels.copyAbsolutePath, run: () => void copyText(folder).catch(() => undefined) },
+                          ]))}
+                        >
                           <strong>{name}</strong>
                           <span>{folder}</span>
                         </button>
@@ -854,6 +1567,66 @@ export function Workspace({ ref, root, toggleSidebar, openQuickly, chooseFolder,
           </section>
         )}
       </div>
+      {tabContext && <ContextMenu menu={tabContext} dismiss={() => setTabContext(undefined)} />}
+      {switcherOpen && (() => {
+        const words = switcherQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
+        const filtered = worksets
+          .map((item, idx) => ({ item, index: idx }))
+          .filter(({ item }) => words.every(word => item.name.toLowerCase().includes(word)));
+        const selectedIdx = Math.min(switcherActive, Math.max(0, filtered.length - 1));
+        const choose = (id: string) => {
+          setSwitcherOpen(false);
+          setActiveWorksetId(id);
+        };
+        return (
+          <dialog
+            className="workspace-dialog quick-open"
+            ref={switcherDialogRef}
+            aria-label={labels['workset-switch']}
+            onCancel={event => { event.preventDefault(); setSwitcherOpen(false); }}
+          >
+            <input
+              autoFocus
+              aria-label={labels.switchTabGroupPlaceholder}
+              placeholder={labels.switchTabGroupPlaceholder}
+              value={switcherQuery}
+              onChange={event => { setSwitcherQuery(event.target.value); setSwitcherActive(0); }}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || !filtered.length) return;
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  const offset = event.key === 'ArrowDown' ? 1 : -1;
+                  setSwitcherActive((selectedIdx + offset + filtered.length) % filtered.length);
+                } else if (event.key === 'Enter') {
+                  event.preventDefault();
+                  choose(filtered[selectedIdx].item.id);
+                }
+              }}
+            />
+            {filtered.length ? (
+              <ul>
+                {filtered.map(({ item, index }, idx) => {
+                  const keyHint = index < 9
+                    ? formatShortcut(getEffectiveShortcut(`workset-select-${index + 1}` as AppCommandId, mac), mac)
+                    : undefined;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        aria-current={selectedIdx === idx ? 'true' : undefined}
+                        onClick={() => choose(item.id)}
+                      >
+                        <strong>{item.name}</strong>
+                        {keyHint && <kbd>{keyHint}</kbd>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p role="status">{labels.noMatchingTabGroups}</p>}
+          </dialog>
+        );
+      })()}
     </main>
   );
 }

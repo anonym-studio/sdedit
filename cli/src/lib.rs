@@ -5,6 +5,7 @@ use std::{
 };
 
 pub const MAX_MESSAGE: u64 = 16 * 1024;
+pub const MAX_RESPONSE: u64 = 256 * 1024;
 pub const PANE_ENV: &str = "APP_PANE_ID";
 pub const SOCKET_ENV: &str = "APP_CONTROL_SOCKET";
 
@@ -12,8 +13,16 @@ pub const SOCKET_ENV: &str = "APP_CONTROL_SOCKET";
 pub mod windows_pipe;
 
 pub fn read_message<T: DeserializeOwned>(stream: impl Read) -> io::Result<T> {
+    read_bounded_message(stream, MAX_MESSAGE)
+}
+
+pub fn read_response(stream: impl Read) -> io::Result<Response> {
+    read_bounded_message(stream, MAX_RESPONSE)
+}
+
+fn read_bounded_message<T: DeserializeOwned>(stream: impl Read, limit: u64) -> io::Result<T> {
     let mut line = Vec::new();
-    BufReader::new(stream.take(MAX_MESSAGE)).read_until(b'\n', &mut line)?;
+    BufReader::new(stream.take(limit)).read_until(b'\n', &mut line)?;
     decode_message(line)
 }
 
@@ -28,12 +37,16 @@ fn decode_message<T: DeserializeOwned>(mut line: Vec<u8>) -> io::Result<T> {
 }
 
 pub fn write_message(mut stream: impl Write, message: &impl Serialize) -> io::Result<()> {
-    stream.write_all(&encode_message(message)?)
+    stream.write_all(&encode_message(message, MAX_MESSAGE)?)
 }
 
-fn encode_message(message: &impl Serialize) -> io::Result<Vec<u8>> {
+pub fn write_response(mut stream: impl Write, response: &Response) -> io::Result<()> {
+    stream.write_all(&encode_message(response, MAX_RESPONSE)?)
+}
+
+fn encode_message(message: &impl Serialize, limit: u64) -> io::Result<Vec<u8>> {
     let mut line = serde_json::to_vec(message).map_err(io::Error::other)?;
-    if line.len() as u64 >= MAX_MESSAGE {
+    if line.len() as u64 >= limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Message is too large.",
@@ -177,5 +190,36 @@ mod tests {
         let decoded: Response =
             serde_json::from_str(&serde_json::to_string(&list_res).unwrap()).unwrap();
         assert_eq!(decoded.terminals.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn accepts_large_terminal_list_responses_but_rejects_large_requests() {
+        let response = Response {
+            terminals: Some(
+                (0..64)
+                    .map(|index| TerminalSummary {
+                        id: format!("pane-{index}"),
+                        title: "日本語".repeat(120),
+                        allow_enter: false,
+                        state: Some("running".into()),
+                        elapsed_secs: Some(0),
+                    })
+                    .collect(),
+            ),
+            ..Response::ok()
+        };
+        let mut frame = Vec::new();
+        write_response(&mut frame, &response).unwrap();
+        assert!(frame.len() as u64 > MAX_MESSAGE);
+        assert_eq!(
+            read_response(&frame[..]).unwrap().terminals.unwrap().len(),
+            64
+        );
+        let too_large_request = Request::Notify {
+            pane: "p".into(),
+            kind: NoticeKind::Notice,
+            message: "x".repeat(MAX_MESSAGE as usize),
+        };
+        assert!(write_message(Vec::new(), &too_large_request).is_err());
     }
 }

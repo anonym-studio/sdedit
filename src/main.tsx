@@ -1,5 +1,5 @@
-import { Braces, ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
 import { ErrorBoundary, reportClientError } from './components/ErrorBoundary';
@@ -14,16 +14,18 @@ import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
-import { readWorkspaceState } from './services/workspaceState';
+import { readWorkspaceWorksets } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
-import { canHandleKey, getCommandShortcuts, matchesCommandShortcut, matchZoomShortcut, subscribeShortcuts } from './services/keybindingService';
+import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchPaletteCommandShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
 import { baseName, joinChildPath, parentPath } from './services/filePaths';
 import { useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
+import { getWorkspaceMenuContext, subscribeWorkspaceMenuContext } from './services/menuStateStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
+import appIcon from './assets/app-icon.png';
 import './style.css';
 
 type FileNode = { name: string; path: string; isDirectory: boolean };
@@ -124,47 +126,10 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
   );
 }
 
-const globalCommands = [
-  'open-folder',
-  'settings',
-  'restore-closed-tab',
-  'toggle-status-bar',
-  'toggle-word-wrap',
-  'toggle-whitespace',
-  'zoom-in',
-  'zoom-out',
-  'zoom-reset',
-  'install-agent-skill',
-  'about',
-] as const;
-
-const workspaceCommands = [
-  'new-file',
-  'quick-open',
-  'toggle-explorer',
-  'terminal',
-  'terminal-status',
-  'next-attention',
-  'search',
-  'diff',
-  'problems',
-  'output',
-  'save',
-  'save-as',
-  'save-all',
-  'go-to-line',
-  'navigate-back',
-  'navigate-forward',
-  'close-tab',
-  'split-right',
-  'split-below',
-  'previous-pane',
-  'next-pane',
-  'zoom-pane',
-] as const;
-
 function App() {
   const labels = useDisplayLanguage();
+  const mac = /Mac/.test(navigator.platform);
+  useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const [root, setRoot] = useState<string>();
   const [recentFolders, setRecentFolders] = useState<string[]>(() => readRecentWorkspaces());
   const [context, setContext] = useState<ContextMenuState>();
@@ -190,11 +155,8 @@ function App() {
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
-  const [quickOpenShortcut, setQuickOpenShortcut] = useState(() => getCommandShortcuts()['quick-open']);
   const workspace = useRef<WorkspaceHandle>(null);
   const generation = useRef(0);
-
-  useEffect(() => subscribeShortcuts(() => setQuickOpenShortcut(getCommandShortcuts()['quick-open'])), []);
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -273,7 +235,7 @@ function App() {
     const onKey = (event: KeyboardEvent) => {
       const mac = /Mac/.test(navigator.platform);
       if (createEntry || choosing || quickOpen || paletteOpen || goToLineOpen) return;
-      if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.code === 'KeyG'
+      if (matchesAppShortcut(event, 'go-to-line', mac)
         && getStatusBarSnapshot().editor && canHandleKey(event)) {
         event.preventDefault();
         setGoToLineOpen(true);
@@ -285,12 +247,29 @@ function App() {
         runCommand(zoom === 'in' ? 'zoom-in' : zoom === 'out' ? 'zoom-out' : 'zoom-reset');
         return;
       }
-      const palette = matchesCommandShortcut(event, 'palette', mac);
-      if (!palette && (!root || !matchesCommandShortcut(event, 'quick-open', mac))) return;
-      if (!canHandleKey(event, { terminalIntercept: mac || palette })) return;
-      event.preventDefault();
-      if (palette) setPaletteOpen(true);
-      else setQuickOpen(true);
+      const palette = matchesAppShortcut(event, 'palette', mac);
+      if (palette || (root && matchesAppShortcut(event, 'quick-open', mac))) {
+        if (!canHandleKey(event, { terminalIntercept: mac || palette })) return;
+        event.preventDefault();
+        if (palette) setPaletteOpen(true);
+        else setQuickOpen(true);
+        return;
+      }
+      const handledByWorkspaceOrEditor = new Set([
+        'search', 'next-attention', 'zoom-pane', 'toggle-explorer', 'close-tab',
+        'save-all', 'new-file', 'save-as', 'save', 'navigate-back', 'navigate-forward',
+        'split-left', 'split-right', 'split-above', 'split-below', 'previous-pane', 'next-pane',
+        'previous-tab', 'next-tab', 'workset-prev', 'workset-next', 'workset-switch',
+        'go-to-line', 'zoom-in', 'zoom-out', 'zoom-reset', 'terminal-find',
+        'rename-symbol', 'go-to-definition', 'find-references', 'format-document', 'quick-fix',
+        'toggle-word-wrap', 'quick-open',
+      ]);
+      const customMatch = matchPaletteCommandShortcut(event, mac, Boolean(root), handledByWorkspaceOrEditor);
+      if (customMatch) {
+        event.preventDefault();
+        event.stopPropagation();
+        runCommand(customMatch);
+      }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -425,6 +404,45 @@ function App() {
   }, [root, workspaceVersion]);
 
   useEffect(() => {
+    const onOpenGoToLine = () => {
+      if (getStatusBarSnapshot().editor) setGoToLineOpen(true);
+    };
+    window.addEventListener('sdedit:open-go-to-line', onOpenGoToLine);
+    return () => window.removeEventListener('sdedit:open-go-to-line', onOpenGoToLine);
+  }, []);
+
+  const lastMenuStateJson = useRef('');
+  const menuContext = useSyncExternalStore(subscribeWorkspaceMenuContext, getWorkspaceMenuContext);
+  const currentSettings = useSyncExternalStore(subscribeSettings, getSettings);
+
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    const state = {
+      hasWorkspace: Boolean(root),
+      hasPanel: menuContext.hasPanel,
+      hasEditor: menuContext.hasEditor,
+      hasActiveFile: menuContext.hasActiveFile,
+      hasLanguageService: menuContext.hasLanguageService,
+      hasTerminal: menuContext.hasTerminal,
+      canCloseWorkset: menuContext.canCloseWorkset,
+      explorerVisible: Boolean(root && sidebar),
+      statusBarVisible: currentSettings.showStatusBar,
+      wordWrap: currentSettings.editorWordWrap,
+      renderWhitespace: currentSettings.editorRenderWhitespace,
+      indentGuides: currentSettings.editorIndentGuides,
+    };
+    const serialized = JSON.stringify(state);
+    if (serialized === lastMenuStateJson.current) return;
+    lastMenuStateJson.current = serialized;
+    void invoke('set_menu_state', { state }).catch(() => undefined);
+  }, [root, sidebar, menuContext, currentSettings]);
+
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    void invoke('set_recent_folders', { folders: recentFolders }).catch(() => undefined);
+  }, [recentFolders]);
+
+  useEffect(() => {
     if (!window.__TAURI__) return;
     let disposed = false;
     const subscription = listen<string>('desktop:menu-action', ({ payload }) => {
@@ -436,9 +454,23 @@ function App() {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
     };
-  }, [root, choosing, createEntry, quickOpen, paletteOpen]);
+  }, [root, choosing, createEntry, quickOpen, paletteOpen, recentFolders]);
+
+  function openHelpPage(path: string) {
+    const lang = getSettings().language === 'ja' ? 'ja' : 'en';
+    const url = path.startsWith('https://')
+      ? path
+      : `https://anonym-studio.github.io/sdedit/${lang}/${path}`;
+    void invoke('open_http_url', { url }).catch(error => setError(errorMessage(error)));
+  }
 
   function runCommand(id: string) {
+    if (id.startsWith('recent-folder:')) {
+      const index = Number(id.slice('recent-folder:'.length));
+      const target = Number.isInteger(index) ? recentFolders[index] : undefined;
+      if (target && !choosing) void openFolder(target);
+      return;
+    }
     if (id === 'open-folder') { if (!choosing) void chooseFolder(); }
     else if (id === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
     else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
@@ -446,6 +478,7 @@ function App() {
     else if (id === 'toggle-status-bar') { updateSettings({ showStatusBar: !getSettings().showStatusBar }); }
     else if (id === 'toggle-word-wrap') { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); }
     else if (id === 'toggle-whitespace') { updateSettings({ editorRenderWhitespace: !getSettings().editorRenderWhitespace }); }
+    else if (id === 'toggle-indent-guides') { updateSettings({ editorIndentGuides: !getSettings().editorIndentGuides }); }
     else if (id === 'zoom-in') {
       const [min, max] = terminalSettingLimits.editorFontSize;
       updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize + 1)) });
@@ -454,7 +487,13 @@ function App() {
       updateSettings({ editorFontSize: Math.min(max, Math.max(min, getSettings().editorFontSize - 1)) });
     } else if (id === 'zoom-reset') {
       updateSettings({ editorFontSize: 13 });
-    } else if (id === 'about') { setAboutOpen(true); }
+    } else if (id === 'help-manual') { openHelpPage('manual/'); }
+    else if (id === 'help-shortcuts') { openHelpPage('manual/shortcuts/'); }
+    else if (id === 'help-limitations') { openHelpPage('manual/limitations/'); }
+    else if (id === 'help-releases') { openHelpPage('https://github.com/anonym-studio/sdedit/releases/latest'); }
+    else if (id === 'help-report-issue') { openHelpPage('https://github.com/anonym-studio/sdedit/issues'); }
+    else if (id === 'help-error-log') { void invoke('reveal_error_log').catch(error => setError(errorMessage(error))); }
+    else if (id === 'about') { setAboutOpen(true); }
     else if (id === 'install-agent-skill') { setSkillDialogOpen(true); }
     else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
@@ -477,7 +516,7 @@ function App() {
       setRoot(path);
       setRecentFolders(recordRecentWorkspace(path));
       setContext(undefined);
-      const saved = readWorkspaceState(path);
+      const saved = readWorkspaceWorksets(path);
       setSidebar(saved?.sidebarVisible !== false);
       setSidebarWidth(typeof saved?.sidebarWidth === 'number' && saved.sidebarWidth >= 130 && saved.sidebarWidth <= 360 ? saved.sidebarWidth : 240);
       setDirectories({});
@@ -594,53 +633,138 @@ function App() {
     }
   }
 
+  function revealInExplorer(targetPath: string) {
+    if (!root) return;
+    setSidebar(true);
+    const ancestors: string[] = [];
+    let current = parentPath(targetPath);
+    while (current && current !== root && current.length >= root.length) {
+      ancestors.push(current);
+      const next = parentPath(current);
+      if (next === current) break;
+      current = next;
+    }
+    setExpanded(prev => {
+      const next = new Set(prev);
+      for (const dir of ancestors) next.add(dir);
+      return next;
+    });
+    for (const dir of ancestors.reverse()) {
+      void readDirectory(dir);
+    }
+    setSelected(new Set([targetPath]));
+  }
+
   function showExplorerMenu(event: MouseEvent<HTMLElement>, file?: FileNode) {
     if (!root) return;
     const target = file?.path ?? root;
     const parent = !file || file.isDirectory ? target : parentPath(target);
     const copy = (path: string) => void copyText(path).catch(error => setError(errorMessage(error)));
-    const relative = target === root ? '.' : target.slice(root.replace(/[/\\]$/, '').length + 1);
+    const normalizedRoot = root.replace(/[/\\]$/, '');
+    const relative = target === root ? '.' : target.slice(normalizedRoot.length + 1);
+    const parentRelative = parent === root ? '' : parent.slice(normalizedRoot.length + 1).replaceAll('\\', '/');
+    const searchPattern = parentRelative ? `${parentRelative}/**` : '';
+    const multiSelected = Boolean(file && selected.has(target) && selected.size > 1);
+    const gitEntry = gitTrusted === true && file && !file.isDirectory
+      ? gitFiles.get(target) ?? gitFiles.get(relative.replaceAll('\\', '/'))
+      : undefined;
+    const hasStaged = Boolean(gitEntry && gitEntry.index !== ' ' && gitEntry.index !== '?');
+    const hasUnstaged = Boolean(gitEntry && gitEntry.worktree !== ' ');
+    const isUntracked = Boolean(gitEntry && gitEntry.index === '?' && gitEntry.worktree === '?');
     const revealLabel = /Mac/.test(navigator.platform)
       ? labels.revealInFinder
       : /Windows/.test(navigator.userAgent)
         ? labels.revealInExplorer
         : labels.revealInFileManager;
     setContext(menuAt(event, [
-      { label: showHidden ? labels.hideHiddenFiles : labels.showHiddenFiles, run: () => {
+      ...(file ? [
+        {
+          id: file.isDirectory ? 'toggle-folder' : 'open-file',
+          label: file.isDirectory ? (expanded.has(target) ? labels.collapseFolder : labels.expandFolder) : labels.openFileItem,
+          disabled: multiSelected,
+          run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
+        },
+        ...(!file.isDirectory ? [{
+          id: 'open-to-side',
+          label: labels.openToSide,
+          disabled: multiSelected,
+          run: () => workspace.current?.openFileToSide(file),
+        }] : []),
+      ] : []),
+      {
+        id: 'open-terminal-here',
+        label: labels.openTerminalHere,
+        disabled: multiSelected,
+        run: () => workspace.current?.openTerminalIn(parent),
+      },
+      {
+        id: 'search-in-folder',
+        label: labels.searchInFolder,
+        disabled: multiSelected,
+        run: () => workspace.current?.searchInFolder(searchPattern),
+      },
+      { type: 'separator', id: 'sep-view' },
+      { id: 'collapse-all-folders', label: labels.collapseAllFolders, disabled: expanded.size === 0, run: () => setExpanded(new Set()) },
+      { id: 'refresh-explorer', label: labels.refreshExplorer, run: () => void readDirectory(parent, true) },
+      { id: 'toggle-hidden', label: showHidden ? labels.hideHiddenFiles : labels.showHiddenFiles, run: () => {
         setShowHidden(!showHidden);
         setSelected(new Set());
       } },
-      ...(file ? [{
-        label: file.isDirectory ? (expanded.has(target) ? labels.collapseFolder : labels.expandFolder) : labels.openFileItem,
-        run: () => file.isDirectory ? toggleDirectory(target) : workspace.current?.openFile(file),
-      }] : []),
-      { label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
+      ...(gitEntry ? [
+        { type: 'separator' as const, id: 'sep-git' },
+        { id: 'git-show-changes', label: labels.showGitChanges, disabled: multiSelected, run: () => workspace.current?.runMenuAction('diff') },
+        ...(hasUnstaged ? [{
+          id: 'git-stage-file',
+          label: labels.stageFile,
+          disabled: multiSelected,
+          run: () => void invoke('git_set_staged', { filePath: gitEntry.path, staged: true }).catch(error => setError(errorMessage(error))),
+        }] : []),
+        ...(hasStaged ? [{
+          id: 'git-unstage-file',
+          label: labels.unstageFile,
+          disabled: multiSelected,
+          run: () => void invoke('git_set_staged', { filePath: gitEntry.path, staged: false }).catch(error => setError(errorMessage(error))),
+        }] : []),
+        ...(hasUnstaged ? [{
+          id: 'git-discard-changes',
+          label: labels.discardChanges,
+          disabled: multiSelected,
+          run: () => void invoke('git_discard', { filePath: gitEntry.path, untracked: isUntracked }).catch(error => setError(errorMessage(error))),
+        }] : []),
+      ] : []),
       ...(file ? [
-        { label: labels.cut, run: () => {
+        { type: 'separator' as const, id: 'sep-clipboard' },
+        { id: 'cut', label: labels.cut, run: () => {
           const paths = selected.has(target) ? [...selected] : [target];
           setClipboard({ mode: 'cut', paths });
         } },
-        { label: labels.copy, run: () => {
+        { id: 'copy', label: labels.copy, run: () => {
           const paths = selected.has(target) ? [...selected] : [target];
           setClipboard({ mode: 'copy', paths });
         } },
       ] : []),
       ...(clipboard?.paths.length ? [
-        { label: labels.paste, run: () => void pasteEntries(parent) },
+        { id: 'paste', label: labels.paste, run: () => void pasteEntries(parent) },
       ] : []),
+      { type: 'separator', id: 'sep-create' },
+      { id: 'new-file', label: `${labels.newFile}…`, disabled: multiSelected, run: () => beginCreate('file', parent) },
+      { id: 'new-folder', label: `${labels.newFolder}…`, disabled: multiSelected, run: () => beginCreate('folder', parent) },
       ...(file ? [
-        { label: labels.duplicateItem, run: () => void invoke<string>('fs_copy', { path: target })
+        { id: 'duplicate', label: labels.duplicateItem, disabled: multiSelected, run: () => void invoke<string>('fs_copy', { path: target })
           .then(created => refreshAfterMutation(created))
           .catch(error => setError(errorMessage(error))) },
-        { label: labels.renameItem, run: () => setCreateEntry({
+        { id: 'rename', label: labels.renameItem, disabled: multiSelected, run: () => setCreateEntry({
           parent: parentPath(target), kind: file.isDirectory ? 'folder' : 'file', renameFrom: file,
         }) },
-        { label: labels.deleteItem, run: () => void removeEntry(target) },
       ] : []),
-      { label: `${labels.newFile}…`, run: () => beginCreate('file', parent) },
-      { label: `${labels.newFolder}…`, run: () => beginCreate('folder', parent) },
-      { label: labels.copyAbsolutePath, run: () => copy(target) },
-      { label: labels.copyRelativePath, run: () => copy(relative) },
+      { type: 'separator', id: 'sep-paths' },
+      { id: 'copy-absolute-path', label: labels.copyAbsolutePath, disabled: multiSelected, run: () => copy(target) },
+      { id: 'copy-relative-path', label: labels.copyRelativePath, disabled: multiSelected, run: () => copy(relative) },
+      { id: 'reveal-in-os', label: revealLabel, disabled: multiSelected, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
+      ...(file ? [
+        { type: 'separator' as const, id: 'sep-danger' },
+        { id: 'delete', label: labels.deleteItem, disabled: multiSelected, run: () => void removeEntry(target) },
+      ] : []),
     ]));
   }
 
@@ -649,17 +773,18 @@ function App() {
     <>
       <header className={window.__TAURI__ && /Mac/.test(navigator.platform) ? 'app-bar app-bar-macos' : 'app-bar'} data-tauri-drag-region>
         <div className="app-identity" data-tauri-drag-region>
-          <Braces data-tauri-drag-region className="app-mark" aria-hidden="true" />
+          <img data-tauri-drag-region className="app-mark" src={appIcon} alt="" draggable={false} />
           <strong data-tauri-drag-region>sdedit</strong>
           {root && <span data-tauri-drag-region className="app-project" title={root}>{rootName}</span>}
         </div>
-        {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}>
-          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{(/Mac/.test(navigator.platform) ? '⌘ ' : 'Ctrl ') + quickOpenShortcut.replace(/\+/g, ' ')}</kbd>
+        {root && <button className="search-trigger" onClick={() => setQuickOpen(true)}
+          title={shortcutTooltip(labels['quick-open'], 'quick-open', mac)} aria-keyshortcuts={ariaShortcut('quick-open', mac)}>
+          <Search aria-hidden="true" /><span>{labels.quickOpenShort}</span><kbd>{formatShortcut(getEffectiveShortcut('quick-open', mac), mac)}</kbd>
         </button>}
         <div className="app-actions" data-tauri-drag-region>
-          {root && <button className="icon-button" title={labels.explorer} aria-label={labels.explorer} aria-pressed={sidebar}
+          {root && <button className="icon-button" title={shortcutTooltip(labels.explorer, 'toggle-explorer', mac)} aria-label={labels.explorer} aria-keyshortcuts={ariaShortcut('toggle-explorer', mac)} aria-pressed={sidebar}
             onClick={() => setSidebar(value => !value)}><PanelLeft aria-hidden="true" /></button>}
-          {root && <button className="button-secondary" aria-label={labels['open-folder']} title={labels['open-folder']} onClick={chooseFolder} disabled={choosing}>
+          {root && <button className="button-secondary" aria-label={labels['open-folder']} title={shortcutTooltip(labels['open-folder'], 'open-folder', mac)} aria-keyshortcuts={ariaShortcut('open-folder', mac)} onClick={chooseFolder} disabled={choosing}>
             <FolderOpen aria-hidden="true" /><span>{labels['open-folder']}</span>
           </button>}
         </div>
@@ -695,9 +820,9 @@ function App() {
             }}>
             <div className="explorer-header">
               <h2>{labels.explorer}</h2>
-              <div className="explorer-actions" role="group" aria-label="Explorer actions">
-                <button className="icon-button" title={labels.newFile} aria-label={labels.newFile} onClick={() => beginCreate('file')}><FilePlus2 aria-hidden="true" /></button>
-                <button className="icon-button" title={labels.newFolder} aria-label={labels.newFolder} onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
+              <div className="explorer-actions" role="group" aria-label={labels.explorerActions}>
+                <button className="icon-button" title={shortcutTooltip(labels.newFile, 'new-file', mac)} aria-label={labels.newFile} aria-keyshortcuts={ariaShortcut('new-file', mac)} onClick={() => beginCreate('file')}><FilePlus2 aria-hidden="true" /></button>
+                <button className="icon-button" title={shortcutTooltip(labels.newFolder, 'new-folder', mac)} aria-label={labels.newFolder} aria-keyshortcuts={ariaShortcut('new-folder', mac)} onClick={() => beginCreate('folder')}><FolderPlus aria-hidden="true" /></button>
               </div>
             </div>
             {gitTrusted === false && (
@@ -722,9 +847,11 @@ function App() {
           openQuickly={() => setQuickOpen(true)}
           chooseFolder={chooseFolder}
           openRecentFolder={path => void openFolder(path)}
+          removeRecentFolder={path => setRecentFolders(removeRecentWorkspace(path))}
           recentFolders={recentFolders}
           choosing={choosing} sidebarVisible={sidebar} sidebarWidth={sidebarWidth}
-          toggleSidebar={root ? () => setSidebar(value => !value) : undefined} />
+          toggleSidebar={root ? () => setSidebar(value => !value) : undefined}
+          onRevealInExplorer={root ? revealInExplorer : undefined} />
       </div>
       <StatusBar
         root={root}
@@ -746,7 +873,12 @@ function App() {
         />
       )}
       {paletteOpen && <CommandPalette commands={[
-        ...(root ? [...globalCommands, ...workspaceCommands] : globalCommands).map(id => ({ id, label: labels[id] })),
+        ...paletteCommands.filter(command => root || command.availability === 'global')
+          .map(command => ({
+            id: command.id,
+            label: labels[command.id],
+            shortcut: formatShortcut(getEffectiveShortcut(command.id, mac), mac) ?? undefined,
+          })),
         ...pluginRegistry.getCommands().map(command => ({ id: command.id, label: command.title })),
       ]}
         onClose={() => setPaletteOpen(false)} onRun={runCommand} />}

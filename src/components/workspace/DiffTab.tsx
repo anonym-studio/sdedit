@@ -6,6 +6,7 @@ import { errorMessage, invoke, listen } from '../../services/tauriBridge';
 import { parseSideBySideDiff, type InlineSpan } from '../../services/diffModel';
 
 import { gitBadge, type GitStatus } from '../../services/gitService';
+import { ContextMenu, copyText, menuAt, selectElementContents, type ContextMenuState } from './ContextMenu';
 
 type Layer = 'worktree' | 'index' | 'compare';
 type ViewStyle = 'unified' | 'split';
@@ -45,6 +46,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   const [viewStyle, setViewStyle] = useState<ViewStyle>('unified');
   const [activeHunk, setActiveHunk] = useState(0);
   const diffContainerRef = useRef<HTMLDivElement>(null);
+  const [context, setContext] = useState<ContextMenuState>();
   const [status, setStatus] = useState<GitStatus>();
   const [before, setBefore] = useState<string>();
   const [after, setAfter] = useState<string>();
@@ -341,6 +343,29 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
                 className="diff-file-row"
                 data-selected={active}
                 onClick={() => setSelected(entry.path)}
+                onContextMenu={event => {
+                  const revealLabel = /Mac/.test(navigator.platform)
+                    ? labels.revealInFinder
+                    : /Windows/.test(navigator.userAgent)
+                      ? labels.revealInExplorer
+                      : labels.revealInFileManager;
+                  setContext(menuAt(event, [
+                    { id: 'show-diff', label: labels.showDiff, run: () => setSelected(entry.path) },
+                    { id: 'open-file', label: labels.openFileItem, disabled: entry.worktree === 'D', run: () => params.openSource({ path: entry.path, relativePath: entry.relativePath, line: 1, column: 1 }) },
+                    { type: 'separator', id: 'sep-git-stage' },
+                    { id: 'toggle-stage', label: layer === 'worktree' ? labels.stageFile : labels.unstageFile, disabled: busy, run: () => void changeStage(entry.path) },
+                    ...(layer === 'worktree' ? [{
+                      id: 'discard-changes',
+                      label: labels.discardChanges,
+                      disabled: busy,
+                      run: () => void discardFile(entry.path, entry.worktree === '?'),
+                    }] : []),
+                    { type: 'separator', id: 'sep-paths' },
+                    { id: 'copy-path', label: labels.copyAbsolutePath, run: () => void copyText(entry.path).catch(err => setMutationError(errorMessage(err))) },
+                    { id: 'copy-relative-path', label: labels.copyRelativePath, run: () => void copyText(entry.relativePath).catch(err => setMutationError(errorMessage(err))) },
+                    { id: 'reveal-in-os', label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: entry.path }).catch(err => setMutationError(errorMessage(err))) },
+                  ]));
+                }}
               >
                 <span className="git-badge" data-status={badge.mark} title={badge.label}>{badge.mark}</span>
                 <span className="diff-file-path" title={entry.relativePath}>{entry.relativePath}</span>
@@ -372,7 +397,18 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
       {!file && layer !== 'compare' && <p className="notice">{labels.noChanges}</p>}
       {(file || canCompare) && !patchError && patch === undefined && <p className="notice" role="status">{labels.loadingDiff}</p>}
       {(file || canCompare) && patch === '' && <p className="notice">{labels.noTextualChanges}</p>}
-      {source && patch && viewStyle === 'unified' && <div ref={diffContainerRef} className="diff-lines" aria-label={labels.diff}>
+      {source && patch && viewStyle === 'unified' && <div
+        ref={diffContainerRef}
+        className="diff-lines"
+        aria-label={labels.diff}
+        onContextMenu={event => {
+          const selectedText = window.getSelection()?.toString() ?? '';
+          setContext(menuAt(event, [
+            { id: 'copy', label: labels.copy, disabled: !selectedText, run: () => void copyText(selectedText).catch(err => setMutationError(errorMessage(err))) },
+            { id: 'select-all', label: labels.selectAll, run: () => selectElementContents(diffContainerRef.current) },
+          ]));
+        }}
+      >
         {(() => {
           let hunkIdx = -1;
           return unifiedLines.map(({ text, line, kind }, index) => {
@@ -389,7 +425,18 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
           });
         })()}
       </div>}
-      {source && patch && viewStyle === 'split' && parsedSplit && <div ref={diffContainerRef} className="diff-side-by-side" aria-label={labels.sideBySideDiff}>
+      {source && patch && viewStyle === 'split' && parsedSplit && <div
+        ref={diffContainerRef}
+        className="diff-side-by-side"
+        aria-label={labels.sideBySideDiff}
+        onContextMenu={event => {
+          const selectedText = window.getSelection()?.toString() ?? '';
+          setContext(menuAt(event, [
+            { id: 'copy', label: labels.copy, disabled: !selectedText, run: () => void copyText(selectedText).catch(err => setMutationError(errorMessage(err))) },
+            { id: 'select-all', label: labels.selectAll, run: () => selectElementContents(diffContainerRef.current) },
+          ]));
+        }}
+      >
         {parsedSplit.rows.map((row, index) => (
           row.left.kind === 'hunk' || row.left.kind === 'header' ? (
             <div key={index} className="diff-sbs-banner" data-kind={row.left.kind} data-hunk-index={row.hunkIndex}>
@@ -413,5 +460,6 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
         ))}
       </div>}
     </>}
+    {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
   </section>;
 }
