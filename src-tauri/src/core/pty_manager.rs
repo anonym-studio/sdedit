@@ -727,8 +727,8 @@ fn default_powershell_reports_directory_changes() {
         )
         .unwrap();
 
-    let wait_for = |needle: &str| {
-        let deadline = Instant::now() + Duration::from_secs(12);
+    let wait_for = |needle: &str, limit: Duration| {
+        let deadline = Instant::now() + limit;
         let mut output = Vec::new();
         let mut answered_queries = 0;
         while let Ok(PtyEvent::Output { data }) =
@@ -757,7 +757,9 @@ fn default_powershell_reports_directory_changes() {
         }
         Err(String::from_utf8_lossy(&output).into_owned())
     };
-    let result = wait_for("")
+    // A cold PowerShell start on a hosted runner once took longer than 12 seconds
+    // (run 46159792807), so only the first report gets the longer limit.
+    let result = wait_for("", Duration::from_secs(60))
         .map_err(|output| format!("PowerShell did not report its initial directory: {output:?}"))
         .and_then(|()| {
             manager
@@ -765,7 +767,7 @@ fn default_powershell_reports_directory_changes() {
                 .map_err(|error| format!("Could not change the PowerShell directory: {error:?}"))
         })
         .and_then(|()| {
-            wait_for("\\sub dir").map_err(|output| {
+            wait_for("\\sub dir", Duration::from_secs(12)).map_err(|output| {
                 format!("PowerShell did not report the changed directory: {output:?}")
             })
         });
