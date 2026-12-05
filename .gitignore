@@ -2,6 +2,7 @@
 node_modules/
 /dist/
 /coverage/
+/screenshots/generated/
 .vite/
 *.tsbuildinfo
 npm-debug.log*

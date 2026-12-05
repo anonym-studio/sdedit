@@ -5,6 +5,7 @@ import { ContextMenu, copyText, menuAt, type ContextMenuState } from './componen
 import { ErrorBoundary, reportClientError } from './components/ErrorBoundary';
 import { AboutDialog } from './components/workspace/AboutDialog';
 import { InstallSkillDialog } from './components/workspace/InstallSkillDialog';
+import { InstallCommandDialog } from './components/workspace/InstallCommandDialog';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
@@ -152,6 +153,7 @@ function App() {
   const [goToLineOpen, setGoToLineOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [skillDialogOpen, setSkillDialogOpen] = useState(false);
+  const [commandDialogOpen, setCommandDialogOpen] = useState(false);
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
@@ -498,6 +500,7 @@ function App() {
     else if (id === 'help-error-log') { void invoke('reveal_error_log').catch(error => setError(errorMessage(error))); }
     else if (id === 'about') { setAboutOpen(true); }
     else if (id === 'install-agent-skill') { setSkillDialogOpen(true); }
+    else if (id === 'install-sdedit-command') { setCommandDialogOpen(true); }
     else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
       if (!handled) workspace.current?.runMenuAction(id);
@@ -877,6 +880,7 @@ function App() {
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {skillDialogOpen && <InstallSkillDialog onClose={() => setSkillDialogOpen(false)} />}
+      {commandDialogOpen && <InstallCommandDialog onClose={() => setCommandDialogOpen(false)} />}
       {goToLineOpen && getStatusBarSnapshot().editor && (
         <GoToLineDialog
           maxLines={getStatusBarSnapshot().editor!.lineCount}

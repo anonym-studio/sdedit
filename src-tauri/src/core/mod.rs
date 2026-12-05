@@ -1,4 +1,6 @@
 pub mod agent_skills;
+#[cfg(target_os = "macos")]
+pub mod command_installer;
 #[cfg(unix)]
 pub mod control_server;
 #[cfg(windows)]

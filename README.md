@@ -99,6 +99,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
   ```sh
   sdedit src/main.ts:42:1
   ```
+- On macOS, `v0.1.4` (unreleased) adds **Terminal → Install sdedit Command…**. Review the destination and launcher before installing it. Choose `~/.local/bin/sdedit` for your account or `/usr/local/bin/sdedit` if you have permission to write there. The same dialog removes a launcher installed by the app, including one pointing to an earlier app location; remove it before installing again. Other files are preserved. Add `~/.local/bin` to your `PATH` yourself if needed; sdedit does not change shell settings. The command returns to the terminal immediately.
 - The window position and size, and the tab groups and tab layouts of each folder, are saved and restored. A layout from `v0.1.2` or earlier becomes the first group.
 
 | 1. Start screen | 2. Choose a folder | 3. Workspace |

@@ -369,8 +369,13 @@ pub fn build_menu(
                 "Install Agent Skill…",
                 "エージェント用スキルをインストール…",
             ),
-        )
-        .build()?;
+        );
+    #[cfg(target_os = "macos")]
+    let terminal = terminal.separator().text(
+        "install-sdedit-command",
+        t("Install sdedit Command…", "sdedit コマンドをインストール…"),
+    );
+    let terminal = terminal.build()?;
 
     let window = SubmenuBuilder::new(app, t("Window", "ウィンドウ"))
         .minimize()
@@ -524,6 +529,7 @@ pub fn resolve_menu_action(id: &str) -> Option<&str> {
         | "rename-terminal"
         | "clear-scrollback"
         | "install-agent-skill"
+        | "install-sdedit-command"
         | "split-left"
         | "split-right"
         | "split-above"

@@ -169,6 +169,40 @@ fn get_app_info(app: tauri::AppHandle) -> Result<AppInfo, String> {
     })
 }
 
+#[cfg(target_os = "macos")]
+fn command_context(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    let home = app.path().home_dir().map_err(|error| error.to_string())?;
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    Ok((home, executable))
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn sdedit_command_info(
+    app: tauri::AppHandle,
+) -> Result<core::command_installer::CommandInstallInfo, String> {
+    let (home, executable) = command_context(&app)?;
+    core::command_installer::info(&home, &executable)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn sdedit_command_install(app: tauri::AppHandle, target_id: String) -> Result<(), String> {
+    let (home, executable) = command_context(&app)?;
+    let path = core::command_installer::target(&target_id, &home)?;
+    let content = core::command_installer::launcher_content(&executable)?;
+    core::command_installer::install(&path, &content)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn sdedit_command_uninstall(app: tauri::AppHandle, target_id: String) -> Result<(), String> {
+    let (home, executable) = command_context(&app)?;
+    let path = core::command_installer::target(&target_id, &home)?;
+    let content = core::command_installer::launcher_content(&executable)?;
+    core::command_installer::uninstall(&path, &content)
+}
+
 #[tauri::command]
 fn log_client_error(
     app: tauri::AppHandle,
@@ -867,6 +901,12 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
+            #[cfg(target_os = "macos")]
+            sdedit_command_info,
+            #[cfg(target_os = "macos")]
+            sdedit_command_install,
+            #[cfg(target_os = "macos")]
+            sdedit_command_uninstall,
             log_client_error,
             reveal_error_log,
             set_display_language,
