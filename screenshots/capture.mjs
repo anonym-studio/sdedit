@@ -11,11 +11,15 @@ const run = promisify(execFile);
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const output = join(project, 'screenshots/generated');
 const scenarios = [
-  { name: 'welcome', query: '?welcome', ready: '.empty', actions: [], required: ['.empty'] },
+  { name: 'welcome', query: '?welcome', ready: '.empty', actions: [], required: ['.empty', 'text=sample-project'] },
   { name: 'workspace', actions: [], required: ['.cm-editor'] },
-  { name: 'split', actions: ['split-right', 'terminal'], required: ['.cm-editor', '.xterm-screen'] },
-  { name: 'problems-output', actions: ['problems', 'output'], required: ['text=Problems', 'text=Output'], requiredJa: ['input[placeholder="出力を絞り込み"]', 'text=末尾を追従'] },
+  { name: 'split', actions: ['split-right', 'terminal', 'split-below'], required: ['.cm-editor', '.xterm-screen'] },
+  { name: 'problems-output', actions: ['terminal', 'split-below', 'output', 'problems'], required: ['text=Problems', 'text=Output', 'text=counter.ts:13'] },
   { name: 'tab-groups', actions: ['workset-new', 'terminal', 'workset-prev'], required: ['text=Group 1', 'text=Group 2'], requiredJa: ['text=グループ 1', 'text=グループ 2'] },
+  { name: 'git-changes', query: '?git', actions: ['diff'], required: ['.diff-file-list', '.diff-lines'] },
+  { name: 'markdown-preview', actions: [], clicks: { en: ['.dv-tab:has-text("README.md")', 'button:visible:text-is("Split")'], ja: ['.dv-tab:has-text("README.md")', 'button:visible:text-is("分割")'] }, required: ['table', 'h1'] },
+  { name: 'theme-rose-pine-dawn', theme: 'rose-pine-dawn', actions: ['split-right', 'terminal', 'split-below'], required: ['.cm-editor', '.xterm-screen'] },
+  { name: 'theme-everforest', theme: 'everforest-dark', actions: ['split-right', 'terminal', 'split-below'], required: ['.cm-editor', '.xterm-screen'] },
   { name: 'settings', actions: ['settings'], required: ['text=Settings'], requiredJa: ['text=設定'] },
 ];
 // Japanese screens use the same definitions and get a -ja suffix.
@@ -27,11 +31,13 @@ async function capture(browser, baseUrl, scenario, language) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(id => localStorage.setItem('sdedit.settings', JSON.stringify({ fontSize: 14, scrollback: 1000, language: id })), language.id);
+  const themes = scenario.theme ? { uiTheme: scenario.theme, editorTheme: scenario.theme, theme: scenario.theme } : {};
+  await page.addInitScript(settings => localStorage.setItem('sdedit.settings', JSON.stringify(settings)), { fontSize: 14, scrollback: 1000, language: language.id, ...themes });
+  await page.addInitScript(() => localStorage.setItem('sdedit.recentWorkspaces', JSON.stringify(['/sample-project', '/sample-notes'])));
   await page.addInitScript({ path: join(project, 'screenshots/mock.js') });
   await page.goto(baseUrl + (scenario.query ?? ''));
   try {
-    await page.waitForSelector(scenario.ready ?? '.cm-editor', { timeout: 5000 });
+    await page.waitForSelector(scenario.ready ?? '.cm-editor >> visible=true', { timeout: 5000 });
   } catch (error) {
     console.error('Screenshot setup:', await page.locator('body').innerText(), await page.evaluate(() => window.__screenshotMock?.unknown), errors);
     await page.screenshot({ path: join(output, 'debug.png') });
@@ -41,6 +47,10 @@ async function capture(browser, baseUrl, scenario, language) {
   for (const action of scenario.actions) {
     await page.evaluate(id => window.__screenshotMock.emit('desktop:menu-action', id), action);
     await page.waitForTimeout(250);
+  }
+  for (const selector of scenario.clicks?.[language.id] ?? []) {
+    await page.locator(selector).first().click();
+    await page.waitForTimeout(500);
   }
   await page.addStyleTag({ content: '* { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
   await page.waitForTimeout(1250);
@@ -57,7 +67,8 @@ async function capture(browser, baseUrl, scenario, language) {
 }
 
 await mkdir(output, { recursive: true });
-const server = await createServer({ root: project, server: { host: '127.0.0.1', port: 0 } });
+// Pre-bundle the language worker's compiler so that Vite does not reload the page during a capture.
+const server = await createServer({ root: project, optimizeDeps: { include: ['typescript'] }, server: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
   await server.listen();
