@@ -21,7 +21,6 @@ COPY = {
     'provisional': '“sdedit” is a provisional name.',
     'hero_alt': 'sdedit with Explorer, an editor showing a TypeScript file, and two terminals stacked beside it',
     'hero_image': 'img05.webp',
-    'hero_caption': 'The v0.1.4 interface rendered in a browser with sample data. This is not a capture of the desktop app.',
     'features_title': 'Features',
     'cards': [
         ('Tabbed layout', 'The main views other than the Explorer (editors, terminals, search, Git changes, problems, output, settings, and more) are tabs. Drag to split or move tabs, and maximize a pane.'),
@@ -125,7 +124,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <ol><li>Press the Settings button at the right end of the toolbar.</li><li>Choose <strong>日本語</strong> under <strong>Language</strong>.</li><li>Press <strong>Save Settings</strong>.</li></ol>
 <p>Menus, confirmation dialogs, the interface, and terminal notifications switch to Japanese. Some error messages remain in English.</p>'''),
                 ('open-folder', 'Open a folder', '''<p>Choose <strong>Open Folder…</strong> on the start screen, or reopen one of up to eight recent folders.</p>
-<figure><img src="{assets}/img/img01.webp" alt="Start screen with the Open Folder button and recent folders" loading="lazy"><figcaption>Start screen (rendered in a browser with sample data)</figcaption></figure>
+<figure><img src="{assets}/img/img01.webp" alt="Start screen with the Open Folder button and recent folders" loading="lazy"><figcaption>Start screen</figcaption></figure>
 <p>You can also pass a folder on the command line. If sdedit is already running, that window opens the folder and comes to the front. It asks before closing running terminals.</p>
 <pre><code># Linux / Windows (with the executable on PATH)
 sdedit /path/to/project
@@ -149,7 +148,7 @@ sdedit /path/to/project
             'summary': 'Screen layout, panes, tabs, tab groups, Explorer, menus, and restored layouts.',
             'sections': [
                 ('overview', 'Screen layout', '''<p>Explorer is on the left and the tab area is beside it. Editors, terminals, Search, Git Changes, Problems, Output, Terminal Status, and Settings are all tabs.</p>
-<figure><img src="{assets}/img/img05.webp" alt="An editor beside two terminals stacked vertically" loading="lazy"><figcaption>A split layout (rendered in a browser with sample data)</figcaption></figure>
+<figure><img src="{assets}/img/img05.webp" alt="An editor beside two terminals stacked vertically" loading="lazy"><figcaption>A split layout</figcaption></figure>
 <p>The toolbar adds terminals, opens search, Git changes, problems, and output, jumps to the next terminal notification, splits and maximizes panes, and opens settings. The bar below the toolbar switches <a href="#tab-groups">tab groups</a>. Search commands in the command palette (<kbd>Cmd/Ctrl+Shift+P</kbd>). Button tooltips show assigned keys.</p>'''),
                 ('panes', 'Split and move panes', '''<ul>
 <li>Drag a tab to reorder it, or drop it at a pane edge to split.</li>
@@ -174,7 +173,7 @@ sdedit /path/to/project
 <li><strong>Move tabs:</strong> editor and tool tabs move through <strong>Move to Tab Group</strong> in the tab’s context menu. Terminal tabs cannot be moved.</li>
 <li><strong>Close:</strong> closing a group that has tabs asks for confirmation. Unsaved files and running terminals are confirmed individually. The last group cannot be closed.</li>
 </ul>
-<figure><img src="{assets}/img/tab-groups.webp" alt="The bar below the toolbar showing Group 1 and Group 2" loading="lazy"><figcaption>The tab group bar (rendered in a browser with sample data)</figcaption></figure>'''),
+<figure><img src="{assets}/img/tab-groups.webp" alt="The bar below the toolbar showing Group 1 and Group 2" loading="lazy"><figcaption>The tab group bar</figcaption></figure>'''),
                 ('explorer', 'Explorer', '''<p>Toggle it with <kbd>Cmd/Ctrl+B</kbd>. Hold <kbd>Cmd</kbd>, <kbd>Ctrl</kbd>, or <kbd>Shift</kbd> while clicking to select several items.</p>
 <p>The context menu creates files and folders, opens a file to the side, opens a terminal or searches in a folder, duplicates, renames, deletes, reveals items in your file manager, copies absolute or relative paths, collapses all folders, refreshes, and shows or hides hidden files. In trusted folders, changed items can also be shown, staged, unstaged, or discarded after confirmation.</p>
 <p>Delete asks for confirmation and moves the item to the trash. Where no trash is available, it asks again before deleting permanently.</p>
@@ -226,7 +225,7 @@ sdedit /path/to/project
 <li>PNG, JPEG, GIF, WebP, BMP, ICO, and AVIF images up to 10 MiB open in a zoomable tab. SVG image preview is not supported.</li>
 <li>UTF-8 text over 1 MiB shows the first 1 MiB, read-only.</li>
 </ul>
-<figure><img src="{assets}/img/markdown-preview.webp" alt="Markdown source on the left and its preview with a table and code on the right" loading="lazy"><figcaption>Markdown split view (rendered in a browser with sample data)</figcaption></figure>'''),
+<figure><img src="{assets}/img/markdown-preview.webp" alt="Markdown source on the left and its preview with a table and code on the right" loading="lazy"><figcaption>Markdown split view</figcaption></figure>'''),
                 ('conflicts', 'External edits and conflicts', '''<p>When an agent rewrites a file and you have no unsaved changes, it reloads and keeps the cursor position.</p>
 <p>With unsaved changes, nothing is overwritten. These buttons appear:</p>
 <table><thead><tr><th>Button</th><th>What it does</th></tr></thead><tbody>
@@ -245,14 +244,14 @@ sdedit /path/to/project
             'summary': 'What trusting a folder means, reviewing changes, staging, committing, and discarding.',
             'sections': [
                 ('trust', 'Trust a folder', '''<p>Some Git settings can run programs on your machine, so sdedit runs no Git command until you trust the folder.</p>
-<figure><img src="{assets}/img/img03.webp" alt="Explorer showing Git is disabled until trusted with a Trust button, and Git: Untrusted in the status bar" loading="lazy"><figcaption>Before trusting a folder (rendered in a browser with sample data)</figcaption></figure>
+<figure><img src="{assets}/img/img03.webp" alt="Explorer showing Git is disabled until trusted with a Trust button, and Git: Untrusted in the status bar" loading="lazy"><figcaption>Before trusting a folder</figcaption></figure>
 <ol><li>Make sure it is a folder whose contents you can vouch for.</li><li>Press <strong>Trust…</strong> in Explorer or <strong>Git: Untrusted</strong> in the status bar.</li><li>Read the confirmation and approve it.</li></ol>
 <p>Trust is remembered. Settings → <strong>Trusted Folders</strong> lists folders and revokes trust. Even in trusted folders, Git runs with <code>core.fsmonitor</code> disabled.</p>'''),
                 ('changes', 'Review changes', '''<p>Explorer marks changed files. Parent folders get a <strong>●</strong>, so you can find changes without expanding them.</p>
 <p>Open <strong>Git Changes</strong> from the toolbar or the branch name in the status bar. Pick files from the status-badged list, switch between <strong>Working Tree</strong> and <strong>Staged</strong> diffs in <strong>Unified</strong> or <strong>Side by Side</strong> view with inline highlights and previous/next change navigation, or use <strong>Compare Files</strong> for any two files.</p>
 <p>The editor also shows added, modified, and deleted markers beside line numbers; click a marker to revert that hunk (undoable with <kbd>Cmd/Ctrl+Z</kbd>).</p>
 <p>The file list has a heading with a count. Stage or unstage a file with the button at the right end of its row, and act on all files with the button beside the heading. Drag the boundary between the list and the diff to resize the list.</p>
-<figure><img src="{assets}/img/git-changes.webp" alt="Git Changes tab with a list of changed files, stage buttons, and a diff" loading="lazy"><figcaption>Git Changes (rendered in a browser with sample data)</figcaption></figure>'''),
+<figure><img src="{assets}/img/git-changes.webp" alt="Git Changes tab with a list of changed files, stage buttons, and a diff" loading="lazy"><figcaption>Git Changes</figcaption></figure>'''),
                 ('commit', 'Stage, commit, discard', '''<ul>
 <li>Use <strong>Stage File</strong> / <strong>Unstage File</strong> per file, or <strong>Stage All</strong> / <strong>Unstage All</strong> for all changes inside the workspace.</li>
 <li>Enter a message and <strong>Commit</strong>. Staged changes are committed. If something outside the opened folder is staged, the commit is refused.</li>
@@ -462,9 +461,9 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
             'sections': [
                 ('settings', 'Change settings', '''<p>Open the <strong>Settings</strong> tab from the button at the right end of the toolbar or the command palette. Edit in <strong>Form</strong> or <strong>JSON</strong> mode, then press <strong>Save Settings</strong>. Settings are searchable.</p>
 <p><strong>Theme (UI, editor, and terminal together)</strong> selects all three at once. <strong>UI theme</strong>, the editor theme, and the terminal theme can also be set separately.</p>
-<figure><img src="{assets}/img/settings.webp" alt="Settings tab with theme, language, UI theme, and editor options" loading="lazy"><figcaption>Settings (rendered in a browser with sample data)</figcaption></figure>
-<figure><img src="{assets}/img/theme-rose-pine-dawn.webp" alt="A split editor and terminals in the light Rose Pine Dawn scheme" loading="lazy"><figcaption>Rosé Pine Dawn (rendered in a browser with sample data)</figcaption></figure>
-<figure><img src="{assets}/img/theme-everforest.webp" alt="A split editor and terminals in the Everforest Dark scheme" loading="lazy"><figcaption>Everforest Dark (rendered in a browser with sample data)</figcaption></figure>'''),
+<figure><img src="{assets}/img/settings.webp" alt="Settings tab with theme, language, UI theme, and editor options" loading="lazy"><figcaption>Settings</figcaption></figure>
+<figure><img src="{assets}/img/theme-rose-pine-dawn.webp" alt="A split editor and terminals in the light Rose Pine Dawn scheme" loading="lazy"><figcaption>Rosé Pine Dawn</figcaption></figure>
+<figure><img src="{assets}/img/theme-everforest.webp" alt="A split editor and terminals in the Everforest Dark scheme" loading="lazy"><figcaption>Everforest Dark</figcaption></figure>'''),
                 ('reference', 'Settings reference', '''<table><thead><tr><th>JSON key</th><th>Meaning</th><th>Default</th></tr></thead><tbody>
 <tr><td><code>language</code></td><td>Display language (<code>en</code> / <code>ja</code>)</td><td><code>en</code></td></tr>
 <tr><td><code>uiTheme</code></td><td><code>system</code> / <code>dark</code> / <code>light</code> / <code>midnight</code>, or an additional scheme below</td><td><code>dark</code></td></tr>

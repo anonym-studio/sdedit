@@ -21,7 +21,6 @@ COPY = {
     'provisional': '「sdedit」は暫定名称です。',
     'hero_alt': 'エクスプローラーの右に、TypeScript のファイルを開いたエディタと、上下に分けた 2 つの端末を並べた sdedit の画面',
     'hero_image': 'img05-ja.webp',
-    'hero_caption': 'v0.1.4 の画面を、見本のデータでブラウザーに描画した例です。デスクトップアプリの撮影ではありません。',
     'features_title': '特徴',
     'cards': [
         ('タブのレイアウト', 'Explorer 以外の主な画面（エディタ、端末、検索、Git の変更、問題、出力、設定など）はタブです。ドラッグで分割・移動し、ペインを最大化できます。'),
@@ -125,7 +124,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <ol><li>ツールバー右端の設定ボタン（Settings）を押します。</li><li><strong>Language</strong> で <strong>日本語</strong> を選びます。</li><li><strong>Save Settings</strong> を押します。</li></ol>
 <p>メニュー、確認ダイアログ、画面、端末の通知が日本語になります。エラーメッセージの一部は英語のままです。</p>'''),
                 ('open-folder', 'フォルダーを開く', '''<p>スタート画面の <strong>フォルダーを開く…</strong>（Open Folder…）で作業フォルダーを選びます。最近開いたフォルダー（最大 8 件）からも再開できます。</p>
-<figure><img src="{assets}/img/img01-ja.webp" alt="「フォルダーを開く」ボタンと最近のフォルダー欄があるスタート画面" loading="lazy"><figcaption>スタート画面（見本データをブラウザーで描画した画面）</figcaption></figure>
+<figure><img src="{assets}/img/img01-ja.webp" alt="「フォルダーを開く」ボタンと最近のフォルダー欄があるスタート画面" loading="lazy"><figcaption>スタート画面</figcaption></figure>
 <p>コマンドラインからフォルダーを指定して起動することもできます。sdedit が起動中の場合は、そのウィンドウでフォルダーを開いて前面に出します。実行中の端末がある場合は、切り替える前に確認します。</p>
 <pre><code># Linux / Windows（実行ファイルを PATH に置いた場合）
 sdedit /path/to/project
@@ -149,7 +148,7 @@ sdedit /path/to/project
             'summary': '画面の構成、ペインの分割と最大化、タブの操作、タブグループ、Explorer、メニュー、レイアウトの復元。',
             'sections': [
                 ('overview', '画面の構成', '''<p>左に Explorer、その右にタブを置くエリアがあります。エディタ、端末、Search、Git Changes、Problems、Output、Terminal Status、Settings はすべてタブです。</p>
-<figure><img src="{assets}/img/img05-ja.webp" alt="エディタの右に、上下に分けた 2 つの端末を並べた画面" loading="lazy"><figcaption>ペインの分割例（見本データをブラウザーで描画した画面）</figcaption></figure>
+<figure><img src="{assets}/img/img05-ja.webp" alt="エディタの右に、上下に分けた 2 つの端末を並べた画面" loading="lazy"><figcaption>ペインの分割例</figcaption></figure>
 <p>上部のツールバーから、端末の追加、検索、Git の変更、問題、出力、次の端末通知、ペインの分割と最大化、設定を開けます。ツールバーの下の帯は<a href="#tab-groups">タブグループ</a>の切り替えです。コマンドパレット（<kbd>Cmd/Ctrl+Shift+P</kbd>）から操作を検索できます。ボタンの説明には、割り当てたキーを表示します。</p>'''),
                 ('panes', 'ペインの分割と移動', '''<ul>
 <li>タブをドラッグして順序を変えるか、ペインの端にドロップして分割します。</li>
@@ -174,7 +173,7 @@ sdedit /path/to/project
 <li><strong>タブの移動:</strong> エディタとツールのタブは、右クリックメニューの <strong>別のタブグループへ移動</strong> で移せます。端末のタブは移動できません。</li>
 <li><strong>閉じる:</strong> タブがあるグループは確認のうえ閉じます。未保存のファイルと実行中の端末は、それぞれ確認します。最後の 1 つは閉じられません。</li>
 </ul>
-<figure><img src="{assets}/img/tab-groups-ja.webp" alt="ツールバーの下の帯に「グループ 1」と「グループ 2」を表示した画面" loading="lazy"><figcaption>タブグループの帯（見本データをブラウザーで描画した画面）</figcaption></figure>'''),
+<figure><img src="{assets}/img/tab-groups-ja.webp" alt="ツールバーの下の帯に「グループ 1」と「グループ 2」を表示した画面" loading="lazy"><figcaption>タブグループの帯</figcaption></figure>'''),
                 ('explorer', 'Explorer', '''<p><kbd>Cmd/Ctrl+B</kbd> で表示を切り替えます。<kbd>Cmd</kbd> / <kbd>Ctrl</kbd> / <kbd>Shift</kbd> を押しながらクリックすると、複数の項目を選べます。</p>
 <p>右クリックメニューから、新規ファイル・フォルダー、右に分割して開く、そのフォルダーでの端末の起動と検索、複製、名前の変更、削除、OS のファイルマネージャーで表示、絶対パス・相対パスのコピー、すべて折りたたむ、再読み込み、隠しファイルの表示切り替えができます。信頼したフォルダーで変更のある項目は、変更の表示、ステージ、解除、確認のうえでの破棄もできます。</p>
 <p>削除は確認のうえ、項目をごみ箱へ移動します。ごみ箱を使えない環境では、完全に削除してよいかを改めて確認します。</p>
@@ -226,7 +225,7 @@ sdedit /path/to/project
 <li>PNG、JPEG、GIF、WebP、BMP、ICO、AVIF の画像（10 MiB まで）はタブで表示し、拡大・縮小できます。SVG の画像表示には未対応です。</li>
 <li>1 MiB を超える UTF-8 のテキストは、先頭 1 MiB を読み取り専用で表示します。</li>
 </ul>
-<figure><img src="{assets}/img/markdown-preview-ja.webp" alt="左に Markdown のソース、右に表とコードを含むプレビューを並べた画面" loading="lazy"><figcaption>Markdown の分割表示（見本データをブラウザーで描画した画面）</figcaption></figure>'''),
+<figure><img src="{assets}/img/markdown-preview-ja.webp" alt="左に Markdown のソース、右に表とコードを含むプレビューを並べた画面" loading="lazy"><figcaption>Markdown の分割表示</figcaption></figure>'''),
                 ('conflicts', '外部編集と競合', '''<p>エージェントなどがファイルを書き換えた場合、未保存の変更がなければ、カーソル位置を保って再読み込みします。</p>
 <p>未保存の変更がある場合は上書きせず、次のボタンを表示します。</p>
 <table><thead><tr><th>ボタン</th><th>動作</th></tr></thead><tbody>
@@ -245,13 +244,13 @@ sdedit /path/to/project
             'summary': 'フォルダーを信頼する意味、変更の確認、ステージ、コミット、破棄。',
             'sections': [
                 ('trust', 'フォルダーを信頼する', '''<p>Git の設定には、手元のプログラムを実行できるものがあります。そのため sdedit は、フォルダーを信頼するまで Git コマンドを実行しません。</p>
-<figure><img src="{assets}/img/img03-ja.webp" alt="Explorer の上部に「信頼するまで Git は無効です。」と「信頼…」ボタン、ステータスバーに「Git: 未信頼」を表示した画面" loading="lazy"><figcaption>信頼する前の画面（見本データをブラウザーで描画した画面）</figcaption></figure>
+<figure><img src="{assets}/img/img03-ja.webp" alt="Explorer の上部に「信頼するまで Git は無効です。」と「信頼…」ボタン、ステータスバーに「Git: 未信頼」を表示した画面" loading="lazy"><figcaption>信頼する前の画面</figcaption></figure>
 <ol><li>内容を確認できるフォルダーであることを確かめます。</li><li>Explorer の <strong>信頼…</strong> か、ステータスバーの <strong>Git: 未信頼</strong> を押します。</li><li>確認ダイアログの内容を読んで承認します。</li></ol>
 <p>信頼は保存されます。<strong>Settings</strong> の <strong>信頼済みフォルダー</strong> で一覧を確認し、取り消せます。信頼したフォルダーでも、<code>core.fsmonitor</code> は無効にして実行します。</p>'''),
                 ('changes', '変更を確認する', '''<p>Explorer は変更したファイルに状態の印を表示します。その上位のフォルダーにも <strong>●</strong> を表示するため、折りたたんだままでも場所がわかります。</p>
 <p><strong>Git Changes</strong> タブはツールバーかステータスバーのブランチ名から開きます。状態バッジ付きのファイル一覧から対象を選び、<strong>作業ツリー</strong>と<strong>ステージ済み</strong>の差分を <strong>Unified</strong>／<strong>左右比較</strong> で切り替え、行内の変更強調や前後の変更箇所への移動ができます。<strong>ファイルを比較</strong> では 2 つのファイルを比べられます。</p>
 <p>ファイルの一覧には見出しと件数を表示します。ファイルごとのステージと解除は各行の右端のボタン、すべての項目の操作は見出しの横のボタンで行います。一覧と差分の境目をドラッグすると、一覧の高さを変えられます。</p>
-<figure><img src="{assets}/img/git-changes-ja.webp" alt="ステージのボタンが付いた変更ファイルの一覧と、差分を表示した Git Changes タブ" loading="lazy"><figcaption>Git Changes（見本データをブラウザーで描画した画面）</figcaption></figure>
+<figure><img src="{assets}/img/git-changes-ja.webp" alt="ステージのボタンが付いた変更ファイルの一覧と、差分を表示した Git Changes タブ" loading="lazy"><figcaption>Git Changes</figcaption></figure>
 <p>エディタの行番号の横にも追加・変更・削除のマーカーを表示し、マーカーをクリックするとその変更箇所を元に戻せます（<kbd>Cmd/Ctrl+Z</kbd> で取り消し可能）。</p>'''),
                 ('commit', 'ステージ・コミット・破棄', '''<ul>
 <li>ファイル単位の <strong>ステージ</strong>／<strong>ステージ解除</strong> に加え、ワークスペース配下を対象とした <strong>すべてステージ</strong>／<strong>すべて解除</strong> ができます。</li>
@@ -462,9 +461,9 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
             'sections': [
                 ('settings', '設定を変える', '''<p>ツールバー右端の設定ボタン、またはコマンドパレットで <strong>Settings</strong> タブを開きます。<strong>フォーム</strong>と <strong>JSON</strong> を切り替えて編集し、<strong>設定を保存</strong> を押します。設定は検索できます。</p>
 <p><strong>テーマ（UI、エディタ、端末をまとめて切り替え）</strong> で、3 つの配色を一度に選べます。<strong>UI テーマ</strong>、<strong>エディタのテーマ</strong>、<strong>端末のテーマ</strong> は個別にも変えられます。</p>
-<figure><img src="{assets}/img/settings-ja.webp" alt="テーマ、言語、UI テーマ、エディタの項目が並ぶ設定画面" loading="lazy"><figcaption>設定画面（見本データをブラウザーで描画した画面）</figcaption></figure>
-<figure><img src="{assets}/img/theme-rose-pine-dawn-ja.webp" alt="Rose Pine Dawn の明るい配色で、エディタと端末を分割した画面" loading="lazy"><figcaption>Rosé Pine Dawn（見本データをブラウザーで描画した画面）</figcaption></figure>
-<figure><img src="{assets}/img/theme-everforest-ja.webp" alt="Everforest Dark の配色で、エディタと端末を分割した画面" loading="lazy"><figcaption>Everforest Dark（見本データをブラウザーで描画した画面）</figcaption></figure>'''),
+<figure><img src="{assets}/img/settings-ja.webp" alt="テーマ、言語、UI テーマ、エディタの項目が並ぶ設定画面" loading="lazy"><figcaption>設定画面</figcaption></figure>
+<figure><img src="{assets}/img/theme-rose-pine-dawn-ja.webp" alt="Rose Pine Dawn の明るい配色で、エディタと端末を分割した画面" loading="lazy"><figcaption>Rosé Pine Dawn</figcaption></figure>
+<figure><img src="{assets}/img/theme-everforest-ja.webp" alt="Everforest Dark の配色で、エディタと端末を分割した画面" loading="lazy"><figcaption>Everforest Dark</figcaption></figure>'''),
                 ('reference', '設定項目', '''<table><thead><tr><th>JSON のキー</th><th>内容</th><th>初期値</th></tr></thead><tbody>
 <tr><td><code>language</code></td><td>表示言語（<code>en</code> / <code>ja</code>）</td><td><code>en</code></td></tr>
 <tr><td><code>uiTheme</code></td><td><code>system</code> / <code>dark</code> / <code>light</code> / <code>midnight</code> と、下の追加の配色</td><td><code>dark</code></td></tr>
