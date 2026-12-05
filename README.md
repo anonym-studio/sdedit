@@ -23,8 +23,6 @@ sdedit is a desktop app for viewing, editing, and previewing code while CLI-base
 
 ![sdedit with the Explorer, a TypeScript file, and two terminals in split panes](assets/img/img05.png)
 
-*The screenshots are the `v0.1.4` interface rendered in a browser (WebKit) with invented sample data. They are not captures of the desktop app, so the macOS window buttons, menus, and dialogs do not appear.*
-
 ---
 
 ## Features
