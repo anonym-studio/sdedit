@@ -19,14 +19,14 @@ COPY = {
     'read_manual': 'Read the manual',
     'meta_line': '{version} · MIT License · macOS / Windows / Linux',
     'provisional': '“sdedit” is a provisional name.',
-    'hero_alt': 'sdedit with Explorer, three terminal panes, and a pane of editor and terminal tabs',
-    'hero_caption': 'Example on macOS (a version before v0.1.3, without the tab group bar). The text in the lower middle terminal is sample content.',
+    'hero_alt': 'sdedit with Explorer, an editor showing a TypeScript file, and two terminals stacked beside it',
+    'hero_image': 'img05.webp',
     'features_title': 'Features',
     'cards': [
         ('Tabbed layout', 'The main views other than the Explorer (editors, terminals, search, Git changes, problems, output, settings, and more) are tabs. Drag to split or move tabs, and maximize a pane.'),
         ('Tab groups', 'Group tabs and split layouts by task and switch with the keyboard. Terminals in hidden groups keep running, and layouts are restored.'),
-        ('Runs locally', 'Built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 6–9 MB (v0.1.3).'),
-        ('Multiple terminals', 'Each terminal keeps a state (running, waiting, completed, or error) with its reason, listed by waiting time. States come from terminal signals and wsctl notifications.'),
+        ('Runs locally', 'Built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 6–9 MB (v0.1.4).'),
+        ('Multiple terminals', 'Each terminal keeps a state (running, waiting, completed, error, or idle) with its reason, listed by waiting time. States come from terminal signals and wsctl notifications.'),
         ('External edits and unsaved work', 'A file changed outside reloads if unedited. With unsaved changes it is not overwritten; you compare and choose. Unsaved content is backed up and restored, within limits.'),
         ('wsctl and permissions', 'From a terminal in the app: open files, split panes, notify, read states, and send text. Running sent text requires permission on the receiving terminal. Git does not run in untrusted folders.'),
         ('Agent skill', 'The bundled wsctl-terminals skill describes how to use wsctl and which rules to follow. Install it from the app.'),
@@ -126,13 +126,23 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <ol><li>Press the Settings button at the right end of the toolbar.</li><li>Choose <strong>日本語</strong> under <strong>Language</strong>.</li><li>Press <strong>Save Settings</strong>.</li></ol>
 <p>Menus, confirmation dialogs, the interface, and terminal notifications switch to Japanese. Some error messages remain in English.</p>'''),
                 ('open-folder', 'Open a folder', '''<p>Choose <strong>Open Folder…</strong> on the start screen, or reopen one of up to eight recent folders.</p>
-<figure><img src="{assets}/img/img01.webp" alt="Start screen with the Open Folder button and recent folders" loading="lazy"><figcaption>Start screen on macOS</figcaption></figure>
+<figure><img src="{assets}/img/img01.webp" alt="Start screen with the Open Folder button and recent folders" loading="lazy"><figcaption>Start screen</figcaption></figure>
 <p>You can also pass a folder on the command line. If sdedit is already running, that window opens the folder and comes to the front. It asks before closing running terminals.</p>
 <pre><code># Linux / Windows (with the executable on PATH)
 sdedit /path/to/project
 
 # macOS
-/Applications/sdedit.app/Contents/MacOS/sdedit /path/to/project</code></pre>'''),
+/Applications/sdedit.app/Contents/MacOS/sdedit /path/to/project</code></pre>
+<h3>Open a file (macOS / Linux)</h3>
+<p>You can also pass a file, with an optional line and column. It opens in a tab of the running app.</p>
+<pre><code>sdedit src/main.ts:42:1</code></pre>
+<ul>
+<li>A file outside the opened folder opens in a tab that can only read and save it. It is not restored after a restart.</li>
+<li>A path to a missing file in an existing folder opens as a new file, created when you save.</li>
+<li>Arguments that cannot be opened are reported on screen.</li>
+</ul>
+<h3>Install the sdedit command (macOS)</h3>
+<p>Use <strong>Terminal → Install sdedit Command…</strong> and review the content and destination before installing: <code>~/.local/bin/sdedit</code>, or <code>/usr/local/bin/sdedit</code> if you have permission to write there. The same dialog removes a command installed by the app. Shell settings are not changed, so add the directory to <code>PATH</code> yourself if needed.</p>'''),
             ],
         },
         'workspace-layout': {
@@ -140,7 +150,7 @@ sdedit /path/to/project
             'summary': 'Screen layout, panes, tabs, tab groups, Explorer, menus, and restored layouts.',
             'sections': [
                 ('overview', 'Screen layout', '''<p>Explorer is on the left and the tab area is beside it. Editors, terminals, Search, Git Changes, Problems, Output, Terminal Status, and Settings are all tabs.</p>
-<figure><img src="{assets}/img/img05.webp" alt="Three terminal panes beside a pane of editor and terminal tabs" loading="lazy"><figcaption>A split layout on macOS (a version before v0.1.3; the tab group bar is not shown)</figcaption></figure>
+<figure><img src="{assets}/img/img05.webp" alt="An editor beside two terminals stacked vertically" loading="lazy"><figcaption>A split layout</figcaption></figure>
 <p>The toolbar adds terminals, opens search, Git changes, problems, and output, jumps to the next terminal notification, splits and maximizes panes, and opens settings. The bar below the toolbar switches <a href="#tab-groups">tab groups</a>. Search commands in the command palette (<kbd>Cmd/Ctrl+Shift+P</kbd>). Button tooltips show assigned keys.</p>'''),
                 ('panes', 'Split and move panes', '''<ul>
 <li>Drag a tab to reorder it, or drop it at a pane edge to split.</li>
@@ -164,10 +174,12 @@ sdedit /path/to/project
 <li><strong>Indicators:</strong> a group with unsaved files shows <strong>●</strong>, and a group with terminals that have notifications, are waiting, or failed shows a count.</li>
 <li><strong>Move tabs:</strong> editor and tool tabs move through <strong>Move to Tab Group</strong> in the tab’s context menu. Terminal tabs cannot be moved.</li>
 <li><strong>Close:</strong> closing a group that has tabs asks for confirmation. Unsaved files and running terminals are confirmed individually. The last group cannot be closed.</li>
-</ul>'''),
+</ul>
+<figure><img src="{assets}/img/tab-groups.webp" alt="The bar below the toolbar showing Group 1 and Group 2" loading="lazy"><figcaption>The tab group bar</figcaption></figure>'''),
                 ('explorer', 'Explorer', '''<p>Toggle it with <kbd>Cmd/Ctrl+B</kbd>. Hold <kbd>Cmd</kbd>, <kbd>Ctrl</kbd>, or <kbd>Shift</kbd> while clicking to select several items.</p>
 <p>The context menu creates files and folders, opens a file to the side, opens a terminal or searches in a folder, duplicates, renames, deletes, reveals items in your file manager, copies absolute or relative paths, collapses all folders, refreshes, and shows or hides hidden files. In trusted folders, changed items can also be shown, staged, unstaged, or discarded after confirmation.</p>
 <p>Delete asks for confirmation and moves the item to the trash. Where no trash is available, it asks again before deleting permanently.</p>
+<p>Drag items to move them. Dropping onto a file moves them into that file’s folder. Cut items are dimmed, and <kbd>Esc</kbd> cancels the cut.</p>
 <p>Drag files onto a terminal to type their quoted paths.</p>'''),
                 ('menus', 'Menus', '''<p>The OS menu bar has <strong>File</strong>, <strong>Edit</strong>, <strong>Go</strong>, <strong>View</strong>, <strong>Terminal</strong>, <strong>Window</strong>, and <strong>Help</strong> (and <strong>sdedit</strong> on macOS). Unavailable items are disabled, and view toggles show a check mark. App-specific items in the menu bar do not show keys (standard OS items and Quit do).</p>
 <p>Context menus are available on tabs, Explorer, the editor, the terminal body, diffs, previews, images, the <strong>Git Changes</strong> file list, search results, Problems, Output, the terminal status list, and recent folders. The tab, editor, and terminal menus show assigned keys.</p>'''),
@@ -185,6 +197,7 @@ sdedit /path/to/project
 <li><kbd>Cmd/Ctrl+S</kbd> saves, <kbd>Cmd/Ctrl+Shift+S</kbd> saves as, and <kbd>Cmd/Ctrl+Alt+S</kbd> saves all.</li>
 <li>Auto save can be off, on focus change, or after a delay (1.5 s). It is off by default.</li>
 <li>Enable trimming trailing whitespace, inserting a final newline, and TS / JS formatting on save in Settings.</li>
+<li>On macOS and Linux, you can <a href="{manual}getting-started/#open-folder">pass a file on the command line</a>.</li>
 </ul>'''),
                 ('editing', 'Editing', '''<ul>
 <li>Find in file <kbd>Cmd/Ctrl+F</kbd>, go to line <kbd>Ctrl+G</kbd>, duplicate line <kbd>Cmd/Ctrl+Shift+D</kbd>, toggle wrapping <kbd>Alt+Z</kbd></li>
@@ -192,6 +205,7 @@ sdedit /path/to/project
 <li><code>.editorconfig</code> is applied. The status bar switches indentation, line ending (<code>LF</code> / <code>CRLF</code> / <code>CR</code>), and language mode by hand. Mixed line endings are normalized on save.</li>
 <li>Syntax highlighting for common languages (including PHP, SCSS / Sass, Vue, Svelte, C#, Swift, and Kotlin), colored bracket pairs, and toggleable indent guides</li>
 <li>Explorer supports drag-and-drop move as well as cut, copy, and paste from the context menu (open tabs follow moved paths).</li>
+<li>The row above the editor (save, reload, format, and symbol actions) can be hidden with the <strong>Show the editor toolbar</strong> setting or <strong>Toggle Editor Toolbar</strong> in the command palette. The Markdown view switch stays, and <strong>Go to Symbol</strong> moves to the context menu.</li>
 <li>The editor context menu includes undo, redo, find, go to line, toggle line comment, copying a path or “path:line”, and showing Git changes.</li>
 </ul>'''),
                 ('language-features', 'TypeScript and JavaScript', '''<p>Besides diagnostics, completion with auto-imports, hover, and signature help:</p>
@@ -208,9 +222,12 @@ sdedit /path/to/project
 <p>Files excluded by <code>.gitignore</code> and the <code>.git</code> directory are not searched, nor are binary files or files over 1 MiB. Results stop at 500 matches.</p>'''),
                 ('preview', 'Markdown, images, and large files', '''<ul>
 <li>Markdown has Source, Split, and Preview modes.</li>
+<li>The preview renders a safe subset of HTML (scripts, forms, and similar content are removed). It shows images inside the workspace and does not load web images.</li>
+<li>Relative links in the preview open files in tabs and select folders in Explorer.</li>
 <li>PNG, JPEG, GIF, WebP, BMP, ICO, and AVIF images up to 10 MiB open in a zoomable tab. SVG image preview is not supported.</li>
 <li>UTF-8 text over 1 MiB shows the first 1 MiB, read-only.</li>
-</ul>'''),
+</ul>
+<figure><img src="{assets}/img/markdown-preview.webp" alt="Markdown source on the left and its preview with a table and code on the right" loading="lazy"><figcaption>Markdown split view</figcaption></figure>'''),
                 ('conflicts', 'External edits and conflicts', '''<p>When an agent rewrites a file and you have no unsaved changes, it reloads and keeps the cursor position.</p>
 <p>With unsaved changes, nothing is overwritten. These buttons appear:</p>
 <table><thead><tr><th>Button</th><th>What it does</th></tr></thead><tbody>
@@ -229,12 +246,14 @@ sdedit /path/to/project
             'summary': 'What trusting a folder means, reviewing changes, staging, committing, and discarding.',
             'sections': [
                 ('trust', 'Trust a folder', '''<p>Some Git settings can run programs on your machine, so sdedit runs no Git command until you trust the folder.</p>
-<figure><img src="{assets}/img/img03.webp" alt="Explorer showing Git is disabled until trusted with a Trust button, and Git: Untrusted in the status bar" loading="lazy"><figcaption>Before trusting a folder (macOS)</figcaption></figure>
+<figure><img src="{assets}/img/img03.webp" alt="Explorer showing Git is disabled until trusted with a Trust button, and Git: Untrusted in the status bar" loading="lazy"><figcaption>Before trusting a folder</figcaption></figure>
 <ol><li>Make sure it is a folder whose contents you can vouch for.</li><li>Press <strong>Trust…</strong> in Explorer or <strong>Git: Untrusted</strong> in the status bar.</li><li>Read the confirmation and approve it.</li></ol>
 <p>Trust is remembered. Settings → <strong>Trusted Folders</strong> lists folders and revokes trust. Even in trusted folders, Git runs with <code>core.fsmonitor</code> disabled.</p>'''),
                 ('changes', 'Review changes', '''<p>Explorer marks changed files. Parent folders get a <strong>●</strong>, so you can find changes without expanding them.</p>
 <p>Open <strong>Git Changes</strong> from the toolbar or the branch name in the status bar. Pick files from the status-badged list, switch between <strong>Working Tree</strong> and <strong>Staged</strong> diffs in <strong>Unified</strong> or <strong>Side by Side</strong> view with inline highlights and previous/next change navigation, or use <strong>Compare Files</strong> for any two files.</p>
-<p>The editor also shows added, modified, and deleted markers beside line numbers; click a marker to revert that hunk (undoable with <kbd>Cmd/Ctrl+Z</kbd>).</p>'''),
+<p>The editor also shows added, modified, and deleted markers beside line numbers; click a marker to revert that hunk (undoable with <kbd>Cmd/Ctrl+Z</kbd>).</p>
+<p>The file list has a heading with a count. Stage or unstage a file with the button at the right end of its row, and act on all files with the button beside the heading. Drag the boundary between the list and the diff to resize the list.</p>
+<figure><img src="{assets}/img/git-changes.webp" alt="Git Changes tab with a list of changed files, stage buttons, and a diff" loading="lazy"><figcaption>Git Changes</figcaption></figure>'''),
                 ('commit', 'Stage, commit, discard', '''<ul>
 <li>Use <strong>Stage File</strong> / <strong>Unstage File</strong> per file, or <strong>Stage All</strong> / <strong>Unstage All</strong> for all changes inside the workspace.</li>
 <li>Enter a message and <strong>Commit</strong>. Staged changes are committed. If something outside the opened folder is staged, the commit is refused.</li>
@@ -266,6 +285,7 @@ sdedit /path/to/project
                 ('status', 'States and notifications', '''<p>States come from signals the terminal sends and from <code>wsctl</code>. <strong>A program that sends no signal cannot be detected as waiting.</strong> Set up <a href="#hooks">hooks</a> for your agents.</p>
 <table><thead><tr><th>Signal</th><th>State</th></tr></thead><tbody>
 <tr><td>You press Enter in the terminal</td><td>Running</td></tr>
+<tr><td>A shell waits at its prompt for 1 second (macOS / Linux)</td><td>Idle</td></tr>
 <tr><td>Bell, OSC 9, OSC 777, <code>wsctl notify notice</code></td><td>Waiting</td></tr>
 <tr><td>OSC 133;D with exit code 0, the terminal process exits successfully, <code>wsctl notify completed</code></td><td>Completed</td></tr>
 <tr><td>OSC 133;D with another code, the terminal process fails, <code>wsctl notify error</code></td><td>Error</td></tr>
@@ -273,7 +293,9 @@ sdedit /path/to/project
 <ul>
 <li>Tabs you are not looking at are highlighted, and the tab group bar shows a count. <kbd>Cmd/Ctrl+Shift+J</kbd> jumps to the next notification, switching groups if needed.</li>
 <li>While the app window is inactive, sdedit sends OS notifications, at most one of each kind per terminal every 3 seconds.</li>
-<li><strong>Terminal Status</strong> in the command palette lists waiting, error, running, then completed terminals, longest first within each state. Select one to focus it.</li>
+<li><strong>Terminal Status</strong> in the command palette lists waiting, error, running, completed, then idle terminals, longest first within each state. Select one to focus it.</li>
+<li>Shell builtins such as <code>read</code> appear idle. <code>ssh</code>, <code>tmux</code>, and shells started inside the shell stay running. Background and suspended jobs are not reflected.</li>
+<li>Windows terminals show no state until they receive a signal, such as a notification.</li>
 </ul>'''),
                 ('hooks', 'Agent hooks', '''<p>Call <code>wsctl hook</code> from your agent’s hooks so waiting and completion show up as terminal states. Outside sdedit, <code>wsctl hook</code> does nothing and exits 0. However, <code>wsctl</code> is added to <code>PATH</code> only in sdedit terminals. If you put the hook in a user-wide config and also run the agent outside sdedit, <code>wsctl</code> must be on your <code>PATH</code>.</p>
 <p>The templates have not been verified with the agents themselves. The Codex CLI template reports completion only.</p>
@@ -319,7 +341,7 @@ sdedit /path/to/project
 <ul>
 <li>The app writes only this file. It does not change agent permissions, sandboxes, or hook settings.</li>
 <li>It does not write if the target or a directory on the way is a symbolic link.</li>
-<li>In {version}, any file with different content is shown as modified by the user and is overwritten only after confirmation.</li>
+<li>An unedited copy installed by <code>v0.1.2</code> or <code>v0.1.3</code> is shown as having an update. Other differing content is shown as modified by you and is overwritten only after confirmation.</li>
 <li>Behavior with individual agents, and whether <code>wsctl</code> can connect from inside an agent sandbox, have not been verified.</li>
 </ul>'''),
             ],
@@ -342,6 +364,7 @@ sdedit /path/to/project
 <tr><td><code>wsctl send [--enter] PANE TEXT</code></td><td>Sends text to the terminal with that ID.</td></tr>
 <tr><td><code>wsctl send [--enter] --to TITLE TEXT</code></td><td>Sends text to the terminal that you gave that name.</td></tr>
 </tbody></table>
+<p>The states are <code>idle</code>, <code>running</code>, <code>waiting</code>, <code>completed</code>, and <code>error</code>. <code>wait</code> targets <code>completed</code>, <code>waiting</code>, and <code>error</code> by default. To wait for a command that sends no notification, pass <code>--state completed,waiting,error,idle</code> (idle is detected on macOS and Linux). Windows terminals report <code>running</code> until a signal arrives.</p>
 <p>On success it prints the result (a list, an ID, or <code>ok</code>). On failure it prints a message starting with <code>wsctl:</code> and exits with a nonzero status.</p>'''),
                 ('examples', 'Examples', '''<pre><code>wsctl open README.md 12 3
 wsctl split right                 # new shell on the right
@@ -438,22 +461,27 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
             'title': 'Settings and troubleshooting',
             'summary': 'Settings and defaults, common questions, and how to report a problem.',
             'sections': [
-                ('settings', 'Change settings', '''<p>Open the <strong>Settings</strong> tab from the button at the right end of the toolbar or the command palette. Edit in <strong>Form</strong> or <strong>JSON</strong> mode, then press <strong>Save Settings</strong>. Settings are searchable.</p>'''),
+                ('settings', 'Change settings', '''<p>Open the <strong>Settings</strong> tab from the button at the right end of the toolbar or the command palette. Edit in <strong>Form</strong> or <strong>JSON</strong> mode, then press <strong>Save Settings</strong>. Settings are searchable.</p>
+<p><strong>Theme (UI, editor, and terminal together)</strong> selects all three at once. <strong>UI theme</strong>, the editor theme, and the terminal theme can also be set separately.</p>
+<figure><img src="{assets}/img/settings.webp" alt="Settings tab with theme, language, UI theme, and editor options" loading="lazy"><figcaption>Settings</figcaption></figure>
+<figure><img src="{assets}/img/theme-rose-pine-dawn.webp" alt="A split editor and terminals in the light Rose Pine Dawn scheme" loading="lazy"><figcaption>Rosé Pine Dawn</figcaption></figure>
+<figure><img src="{assets}/img/theme-everforest.webp" alt="A split editor and terminals in the Everforest Dark scheme" loading="lazy"><figcaption>Everforest Dark</figcaption></figure>'''),
                 ('reference', 'Settings reference', '''<table><thead><tr><th>JSON key</th><th>Meaning</th><th>Default</th></tr></thead><tbody>
 <tr><td><code>language</code></td><td>Display language (<code>en</code> / <code>ja</code>)</td><td><code>en</code></td></tr>
-<tr><td><code>uiTheme</code></td><td><code>system</code> / <code>dark</code> / <code>light</code> / <code>midnight</code></td><td><code>dark</code></td></tr>
+<tr><td><code>uiTheme</code></td><td><code>system</code> / <code>dark</code> / <code>light</code> / <code>midnight</code>, or an additional scheme below</td><td><code>dark</code></td></tr>
 <tr><td><code>showStatusBar</code></td><td>Show the status bar</td><td><code>true</code></td></tr>
-<tr><td><code>editorTheme</code></td><td><code>abyss</code> / <code>light</code> / <code>nord</code> / <code>monokai</code> / <code>solarized-dark</code></td><td><code>abyss</code></td></tr>
+<tr><td><code>editorTheme</code></td><td><code>abyss</code> / <code>light</code>, or an additional scheme below</td><td><code>abyss</code></td></tr>
 <tr><td><code>editorFontSize</code></td><td>8–48</td><td><code>13</code></td></tr>
 <tr><td><code>editorFontFamily</code></td><td>Empty uses the system monospace font</td><td>Empty</td></tr>
 <tr><td><code>editorWordWrap</code></td><td>Wrap long lines</td><td><code>false</code></td></tr>
+<tr><td><code>editorShowToolbar</code></td><td>Show the editor toolbar</td><td><code>true</code></td></tr>
 <tr><td><code>editorRenderWhitespace</code></td><td>Show whitespace</td><td><code>false</code></td></tr>
 <tr><td><code>editorIndentGuides</code></td><td>Show indent guides</td><td><code>true</code></td></tr>
 <tr><td><code>editorAutoSave</code></td><td><code>off</code> / <code>onFocusChange</code> / <code>afterDelay</code></td><td><code>off</code></td></tr>
 <tr><td><code>editorTrimTrailingWhitespace</code></td><td>Trim trailing whitespace on save</td><td><code>false</code></td></tr>
 <tr><td><code>editorInsertFinalNewline</code></td><td>Insert a final newline on save</td><td><code>false</code></td></tr>
 <tr><td><code>editorFormatOnSave</code></td><td>Format on save (TS / JS)</td><td><code>false</code></td></tr>
-<tr><td><code>theme</code></td><td>Terminal theme: <code>dark</code> / <code>light</code> / <code>nord</code> / <code>monokai</code> / <code>solarized-dark</code></td><td><code>dark</code></td></tr>
+<tr><td><code>theme</code></td><td>Terminal theme: <code>dark</code> / <code>light</code>, or an additional scheme below</td><td><code>dark</code></td></tr>
 <tr><td><code>fontSize</code></td><td>Terminal font size (8–48)</td><td><code>14</code></td></tr>
 <tr><td><code>terminalFontFamily</code></td><td>Terminal font</td><td>Empty</td></tr>
 <tr><td><code>scrollback</code></td><td>Terminal scrollback lines (0–100,000)</td><td><code>1000</code></td></tr>
@@ -461,7 +489,8 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td><code>terminalPaneShortcuts</code></td><td>Pane split and navigation keys inside terminals</td><td><code>true</code></td></tr>
 <tr><td><code>terminalControlEnabled</code></td><td>Terminal control through <code>wsctl</code></td><td><code>true</code></td></tr>
 <tr><td><code>shortcuts</code></td><td>Changed key assignments (read and written in JSON mode)</td><td>None</td></tr>
-</tbody></table>'''),
+</tbody></table>
+<p>The additional schemes are <code>nord</code>, <code>monokai</code>, <code>solarized-dark</code>, <code>catppuccin-frappe</code>, <code>one-dark</code>, <code>everforest-dark</code>, <code>gruvbox-material-dark</code>, <code>solarized-light</code>, and <code>rose-pine-dawn</code>. Their <a href="{repo}/blob/main/docs/third_party_themes.md">sources</a> are listed.</p>'''),
                 ('faq', 'Common questions', '''<h3>Git information is missing</h3><p><a href="{manual}git-and-trust/#trust">Trust the folder</a> and make sure the <code>git</code> command works.</p>
 <h3>An agent is waiting but the state does not change</h3><p><a href="{manual}terminals-and-agents/#hooks">Set up hooks</a>. A program that sends no signal cannot be detected as waiting.</p>
 <h3>No OS notification appears</h3><p>Notifications are sent while the app window is inactive. Check that your OS allows notifications from sdedit. Failures are logged under System in the Output tab.</p>
@@ -470,7 +499,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <h3>A file cannot be edited</h3><p>Text files over 1 MiB are read-only.</p>
 <h3>A feature seems to be missing</h3><p>See <a href="{manual}limitations/">current limitations</a>.</p>'''),
                 ('report', 'Report a problem', '''<ol>
-<li>Open <strong>About sdedit</strong> from the command palette and note the version, platform, and location of the error log <code>sdedit-errors.log</code>.</li>
+<li>Open <strong>About sdedit</strong> from the command palette and note the version, platform, and location of the error log <code>sdedit-errors.log</code>. <strong>Copy information</strong> and <strong>Show log file</strong> are available.</li>
 <li>File a <a href="{repo}/issues">GitHub issue</a> with your OS, app version, and steps to reproduce.</li>
 <li>Before attaching a log, make sure it contains no personal data or secrets.</li>
 </ol>'''),
@@ -484,7 +513,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
                 ('editing', 'Editing', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
 <tr><td>Open files that are not UTF-8, such as Shift_JIS, EUC-JP, or UTF-16</td><td>Convert them to UTF-8 with another tool.</td></tr>
 <tr><td>Edit files over 1 MiB</td><td>The first 1 MiB is shown read-only.</td></tr>
-<tr><td>Open a file outside the opened folder</td><td>Open the folder that contains it.</td></tr>
+<tr><td>Open a file outside the opened folder from Explorer or Quick Open</td><td>On macOS and Linux, passing it on the command line lets you read and save it. Otherwise, open the folder that contains it.</td></tr>
 <tr><td>Persist custom extension-to-language or line-ending associations</td><td>Manual changes from the status bar apply only while that tab is open (use <code>.editorconfig</code> for persistent line endings).</td></tr>
 <tr><td>Recover unsaved content over about 512 KiB (or beyond the 20 most recent files) after a forced quit</td><td>A warning is shown in the editor. Save early.</td></tr>
 <tr><td>Share undo history between two views of one file</td><td>Undo in the view where you made the edit.</td></tr>
@@ -515,7 +544,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Per-workspace settings</td><td><code>.editorconfig</code> is applied.</td></tr>
 </tbody></table>'''),
                 ('preview', 'Preview', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
-<tr><td>Images and relative links in Markdown preview</td><td>Images show their alternative text. Only web links and headings in the same document open.</td></tr>
+<tr><td>Web images and SVG images in Markdown preview</td><td>Their alternative text is shown.</td></tr>
 <tr><td>Markdown scroll sync, math, Mermaid diagrams</td><td>No substitute in the app.</td></tr>
 <tr><td>SVG image preview, PDF viewing, CSV table view</td><td>SVG and CSV open as text.</td></tr>
 </tbody></table>'''),
@@ -527,6 +556,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
                 ('terminal', 'Terminals and agents', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
 <tr><td>Save several shell or startup profiles and pick one</td><td>You can set one default shell.</td></tr>
 <tr><td>Restore running processes and scrollback after a restart</td><td>A new shell opens with the same directory, name, and color.</td></tr>
+<tr><td>Judge idle state in Windows terminals without a signal</td><td>No state is shown until a signal, such as a notification, arrives.</td></tr>
 <tr><td>Detect that a program is waiting when it sends no signal</td><td>Notify through <a href="{manual}terminals-and-agents/#hooks">hooks</a>.</td></tr>
 <tr><td>Read another terminal’s output or notification body (<code>reason</code>) with <code>wsctl</code></td><td>Excluded to protect secrets. State lookup and waiting (<code>status</code> / <code>wait</code>), sending, and notifications are available.</td></tr>
 <tr><td>Install the agent skill to custom paths, uninstall it from the app, or auto-edit agent hook configs</td><td>The skill installs to five fixed locations with confirmation; hook configs are copied from the preview and applied by hand.</td></tr>

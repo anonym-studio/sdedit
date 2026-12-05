@@ -58,7 +58,7 @@ GitHub Pages を使って **製品トップページ＋オンラインマニュ�
 - 説明は事実を簡潔に書き、宣伝的な表現を避ける。確認していない動作は、確認していないと書く。
 - トップページの特徴（`cards`）は、README の「特徴」と内容をそろえる。
 - スクリーンショットは可逆の WebP（`cwebp -lossless`）を `site/assets/img/` に置く。共有時の画像（`banner.png`、1200×630）、ファビコン（`favicon.png`、96×96）、`apple-touch-icon.png`（180×180）は PNG を使う。
-- `v0.1.4` の SS1・SS2 で、`npm run screenshots` により模擬 IPC の見本画面を WebKit で撮る仕組みを加えた。定義と実行方法は [`screenshots/README.md`](../../screenshots/README.md)。生成物は `screenshots/generated/` に置き、SS3 の公開後の差し替えまで README とサイトの画像を上書きしない。模擬画面はデスクトップ版の検証には使わない。
+- 画面例は、`npm run screenshots` で模擬 IPC の見本画面を WebKit で撮ったものを使う（`v0.1.4` の SS1〜SS4）。定義と実行方法は [`screenshots/README.md`](../../screenshots/README.md)。生成物は `screenshots/generated/` に置き、公開した版のソースで撮った WebP を `site/assets/img/` に写す。日本語のページは `-ja` の画像を使う。画像の説明には画面の内容だけを書き、描画方法の注釈は付けない。模擬画面はデスクトップ版の検証には使わない。
 
 ## 5. コンテンツ構成案
 
