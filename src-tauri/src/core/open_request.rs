@@ -1,4 +1,4 @@
-//! RL-12、RL-17: コマンドライン引数で指定されたフォルダーとファイル
+//! RL-12、RL-17: コマンドライン引数で指定されたフォルダーとファイル（CL2、CL5）
 
 use crate::core::paths::canonicalize;
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,9 @@ pub struct OpenFile {
     pub path: PathBuf,
     pub line: Option<u32>,
     pub column: Option<u32>,
+    /// まだないファイル。保存するまで作らない
+    #[serde(default)]
+    pub create: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +61,24 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> OpenR
             }
             Some((path, line, column)) if path.is_file() => {
                 if request.files.len() < MAX_ENTRIES {
-                    request.files.push(OpenFile { path, line, column });
+                    request.files.push(OpenFile {
+                        path,
+                        line,
+                        column,
+                        create: false,
+                    });
+                }
+            }
+            None if new_file(&arg, cwd).is_some() => {
+                if let Some(path) = new_file(&arg, cwd) {
+                    if request.files.len() < MAX_ENTRIES {
+                        request.files.push(OpenFile {
+                            path,
+                            line: None,
+                            column: None,
+                            create: true,
+                        });
+                    }
                 }
             }
             _ => {
@@ -86,6 +106,22 @@ fn resolve(arg: &OsString, cwd: &Path) -> Option<Resolved> {
     }
     let path = canonicalize(cwd.join(rest)).ok()?;
     Some((path, Some(last), None))
+}
+
+/// 親ディレクトリがあるパスは、新しいファイルとして扱う。
+/// 末尾が区切り文字や `:行` のもの、リンク切れのシンボリックリンクは対象にしない
+fn new_file(arg: &OsString, cwd: &Path) -> Option<PathBuf> {
+    let text = arg.to_string_lossy();
+    if text.ends_with(std::path::is_separator) || split_position(&text).is_some() {
+        return None;
+    }
+    let path = cwd.join(arg);
+    if std::fs::symlink_metadata(&path).is_ok() {
+        return None;
+    }
+    let parent = canonicalize(path.parent()?).ok()?;
+    let name = path.file_name()?;
+    parent.is_dir().then(|| parent.join(name))
 }
 
 fn split_position(text: &str) -> Option<(&str, u32)> {
@@ -120,7 +156,8 @@ mod tests {
             [OpenFile {
                 path: root.join("sub/a b.txt"),
                 line: None,
-                column: None
+                column: None,
+                create: false
             }]
         );
         assert!(request.missing.is_empty());
@@ -147,9 +184,21 @@ mod tests {
     #[test]
     fn reports_unresolved_paths_and_skips_options() {
         let (_tmp, root) = fixture();
-        let request = parse(&root, &["-psn_0_1", "none.txt", "sub:3", "--", "-x"]);
-        assert_eq!(request.missing, ["none.txt", "sub:3", "-x"]);
+        let request = parse(&root, &["-psn_0_1", "no/dir.txt", "sub:3", "trail/"]);
+        assert_eq!(request.missing, ["no/dir.txt", "sub:3", "trail/"]);
         assert!(request.folder.is_none() && request.files.is_empty());
         assert!(parse(&root, &[]).is_empty());
+    }
+
+    #[test]
+    fn treats_a_missing_file_in_an_existing_folder_as_new_without_creating_it() {
+        let (_tmp, root) = fixture();
+        let request = parse(&root, &["sub/new.txt", "--", "-x"]);
+        let files: Vec<_> = request.files.iter().map(|f| (&f.path, f.create)).collect();
+        assert_eq!(
+            files,
+            [(&root.join("sub/new.txt"), true), (&root.join("-x"), true)]
+        );
+        assert!(!root.join("sub/new.txt").exists());
     }
 }

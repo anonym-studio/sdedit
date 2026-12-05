@@ -51,20 +51,46 @@ export function workspacePathContains(root: string, path: string) {
   return (candidate === base || candidate.startsWith(base + '/')) && !candidate.split('/').includes('..');
 }
 
-export type OpenFileTarget = { path: string; line: number | null; column: number | null };
+export type OpenFileTarget = { path: string; line: number | null; column: number | null; create?: boolean };
 export type OpenRequest = { folder: string | null; files: OpenFileTarget[]; missing: string[] };
 
-/** コマンドラインで指定されたファイルを、開いているフォルダーの中と外に分ける */
-export function partitionOpenFiles(root: string | undefined, files: OpenFileTarget[]) {
-  const inside: OpenFileTarget[] = [];
-  const outside: OpenFileTarget[] = [];
-  for (const file of files) (root && workspacePathContains(root, file.path) ? inside : outside).push(file);
-  return { inside, outside };
+type GridNode = { type: string; data: unknown; size?: number };
+type GridGroup = { id: string; views: string[]; activeView?: string };
+
+/** 保存しないタブを、保存する配置から取り除く。空になったペインも除く */
+export function withoutPanels(layout: Layout, ids: ReadonlySet<string>): Layout {
+  if (!ids.size) return layout;
+  // タブのパラメーターは関数を含むため structuredClone を使わず、変える箇所だけを作り直す
+  const source = layout as unknown as { grid: { root: GridNode }; panels: Record<string, unknown>; activeGroup?: string };
+  const groups = new Set<string>();
+  const prune = (node: GridNode): GridNode | undefined => {
+    if (node.type === 'branch') {
+      const children = (node.data as GridNode[]).map(prune).filter((child): child is GridNode => Boolean(child));
+      return children.length ? { ...node, data: children } : undefined;
+    }
+    const group = node.data as GridGroup;
+    const views = group.views.filter(id => !ids.has(id));
+    if (!views.length) return undefined;
+    groups.add(group.id);
+    const activeView = group.activeView && views.includes(group.activeView) ? group.activeView : views[0];
+    return { ...node, data: { ...group, views, activeView } };
+  };
+  const next = {
+    ...source,
+    grid: { ...source.grid, root: prune(source.grid.root) ?? { ...source.grid.root, data: [] } },
+    panels: Object.fromEntries(Object.entries(source.panels).filter(([id]) => !ids.has(id))),
+  };
+  if (next.activeGroup && !groups.has(next.activeGroup)) delete next.activeGroup;
+  return next as unknown as Layout;
 }
 
 function serializeDockview(api: DockviewApi, root: string): { layout: Layout; tabs: SavedTab[] } {
-  const layout = api.toJSON();
-  const tabs = api.panels.map(panel => {
+  // フォルダー外のファイル（CL3）と、まだ保存していない新しいファイル（CL5）は復元しない
+  const skipped = new Set(api.panels
+    .filter(panel => panel.params?.external === true || panel.params?.file?.isNew === true)
+    .map(panel => panel.id));
+  const layout = withoutPanels(api.toJSON(), skipped);
+  const tabs = api.panels.filter(panel => !skipped.has(panel.id)).map(panel => {
     const kind = panel.view.contentComponent;
     const state = layout.panels[panel.id];
     const tab: SavedTab = {

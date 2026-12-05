@@ -11,6 +11,7 @@ import { openSearchPanel } from '@codemirror/search';
 import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+import type { MarkdownTarget } from '../../services/markdownLinks';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
 import { resolveEditorConfig, subscribeEditorConfigChange } from '../../services/editorConfig';
 import { rainbowBrackets } from '../../services/bracketHighlight';
@@ -31,7 +32,7 @@ import type { WorksetVisibility } from '../../services/worksetModel';
 
 const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void; anchor?: { id: string; seq: number }; openPath?: (target: MarkdownTarget) => Promise<boolean> };
 const sharedChange = Annotation.define<boolean>();
 
 function syntaxDiagnostics(view: EditorView) {
@@ -50,16 +51,18 @@ export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
     return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} root={params.root} />;
   }
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} anchor={params.anchor} openPath={params.openPath} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
-function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility, splitRight, openDiff }: {
+function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility, splitRight, openDiff, anchor, openPath }: {
   file: EditorDocument;
   name: string;
   root?: string;
   languageService?: WorkspaceLanguageService;
   location?: EditorParams['location'];
+  anchor?: EditorParams['anchor'];
+  openPath?: EditorParams['openPath'];
   openSource?: EditorParams['openSource'];
   applyRename?: EditorParams['applyRename'];
   worksetVisibility?: WorksetVisibility;
@@ -480,9 +483,15 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     return () => cancelAnimationFrame(frame);
   }, [location, snapshot.loaded]);
 
+  // MD3: 見出しを指定したリンクから開いた場合は、プレビューで表示する
+  useEffect(() => {
+    if (anchor) setViewMode(current => current === 'source' ? 'preview' : current);
+  }, [anchor?.seq]);
+
   // ED-04: 時間経過（1.5秒）による自動保存
   useEffect(() => {
-    if (!snapshot.loaded || snapshot.readOnly || !snapshot.dirty || snapshot.diskChanged || snapshot.saving) return;
+    // まだないファイルは、利用者が保存するまで作らない（CL5）
+    if (!snapshot.loaded || snapshot.readOnly || !snapshot.dirty || snapshot.diskChanged || snapshot.saving || file.isNew) return;
     if (getSettings().editorAutoSave !== 'afterDelay') return;
     const timer = window.setTimeout(() => {
       const current = file.getSnapshot();
@@ -670,12 +679,12 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
               run: () => void copyText(relativePath).catch(error => setLanguageMessage(errorMessage(error))) },
             { id: 'copy-path-with-line', label: labels.copyPathWithLine,
               run: () => void copyText(`${relativePath}:${lineNumber}`).catch(error => setLanguageMessage(errorMessage(error))) },
-            { id: 'reveal-in-os', label: revealLabel,
-              run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) },
+            ...(file.external ? [] : [{ id: 'reveal-in-os', label: revealLabel,
+              run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) }]),
           ], editor.contentDOM));
         }} />
         {markdown && (viewMode === 'preview' || viewMode === 'split') && <Suspense fallback={<p className="notice" role="status">{labels.loadingPreview}</p>}>
-          <MarkdownPreview content={snapshot.content} />
+          <MarkdownPreview content={snapshot.content} path={file.path} root={root} anchor={anchor} openPath={openPath} />
         </Suspense>}
       </div>
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}

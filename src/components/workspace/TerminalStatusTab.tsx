@@ -28,6 +28,7 @@ export function TerminalStatusTab({ params }: IDockviewPanelProps<{
 
   const entries = sortTerminalStatuses(snapshot.values());
   const stateLabel: Record<TerminalLifecycleState, string> = {
+    idle: labels.terminalStateIdle,
     running: labels.terminalStateRunning,
     waiting: labels.terminalStateWaiting,
     completed: labels.terminalStateCompleted,

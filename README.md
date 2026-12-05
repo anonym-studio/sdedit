@@ -32,7 +32,7 @@ sdedit is a desktop app for viewing, editing, and previewing code while CLI-base
 - **Tabbed layout**: the main views other than the Explorer (editors, terminals, `Search`, `Git Changes`, `Problems`, `Output`, `Terminal Status`, `Settings`) are tabs. Drag and drop to split and reorder tabs, and maximize a pane.
 - **Tab groups**: group tabs and split layouts by task and switch with the keyboard. Terminals in hidden groups keep running, and layouts are restored.
 - **Runs locally**: built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 6–9 MB (`v0.1.3`).
-- **Multiple terminals**: run Claude Code, Codex CLI, Gemini CLI, and other tools in separate panes. Each terminal keeps a state (running, waiting, completed, or error) and the reason for it, and a list ordered by waiting time takes you to each one. States come from terminal signals and `wsctl` notifications.
+- **Multiple terminals**: run Claude Code, Codex CLI, Gemini CLI, and other tools in separate panes. Each terminal keeps a state (running, waiting, completed, or error) and the reason for it, and a list ordered by waiting time takes you to each one. States come from terminal signals and `wsctl` notifications. From `v0.1.4` (unreleased), a shell at its prompt shows as idle on macOS and Linux.
 - **External edits and unsaved work**: a file changed outside the app reloads, keeping the cursor position, if it has no unsaved changes. Otherwise it is not overwritten, and you compare and choose. Unsaved content is backed up and restored on the next launch, within limits. The Explorer also marks folders that contain changes.
 - **Control CLI (`wsctl`) and permissions**: from a terminal in the app you can open files, split panes, send notifications, list terminals and read their states, and send text. `send --enter` works only on tabs that allow it. Git does not run in folders you have not trusted.
 - **Agent skill**: the bundled `wsctl-terminals` skill describes how to use `wsctl` and which rules to follow, and can be installed from the app ([Agent skill](#agent-skill)).
@@ -95,7 +95,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
   ```sh
   sdedit /path/to/project
   ```
-- From `v0.1.4` (unreleased), on macOS and Linux you can also pass files, with an optional line and column. They open in tabs of the running app. Only files inside the open folder can be opened.
+- From `v0.1.4` (unreleased), on macOS and Linux you can also pass files, with an optional line and column. They open in tabs of the running app. A file outside the open folder opens as a tab that can only be read and saved, and is not restored after restart. A path that does not exist, in a folder that does, opens as a new file and is created when you save it.
   ```sh
   sdedit src/main.ts:42:1
   ```
@@ -119,7 +119,7 @@ Screenshots are from macOS, from a version before `v0.1.3`. Click to enlarge.
   - Quitting normally asks whether to save or discard unsaved files. In case of a forced quit, content being edited (including untitled tabs) is backed up and restored the next time. Content over about 512 KiB is not backed up (a warning is shown), and the newest 20 files are kept.
   - When a file is edited outside the app (by an AI agent, for example), a buffer without unsaved changes reloads and keeps the cursor position. With unsaved changes you can compare, save a copy, overwrite, or reload.
   - UTF-8 files over 1 MiB show their first 1 MiB read-only.
-- **Markdown and image preview**: Markdown files have **Source / Split / Preview** modes. Images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF) open in a tab with zoom.
+- **Markdown and image preview**: Markdown files have **Source / Split / Preview** modes. From `v0.1.4` (unreleased), the preview renders a safe subset of HTML, shows images in the workspace, and opens relative links. Images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF) open in a tab with zoom.
 - **Tool tabs**: `Problems`, `Search`, `Git Changes`, and `Output` are tabs like editors and terminals.
   - `Problems` lists TypeScript / JavaScript diagnostics and opens the location you select. It filters by errors and warnings. Source files over 1 MiB and dependency type definitions (`.d.ts` and similar) over 4 MiB are not analyzed, and `Partial results` is shown.
   - `Output` supports channel switching, text filtering, and following the end. With `Capture Terminal Output` enabled, terminal output is captured while the tab is shown.
@@ -134,7 +134,7 @@ Screenshots are from macOS, from a version before `v0.1.3`. Click to enlarge.
 - The top of a terminal shows the branch, worktree, and listening ports of its working directory when available (Git information only in trusted folders).
 - The context menu of the terminal body offers **scrollback search** (also `Cmd+F` on macOS; assign a key in Settings elsewhere), **split and close**, **rename and tab colors** (six, including the default), and copying the terminal ID or working directory.
 - `Cmd/Ctrl+click` opens HTTP(S) URLs and file paths such as `src/main.ts:12:3` in the output.
-- Each terminal keeps a state (running, waiting, completed, or error) and its reason. The **Terminal Status** tab orders them by waiting time. Settings provides `wsctl hook` templates for Claude Code, Gemini CLI, and Codex CLI with a diff preview that appends without removing existing hooks.
+- Each terminal keeps a state (running, waiting, completed, or error; from `v0.1.4`, unreleased, also idle) and its reason. The **Terminal Status** tab orders them by waiting time. Settings provides `wsctl hook` templates for Claude Code, Gemini CLI, and Codex CLI with a diff preview that appends without removing existing hooks.
 - The templates have not been verified with the agents themselves. The Codex CLI template reports completion only.
 - The bundled **`wsctl`** lets scripts and AI agents in a terminal operate the workspace. It is added to `PATH` in the app's terminals, and `APP_PANE_ID` holds the terminal ID. `list`, `status`, `wait`, `split`, and `send` can be disabled together in Settings, and on macOS and Linux they are accepted only from processes started in an sdedit terminal. `send --enter` works only after you allow it from the context menu of the receiving terminal. `--to` matches only names you gave terminals, and `list` returns up to 256 terminals. `open` and `split` act in the tab group of the calling terminal without switching the visible group.
   ```sh
@@ -217,7 +217,7 @@ The main features common in editors that sdedit does not have yet. The list was 
 
 - Files in encodings other than UTF-8 (Shift_JIS, EUC-JP, UTF-16, and others) cannot be opened.
 - Files over 1 MiB cannot be edited (only the first 1 MiB can be viewed).
-- Files outside the opened folder cannot be opened.
+- Files outside the opened folder cannot be opened (in `v0.1.4`, unreleased, files named on the command line can be opened on macOS and Linux).
 - The language mode and line endings chosen from the status bar apply only while the tab is open. There is no permanent association by file extension.
 - Unsaved content over about 512 KiB (or beyond the newest 20 files) cannot be restored after a forced quit (a warning is shown).
 - Split views of the same file do not share undo history.
@@ -248,7 +248,7 @@ The main features common in editors that sdedit does not have yet. The list was 
 
 ### Preview
 
-- Markdown preview does not show images or follow relative links, and has no scroll sync, math, or Mermaid.
+- Markdown preview does not show images or follow relative links (both work in `v0.1.4`, unreleased), and has no scroll sync, math, or Mermaid. Images on the web and SVG images are shown as alternative text.
 - No SVG image view, PDF view, or CSV table view.
 
 ### Running and testing

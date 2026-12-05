@@ -50,6 +50,7 @@ export function AboutDialog({ onClose }: { onClose(): void }) {
               <li>CodeMirror 6 &amp; Lezer (MIT)</li>
               <li>xterm.js (MIT)</li>
               <li>Dockview (MIT)</li>
+              <li>react-markdown, remark-gfm, rehype-raw, rehype-sanitize, rehype-slug (MIT)</li>
               <li>Lucide Icons (ISC)</li>
               <li>portable-pty / ignore / notify / trash (MIT / Apache-2.0)</li>
             </ul>

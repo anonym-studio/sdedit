@@ -3,6 +3,7 @@ import { useDisplayLanguage } from '../../services/displayLanguage';
 import { clearEditorConfigCache } from '../../services/editorConfig';
 import { NavigationHistory } from '../../services/navigationHistory';
 import { getSettings } from '../../services/settings';
+import type { MarkdownTarget } from '../../services/markdownLinks';
 import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
 import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Plus, Search, Settings2, SquareTerminal } from 'lucide-react';
@@ -41,7 +42,7 @@ import { isImageFile } from '../../services/editorMeta';
 
 const tabComponents = { workspace: FileTab };
 
-type File = { name: string; path: string };
+type File = { name: string; path: string; external?: boolean; create?: boolean };
 type Placement = { reference: DockviewApi['panels'][number]; direction: 'within' | 'right' };
 type Direction = 'left' | 'right' | 'above' | 'below';
 
@@ -122,7 +123,7 @@ async function closePanel(
     if (!panel) return false;
     const params = panel.params;
     const history = recentlyClosed.get(container.id) ?? [];
-    history.push({
+    if (!params?.external && !file?.isNew) history.push({
       kind: panel.view.contentComponent,
       file: file ? { path: file.path, name: params?.name ?? panel.title ?? 'Editor' } : undefined,
       cwd: params?.restoreCwd ?? params?.cwd,
@@ -313,7 +314,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
   const editorDocuments = useRef<() => Iterable<EditorDocument>>(() => []);
   const languageService = useMemo(() =>
     root ? new WorkspaceLanguageService(root, () => editorDocuments.current()) : undefined, [root]);
-  useEffect(() => { editorDocuments.current = openDocuments; }, [apiReadyVersion, worksets]);
+  useEffect(() => { editorDocuments.current = () => [...openDocuments()].filter(document => !document.external); }, [apiReadyVersion, worksets]);
   useEffect(() => () => languageService?.dispose(), [languageService]);
 
   useEffect(() => {
@@ -426,11 +427,13 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     location?: { line: number; column: number },
     workset: WorksetRuntime | undefined = worksetsRef.current.find(w => w.id === activeWorksetIdRef.current),
   ) {
+    const external = document.external;
     return {
-      path: file.path, name: file.name, root, file: document, preview, location, languageService,
-      openSource: openMatch, worksetVisibility: workset?.visibility,
+      path: file.path, name: file.name, root: external ? undefined : root, file: document, preview, location,
+      languageService: external ? undefined : languageService, external,
+      openSource: openMatch, worksetVisibility: workset?.visibility, openPath: openMarkdownTarget,
       splitRight: () => split('right'),
-      openDiff: () => { if (root) addTab('diff'); },
+      openDiff: root && !external ? () => addTab('diff') : undefined,
       applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision),
     };
   }
@@ -720,13 +723,56 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
 
   // RL-17: コマンドラインで指定されたファイルは、レイアウトの準備ができてから開く
   useEffect(() => {
-    if (!root || !filesToOpen?.length || !activeApi()) return;
-    for (const { path, line, column } of filesToOpen) {
-      if (!workspacePathContains(root, path)) continue;
-      openFile({ path, name: path.split(/[/\\]/).at(-1) ?? path }, false, line ? { line, column: column ?? 1 } : undefined);
-    }
-    onFilesOpened?.(filesToOpen);
+    if (!filesToOpen?.length || !activeApi()) return;
+    const files = filesToOpen;
+    onFilesOpened?.(files);
+    void (async () => {
+      for (const { path, line, column, create } of files) {
+        const external = !(root && workspacePathContains(root, path));
+        // 許可できない場合は、タブに読み込みのエラーが表示される
+        if (external) await invoke('allow_external_file', { path }).catch(() => undefined);
+        openFile({ path, name: path.split(/[/\\]/).at(-1) ?? path, external, create }, false, line ? { line, column: column ?? 1 } : undefined);
+      }
+    })();
   }, [filesToOpen, apiReadyVersion]);
+
+  // CL3: フォルダー外のファイルは、タブがすべて閉じたら許可を取り消す
+  const externalPaths = useRef(new Set<string>());
+  useEffect(() => {
+    const open = new Set<string>(allApis().flatMap(dock => dock.panels)
+      .filter(panel => panel.params?.external).map(panel => panel.params!.path as string));
+    for (const path of externalPaths.current) {
+      if (!open.has(path) && !filesToOpen?.some(file => file.path === path)) {
+        void invoke('release_external_file', { path }).catch(() => undefined);
+      }
+    }
+    externalPaths.current = open;
+  }, [badgeTick, apiReadyVersion]);
+
+  // フォルダー外のファイルは監視の対象外のため、定期的に読み直して外部の変更を反映する
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      for (const document of openDocuments()) {
+        if (document.external) void document.refresh();
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // MD3: プレビューの相対リンク。ファイルはタブで開き、フォルダーは Explorer で選ぶ
+  async function openMarkdownTarget({ path, anchor }: MarkdownTarget) {
+    if (path === root) return true;
+    const entries = await invoke<{ path: string; isDirectory: boolean }[]>('fs_read_dir', { path: parentPath(path), showHidden: true })
+      .catch(() => []);
+    const entry = entries.find(item => item.path === path);
+    if (!entry) return false;
+    if (entry.isDirectory) onRevealInExplorer?.(path);
+    else {
+      const panel = openFile({ path, name: path.split(/[/\\]/).at(-1) ?? path });
+      if (anchor) panel?.api.updateParameters({ anchor: { id: anchor, seq: performance.now() } });
+    }
+    return true;
+  }
 
   function openMatch({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
@@ -764,7 +810,8 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     targetWorkset: WorksetRuntime | undefined = worksetsRef.current.find(w => w.id === activeWorksetIdRef.current),
   ) {
     if (!targetApi) return;
-    if (recordHistory) {
+    // フォルダー外と未作成のファイルは、履歴から開き直せないため記録しない
+    if (recordHistory && !file.external && !file.create) {
       history.push({
         path: file.path,
         name: file.name,
@@ -787,9 +834,9 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     // 全グループを通して同じファイルの EditorDocument を共有する
     const sharedDoc = findPanelOwner(panel => panel.params?.path === file.path)?.panel.params?.file
       ?? prepared
-      ?? new EditorDocument(file.path);
+      ?? new EditorDocument(file.path, false, { external: file.external, create: file.create });
     const params = isImageFile(file.name)
-      ? { path: file.path, name: file.name, root, preview }
+      ? { path: file.path, name: file.name, root: file.external ? undefined : root, preview, external: file.external }
       : editorParams(file, sharedDoc, preview, location, targetWorkset);
     const newPanel = targetApi.addPanel({
       tabComponent: 'workspace', id: String(++nextId.current), component: 'editor', title: file.name,

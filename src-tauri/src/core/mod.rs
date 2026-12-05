@@ -5,6 +5,7 @@ pub mod control_server;
 #[path = "control_pipe.rs"]
 pub mod control_server;
 pub mod error_log;
+pub mod external_files;
 pub mod file_watcher;
 pub mod files;
 pub mod git;

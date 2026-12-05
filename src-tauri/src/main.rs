@@ -7,11 +7,13 @@ mod commands;
 mod core;
 mod desktop_menu;
 
+use core::external_files::ExternalFiles;
 use core::file_watcher::watch_workspace;
 use core::i18n::{self, AppLanguage};
 use core::open_request::{self, OpenRequest};
 
 use commands::{files::*, pty::*};
+use core::pty_manager::Foreground;
 use core::pty_manager::PtyManager;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
@@ -58,6 +60,11 @@ fn activate_workspace(
     let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
     let mut git_trust = workspace.2.lock().map_err(|error| error.to_string())?;
     *git_trust = None;
+    app.state::<ExternalAccess>()
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .revoke_all();
     app.state::<OutputFlows>().cancel_all();
     ptys.kill_all();
     app.state::<core::terminal_control::TerminalControl>()
@@ -83,6 +90,10 @@ struct AppInfo {
 fn app_log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_log_dir().map_err(|error| error.to_string())
 }
+
+/// 開いているフォルダーの外で、読み書きを許可しているファイル（CL3）
+#[derive(Default)]
+pub(crate) struct ExternalAccess(pub(crate) Mutex<ExternalFiles>);
 
 /// コマンドラインで指定され、画面がまだ受け取っていない要求（起動時と、起動中に渡されたもの）
 #[derive(Default)]
@@ -116,10 +127,35 @@ fn rebuild_app_menu(
 }
 
 #[tauri::command]
-fn take_open_requests(pending: State<'_, PendingOpens>) -> Result<Vec<OpenRequest>, String> {
-    Ok(std::mem::take(
-        &mut *pending.0.lock().map_err(|error| error.to_string())?,
-    ))
+fn take_open_requests(
+    pending: State<'_, PendingOpens>,
+    external: State<'_, ExternalAccess>,
+) -> Result<Vec<OpenRequest>, String> {
+    let requests = std::mem::take(&mut *pending.0.lock().map_err(|error| error.to_string())?);
+    let mut external = external.0.lock().map_err(|error| error.to_string())?;
+    for file in requests.iter().flat_map(|request| &request.files) {
+        external.offer(&file.path);
+    }
+    Ok(requests)
+}
+
+#[tauri::command]
+fn allow_external_file(external: State<'_, ExternalAccess>, path: PathBuf) -> Result<(), String> {
+    external
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .allow(&path)
+}
+
+#[tauri::command]
+fn release_external_file(external: State<'_, ExternalAccess>, path: PathBuf) -> Result<(), String> {
+    external
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .release(&path);
+    Ok(())
 }
 
 #[tauri::command]
@@ -264,6 +300,44 @@ fn set_terminal_status(
     state: String,
 ) {
     control.set_status(&session_id, &state);
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForegroundEvent {
+    session_id: String,
+    #[serde(flatten)]
+    foreground: Foreground,
+}
+
+/// AG-15: 端末の前面のプロセスが変化した時に画面へ知らせる（macOS／Linux）。表示中かどうかに依存しない
+fn watch_terminal_foregrounds(app: tauri::AppHandle) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("sdedit-foreground".into())
+        .spawn(move || {
+            let mut previous = std::collections::HashMap::new();
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                let current: std::collections::HashMap<_, _> = app
+                    .state::<PtyManager>()
+                    .foregrounds()
+                    .into_iter()
+                    .collect();
+                for (session_id, foreground) in &current {
+                    if previous.get(session_id) != Some(foreground) {
+                        let _ = app.emit(
+                            "pty:foreground",
+                            ForegroundEvent {
+                                session_id: session_id.clone(),
+                                foreground: *foreground,
+                            },
+                        );
+                    }
+                }
+                previous = current;
+            }
+        })?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -519,6 +593,7 @@ fn start_control(
                     serde_json::json!({ "pane": target_pane, "text": text, "enter": enter }),
                 ) {
                     Ok(()) => {
+                        control.accept_send(&target_pane, enter);
                         emit_control_audit(&app, "send", sender.as_deref(), Some(&target_pane), enter, "ok");
                         Response::ok()
                     }
@@ -715,11 +790,13 @@ fn main() {
         .manage(AppRecentFolders::default())
         .manage(AppMenuState::default())
         .manage(PendingOpens(Mutex::new(initial)))
+        .manage(ExternalAccess::default())
         .manage(InstanceHandle::default())
         .manage(PtyManager::default())
         .manage(core::terminal_control::TerminalControl::default())
         .manage(OutputFlows::default())
         .setup(|app| {
+            watch_terminal_foregrounds(app.handle().clone())?;
             // RL-12、RL-17: 後続起動された sdedit <パス> からの要求を受け付ける
             let handle = app.handle().clone();
             if let Ok(server) = core::instance_lock::InstanceServer::start(move |request| {
@@ -800,6 +877,8 @@ fn main() {
             set_terminal_title,
             set_terminal_status,
             take_open_requests,
+            allow_external_file,
+            release_external_file,
             open_workspace,
             open_workspace_path,
             exit_workspace,
@@ -847,6 +926,7 @@ fn main() {
             pty_resize,
             pty_kill,
             pty_send_enter,
+            pty_foreground,
             pty_ack_output,
             pty_metadata
         ])

@@ -14,7 +14,7 @@ import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
-import { readWorkspaceWorksets, partitionOpenFiles, type OpenFileTarget, type OpenRequest } from './services/workspaceState';
+import { readWorkspaceWorksets, type OpenFileTarget, type OpenRequest } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
 import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchPaletteCommandShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
 import { baseName, joinChildPath, parentPath } from './services/filePaths';
@@ -157,8 +157,6 @@ function App() {
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const workspace = useRef<WorkspaceHandle>(null);
   const [pendingFiles, setPendingFiles] = useState<OpenFileTarget[]>([]);
-  const currentRoot = useRef(root);
-  currentRoot.current = root;
   const generation = useRef(0);
 
   useEffect(() => {
@@ -507,16 +505,11 @@ function App() {
   }
 
   async function openRequested(request: OpenRequest) {
-    if (request.folder) currentRoot.current = await openFolder(request.folder) ?? currentRoot.current;
-    const { inside, outside } = partitionOpenFiles(currentRoot.current, request.files);
-    if (inside.length) setPendingFiles(files => [...files, ...inside]);
-    const text = getDisplayLanguage();
-    const problems = [
-      outside.length && (currentRoot.current ? text.openOutsideFolder : text.openNeedsFolder)
-        .replace('{paths}', () => outside.map(file => file.path).join(', ')),
-      request.missing.length && text.openPathNotFound.replace('{paths}', () => request.missing.join(', ')),
-    ].filter(Boolean);
-    if (problems.length) setError(problems.join(' / '));
+    if (request.folder) await openFolder(request.folder);
+    if (request.files.length) setPendingFiles(files => [...files, ...request.files]);
+    if (request.missing.length) {
+      setError(getDisplayLanguage().openPathNotFound.replace('{paths}', () => request.missing.join(', ')));
+    }
   }
 
   async function openFolder(explicitPath?: string) {
@@ -547,7 +540,6 @@ function App() {
       setWorkspaceVersion(version => version + 1);
       pluginRegistry.emitWorkspaceOpen({ rootPath: path });
       void readDirectory(path);
-      return path;
     } catch (error) {
       if (explicitPath) setRecentFolders(removeRecentWorkspace(explicitPath));
       setError(errorMessage(error));
@@ -556,8 +548,8 @@ function App() {
     }
   }
 
-  async function chooseFolder() {
-    await openFolder();
+  function chooseFolder() {
+    return openFolder();
   }
 
   function toggleDirectory(path: string) {

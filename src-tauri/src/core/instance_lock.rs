@@ -233,6 +233,7 @@ mod tests {
                 path: tmp.path().join("a.txt"),
                 line: Some(3),
                 column: Some(2),
+                create: false,
             }],
             missing: vec!["none".into()],
         };

@@ -2,7 +2,7 @@
 name: wsctl-terminals
 description: Coordinate terminals and editor tabs in the sdedit desktop app with the wsctl CLI. Use when APP_PANE_ID is set and you need to open a file for the user, report waiting or completion status, run a command in a split terminal, or coordinate with another terminal agent.
 metadata:
-  version: "0.1.2"
+  version: "0.1.4"
 ---
 
 # wsctl terminals
@@ -26,13 +26,23 @@ Check `wsctl --help` and `wsctl --version` if you need to confirm available comm
 wsctl ping                                  # Verify connection to sdedit
 wsctl list                                  # List active terminals: ID<TAB>TITLE<TAB>enter=on|off<TAB>state=...
 wsctl status [PANE]                         # Show state and elapsed time for a terminal (defaults to current)
-wsctl wait PANE [--state STATES] [--timeout SEC]  # Wait until PANE reaches one of STATES (default: completed,waiting,error)
+wsctl wait PANE [--state STATES] [--timeout SEC]  # Wait until PANE reaches one of STATES (idle|running|waiting|completed|error; default: completed,waiting,error)
 wsctl open FILE [LINE [COLUMN]]             # Open workspace file next to the current terminal (1-based)
 wsctl notify KIND MESSAGE [PANE]            # Send notification (KIND: notice | completed | error)
 wsctl hook AGENT EVENT [ARGS...]            # Hook helper (AGENT: claude|gemini|codex, EVENT: waiting|completed|error)
 wsctl split DIRECTION [PROGRAM [ARGS...]]   # Split pane (left|right|up|down); prints new pane ID once ready
 wsctl send [--enter] [--to TITLE | PANE] TEXT  # Paste single-line printable text (Enter requires user opt-in)
 ```
+
+`--to TITLE` matches only names the user gave a terminal, not automatically generated titles.
+
+Terminal states:
+
+- `idle`: the shell is at its prompt (macOS and Linux shells).
+- `running`: a program is in the foreground, or input was just sent.
+- `waiting`, `completed`, `error`: reported by a notification, a hook, a shell sequence, or the end of the terminal process.
+
+Shells that cannot be judged (Windows) report `running` until a notification arrives. Commands running inside `ssh`, `tmux`, or a nested shell stay `running`; shell builtins such as `read` appear `idle`.
 
 Note: `wsctl` does **not** provide a command to read another terminal's output. When delegating work, ask the other agent to write results to a file in the workspace.
 
@@ -61,6 +71,12 @@ If the target program is installed in a user-managed `PATH` (such as Homebrew or
 PANE_ID=$(wsctl split right "$SHELL" -lc 'npm test')
 ```
 `wsctl split` waits until the new terminal is registered before printing its pane ID.
+
+To wait for a command that sends no notification, include `idle`:
+```sh
+wsctl send --enter "$PANE_ID" "npm test"
+wsctl wait "$PANE_ID" --state completed,waiting,error,idle --timeout 300
+```
 
 ### Delegate work to another terminal agent
 1. Start a split terminal (`PANE_ID=$(wsctl split right)` or find an existing tab via `wsctl list`).

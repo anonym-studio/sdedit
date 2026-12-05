@@ -1,26 +1,54 @@
 use crate::core::i18n::{self, AppLanguage};
-use crate::{core::files, Workspace};
+use crate::{core::files, ExternalAccess, Workspace};
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
+
+/// 読み込みと保存の検証に使うディレクトリ。コマンドラインで指定して許可した
+/// フォルダー外のファイルは、そのファイルの親ディレクトリを使う（CL3）
+fn document_root(
+    workspace: &State<'_, Workspace>,
+    external: &State<'_, ExternalAccess>,
+    path: &Path,
+) -> Result<PathBuf, String> {
+    let root = workspace
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    let inside = root
+        .as_ref()
+        .is_some_and(|root| files::resolve(root, path).is_ok());
+    if !inside {
+        if let Some(parent) = external
+            .0
+            .lock()
+            .map_err(|error| error.to_string())?
+            .root_for(path)
+        {
+            return Ok(parent);
+        }
+    }
+    root.ok_or_else(|| "No workspace is open.".into())
+}
 
 #[tauri::command]
 pub(crate) async fn fs_read_file(
     workspace: State<'_, Workspace>,
+    external: State<'_, ExternalAccess>,
     path: PathBuf,
 ) -> Result<files::FileContent, String> {
-    let root = workspace.0.lock().map_err(|error| error.to_string())?;
-    files::read(root.as_deref().ok_or("No workspace is open.")?, &path)
+    files::read(&document_root(&workspace, &external, &path)?, &path)
 }
 
 #[tauri::command]
 pub(crate) async fn fs_read_image(
     workspace: State<'_, Workspace>,
+    external: State<'_, ExternalAccess>,
     path: PathBuf,
 ) -> Result<files::ImageFile, String> {
-    let root = workspace.0.lock().map_err(|error| error.to_string())?;
-    files::read_image(root.as_deref().ok_or("No workspace is open.")?, &path)
+    files::read_image(&document_root(&workspace, &external, &path)?, &path)
 }
 
 #[derive(Deserialize)]
@@ -33,13 +61,13 @@ pub(crate) enum ExpectedRevision {
 #[tauri::command]
 pub(crate) async fn fs_write_file(
     workspace: State<'_, Workspace>,
+    external: State<'_, ExternalAccess>,
     path: PathBuf,
     content: String,
     expected_revision: ExpectedRevision,
 ) -> Result<files::SavedFile, String> {
-    let root = workspace.0.lock().map_err(|error| error.to_string())?;
     files::write(
-        root.as_deref().ok_or("No workspace is open.")?,
+        &document_root(&workspace, &external, &path)?,
         &path,
         &content,
         match &expected_revision {
