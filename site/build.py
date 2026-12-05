@@ -137,7 +137,7 @@ def landing(lang):
         f'<tr><th scope="row">{escape(system)}</th><td><code>{escape(fill(file))}</code></td><td>{escape(note)}</td></tr>'
         for system, file, note in c['platforms']
     )
-    hero_image = f'<img src="{root}assets/img/img05.webp" alt="{escape(c["hero_alt"])}" fetchpriority="high">'
+    hero_image = f'<img src="{root}assets/img/{c["hero_image"]}" alt="{escape(c["hero_alt"])}" fetchpriority="high">'
     limits = ''.join(f'<li>{escape(item)}</li>' for item in c['limits_main'])
     skill = ''.join(f'<li>{escape(item)}</li>' for item in c['skill_points'])
     body = f'''<section class="hero"><div class="wrap hero-grid"><div><p class="eyebrow">LOCAL DESKTOP WORKSPACE</p><h1>{escape(c['tagline'])}</h1><p class="lead">{escape(c['intro'])}</p><div class="actions"><a class="button primary" href="{PRODUCT['release']}">{escape(c['download'])}</a><a class="button secondary" href="manual/">{escape(c['read_manual'])}</a></div><p class="note">{escape(fill(c['meta_line']))}<br>{escape(c['provisional'])}</p></div><figure class="hero-image">{hero_image}<figcaption>{escape(c['hero_caption'])}</figcaption></figure></div></section>
