@@ -163,6 +163,7 @@ Screenshots are from macOS, from a version before `v0.1.3`. Click to enlarge.
 
 - **Appearance**: UI themes `System` (follows the OS), `Dark`, `Light`, and `Midnight`; five editor and terminal themes (`v0.1.4`, unreleased, adds Catppuccin Frappé, One Dark, Everforest Dark, Gruvbox Material Dark, Solarized Light, and Rosé Pine Dawn, UI versions of Nord, Monokai, and Solarized Dark, and one setting that switches UI, editor, and terminal together; [sources](docs/third_party_themes.md)); fonts; English and Japanese display (some error messages stay in English when Japanese is selected).
 - **Saving and editing**: auto save (on focus change or after a delay), formatting on save (trailing whitespace, final newline, TS/JS formatting), `.editorconfig`, switching the language mode and line endings (`LF` / `CRLF` / `CR`) from the status bar, indent guides, and bracket pair colors.
+- **Editor toolbar**: the row with save, reload, formatting, and symbol actions can be hidden from Settings or the command palette. The Markdown view switch stays, and Go to Symbol moves to the context menu.
 - **Shortcuts**: reassign, clear, and reset the listed commands in Settings, with search and category filters. Reserved keys are rejected, duplicates can be moved, and assignments can be exported and imported in JSON mode.
 
 ---

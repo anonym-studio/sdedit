@@ -157,7 +157,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 
 ### 5. カスタマイズと設定
 - **外観**: `System`（OS 外観追従）/ `Dark` / `Light` / `Midnight` の UI テーマ、5 種類のエディタ／ターミナルテーマ（`v0.1.4`（未公開）で Catppuccin Frappé、One Dark、Everforest Dark、Gruvbox Material Dark、Solarized Light、Rosé Pine Dawn と、Nord、Monokai、Solarized Dark の UI 版、UI・エディタ・端末のまとめ切り替えを追加。[出典](third_party_themes.md)）、フォント設定、English / 日本語の表示切り替えに対応（日本語表示でもエラーメッセージの一部は英語です）。
-- **保存・編集**: 自動保存（フォーカス移動時 / 一定時間後）、保存時の整形（行末空白削除・最終改行・TS/JS フォーマット）、`.editorconfig` 適用、ステータスバーからの言語モード・改行コード（`LF`/`CRLF`/`CR`）手動切替、インデントガイド、括弧の色分け（Rainbow Brackets）。
+- **保存・編集**: 自動保存（フォーカス移動時 / 一定時間後）、保存時の整形（行末空白削除・最終改行・TS/JS フォーマット）、`.editorconfig` 適用、ステータスバーからの言語モード・改行コード（`LF`/`CRLF`/`CR`）手動切替、インデントガイド、括弧の色分け（Rainbow Brackets）、エディタ上部のツールバーの表示切り替え。
 - **ショートカット**: 設定画面で、一覧にある操作のキーを変更・解除・リセットできます（検索と分類の絞り込みあり）。予約されたキーは割り当てできず、重複は移し替えを選べます。JSON モードで書き出し・読み込みができます。
 
 ---

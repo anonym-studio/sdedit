@@ -49,6 +49,7 @@ export function SettingsTab() {
   const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
   const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
   const [editorIndentGuides, setEditorIndentGuides] = useState(initial.editorIndentGuides);
+  const [editorShowToolbar, setEditorShowToolbar] = useState(initial.editorShowToolbar);
   const [editorTrimTrailingWhitespace, setEditorTrimTrailingWhitespace] = useState(initial.editorTrimTrailingWhitespace);
   const [editorInsertFinalNewline, setEditorInsertFinalNewline] = useState(initial.editorInsertFinalNewline);
   const [editorFormatOnSave, setEditorFormatOnSave] = useState(initial.editorFormatOnSave);
@@ -98,7 +99,7 @@ export function SettingsTab() {
     labels.editorSection, labels.editorTheme, labels.editorFontSize, labels.editorFontFamily,
     labels.editorAutoSave, labels.editorWordWrap, labels.editorRenderWhitespace,
     labels.editorTrimTrailingWhitespace, labels.editorInsertFinalNewline, labels.editorFormatOnSave,
-    'editor', 'font', 'wrap', 'whitespace', 'save', 'newline', 'format', 'theme',
+    labels.editorShowToolbar, 'toolbar', 'editor', 'font', 'wrap', 'whitespace', 'save', 'newline', 'format', 'theme',
   );
   const showTerminal = matches(
     labels.terminalSection, labels.theme, labels.fontSize, labels.scrollback,
@@ -116,6 +117,7 @@ export function SettingsTab() {
     setEditorWordWrap(current.editorWordWrap);
     setEditorRenderWhitespace(current.editorRenderWhitespace);
     setEditorIndentGuides(current.editorIndentGuides);
+    setEditorShowToolbar(current.editorShowToolbar);
     setEditorTrimTrailingWhitespace(current.editorTrimTrailingWhitespace);
     setEditorInsertFinalNewline(current.editorInsertFinalNewline);
     setEditorFormatOnSave(current.editorFormatOnSave);
@@ -176,6 +178,7 @@ export function SettingsTab() {
                   editorWordWrap,
                   editorRenderWhitespace,
                   editorIndentGuides,
+                  editorShowToolbar,
                   editorTrimTrailingWhitespace,
                   editorInsertFinalNewline,
                   editorFormatOnSave,
@@ -309,6 +312,10 @@ export function SettingsTab() {
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorRenderWhitespace} onChange={event => setEditorRenderWhitespace(event.target.checked)} />
                   <span>{labels.editorRenderWhitespace}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorShowToolbar} onChange={event => setEditorShowToolbar(event.target.checked)} />
+                  <span>{labels.editorShowToolbar}</span>
                 </label>
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={editorIndentGuides} onChange={event => setEditorIndentGuides(event.target.checked)} />

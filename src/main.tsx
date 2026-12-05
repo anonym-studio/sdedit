@@ -483,6 +483,7 @@ function App() {
     else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
     else if (id === 'toggle-explorer') { if (root) setSidebar(value => !value); }
     else if (id === 'toggle-status-bar') { updateSettings({ showStatusBar: !getSettings().showStatusBar }); }
+    else if (id === 'toggle-editor-toolbar') { updateSettings({ editorShowToolbar: !getSettings().editorShowToolbar }); }
     else if (id === 'toggle-word-wrap') { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); }
     else if (id === 'toggle-whitespace') { updateSettings({ editorRenderWhitespace: !getSettings().editorRenderWhitespace }); }
     else if (id === 'toggle-indent-guides') { updateSettings({ editorIndentGuides: !getSettings().editorIndentGuides }); }

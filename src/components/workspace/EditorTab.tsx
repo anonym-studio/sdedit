@@ -74,6 +74,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   const mac = /Mac/.test(navigator.platform);
   useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
+  const showToolbar = useSyncExternalStore(subscribeSettings, getSettings).editorShowToolbar;
   const service = isTypeScriptOrJavaScript(name) ? languageService : undefined;
   const revision = useSyncExternalStore(service?.subscribe ?? (() => () => {}), service?.getRevision ?? (() => 0));
   const [comparison, setComparison] = useState<{ content: string } | null>();
@@ -94,6 +95,16 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   const actionSequence = useRef(0);
 
   const [renameTarget, setRenameTarget] = useState<{ position: number; content: string }>();
+
+  function goToSymbol(index: number) {
+    const symbol = analysis?.symbols[index];
+    const editor = view.current;
+    if (!symbol || !editor) return;
+    const line = editor.state.doc.line(symbol.line);
+    const position = line.from + symbol.column - 1;
+    editor.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: 'center' }) });
+    editor.focus();
+  }
 
   function startRename() {
     const state = view.current?.state;
@@ -546,8 +557,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     </p>}
     {snapshot.mixedLineEndings && !snapshot.readOnly && <p className="notice">{labels.mixedLineEndingsNotice}</p>}
     {snapshot.loaded && <>
-      <div className="editor-toolbar">
-        <div className="editor-toolbar-primary">
+      {(showToolbar || markdown) && <div className="editor-toolbar" data-compact={showToolbar ? undefined : 'true'}>
+        {showToolbar && <div className="editor-toolbar-primary">
           <button disabled={snapshot.readOnly || !snapshot.dirty || snapshot.saving} onClick={() => void saveDocument()}>
             <Save aria-hidden="true" />{snapshot.saving ? labels.saving : labels.save}
           </button>
@@ -555,8 +566,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             onClick={() => void file.reload()}>
             <RefreshCw aria-hidden="true" />
           </button>
-        </div>
-        {service && <div className="editor-language-actions">
+        </div>}
+        {showToolbar && service && <div className="editor-language-actions">
           <button onClick={() => void performLanguageAction('format')}>{labels.formatDocument}</button>
           <select aria-label={labels.symbolActions} value="" onChange={event => {
             if (event.target.value === 'rename') startRename();
@@ -570,16 +581,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             <option value="rename">{labels.renameSymbol}</option>
           </select>
         </div>}
-        {service && <select className="editor-symbols" aria-label={labels.goToSymbol} value=""
-          disabled={!analysis?.symbols.length} onChange={event => {
-            const symbol = analysis?.symbols[Number(event.target.value)];
-            const editor = view.current;
-            if (!symbol || !editor) return;
-            const line = editor.state.doc.line(symbol.line);
-            const position = line.from + symbol.column - 1;
-            editor.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: 'center' }) });
-            editor.focus();
-          }}>
+        {showToolbar && service && <select className="editor-symbols" aria-label={labels.goToSymbol} value=""
+          disabled={!analysis?.symbols.length} onChange={event => goToSymbol(Number(event.target.value))}>
           <option value="" disabled>{labels.goToSymbol}</option>
           {analysis?.symbols.map((symbol, index) => <option value={index} key={index}>{symbol.name}</option>)}
         </select>}
@@ -588,7 +591,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           <button aria-pressed={viewMode === 'split'} onClick={() => { setViewMode('split'); requestAnimationFrame(() => view.current?.focus()); }}>{labels.splitView}</button>
           <button aria-pressed={viewMode === 'preview'} onClick={() => setViewMode('preview')}>{labels.preview}</button>
         </div>}
-      </div>
+      </div>}
       {renameTarget && service && applyRename && <RenameSymbol file={file} target={renameTarget}
         service={service} apply={applyRename} onClose={() => setRenameTarget(undefined)} />}
       {quickFixes && <div className="editor-references" aria-label={labels.quickFix}>
@@ -640,6 +643,11 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
               { id: 'rename-symbol', label: `${labels.renameSymbol}…`, shortcut: keyFor('rename-symbol'), run: startRename },
               { id: 'quick-fix', label: labels.quickFix, shortcut: keyFor('quick-fix'), run: () => void requestQuickFixes() },
               { id: 'format-document', label: labels.formatDocument, shortcut: keyFor('format-document'), run: () => void performLanguageAction('format') },
+              // GU3: the symbol list is only in the toolbar, so offer it here while the toolbar is hidden.
+              ...(!showToolbar && analysis?.symbols.length ? [{
+                type: 'submenu' as const, id: 'go-to-symbol', label: labels.goToSymbol,
+                items: analysis.symbols.map((symbol, index) => ({ id: `go-to-symbol-${index}`, label: symbol.name, run: () => goToSymbol(index) })),
+              }] : []),
             ] : []),
             { type: 'separator', id: 'sep-edit' },
             { id: 'undo', label: labels.undo, disabled: undoDepth(editor.state) === 0, run: () => { undo(editor); editor.focus(); } },
