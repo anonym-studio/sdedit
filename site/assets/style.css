@@ -169,7 +169,8 @@ td code, th code { overflow-wrap: anywhere; }
 .next-prev a { font-weight: 700; }
 
 footer { border-top: 1px solid var(--line); }
-.footer { display: flex; justify-content: space-between; gap: 20px; padding: 26px 0; color: var(--muted); font-size: .85rem; }
+.footer-note { flex-basis: 100%; margin: 0; }
+.footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; padding: 26px 0; color: var(--muted); font-size: .85rem; }
 .footer nav { display: flex; gap: 18px; flex-wrap: wrap; }
 
 @media (max-width: 900px) {
