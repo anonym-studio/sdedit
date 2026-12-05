@@ -14,16 +14,20 @@ const scenarios = [
   { name: 'welcome', query: '?welcome', ready: '.empty', actions: [], required: ['.empty'] },
   { name: 'workspace', actions: [], required: ['.cm-editor'] },
   { name: 'split', actions: ['split-right', 'terminal'], required: ['.cm-editor', '.xterm-screen'] },
-  { name: 'problems-output', actions: ['problems', 'output'], required: ['text=Problems', 'text=Output'] },
-  { name: 'tab-groups', actions: ['workset-new', 'terminal', 'workset-prev'], required: ['text=Group 1', 'text=Group 2'] },
-  { name: 'settings', actions: ['settings'], required: ['text=Settings'] },
+  { name: 'problems-output', actions: ['problems', 'output'], required: ['text=Problems', 'text=Output'], requiredJa: ['input[placeholder="出力を絞り込み"]', 'text=末尾を追従'] },
+  { name: 'tab-groups', actions: ['workset-new', 'terminal', 'workset-prev'], required: ['text=Group 1', 'text=Group 2'], requiredJa: ['text=グループ 1', 'text=グループ 2'] },
+  { name: 'settings', actions: ['settings'], required: ['text=Settings'], requiredJa: ['text=設定'] },
 ];
+// Japanese screens use the same definitions and get a -ja suffix.
+const languages = [{ id: 'en', locale: 'en-US', suffix: '' }, { id: 'ja', locale: 'ja-JP', suffix: '-ja' }];
 
-async function capture(browser, baseUrl, scenario) {
-  const context = await browser.newContext({ viewport: { width: 1152, height: 760 }, deviceScaleFactor: 1, locale: 'en-US', colorScheme: 'dark' });
+async function capture(browser, baseUrl, scenario, language) {
+  const name = scenario.name + language.suffix;
+  const context = await browser.newContext({ viewport: { width: 1152, height: 760 }, deviceScaleFactor: 1, locale: language.locale, colorScheme: 'dark' });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(id => localStorage.setItem('sdedit.settings', JSON.stringify({ fontSize: 14, scrollback: 1000, language: id })), language.id);
   await page.addInitScript({ path: join(project, 'screenshots/mock.js') });
   await page.goto(baseUrl + (scenario.query ?? ''));
   try {
@@ -40,14 +44,15 @@ async function capture(browser, baseUrl, scenario) {
   }
   await page.addStyleTag({ content: '* { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
   await page.waitForTimeout(1250);
-  for (const selector of scenario.required) assert.ok(await page.locator(selector).count(), `${scenario.name}: missing ${selector}`);
+  const required = (language.id === 'ja' && scenario.requiredJa) || scenario.required;
+  for (const selector of required) assert.ok(await page.locator(selector).count(), `${name}: missing ${selector}`);
   const unknown = await page.evaluate(() => window.__screenshotMock.unknown);
-  if (unknown.length || errors.length) throw new Error(`${scenario.name}: unknown IPC ${unknown.join(', ')}; page errors ${errors.join('; ')}`);
-  const png = join(output, `${scenario.name}.png`);
-  const webp = join(output, `${scenario.name}.webp`);
+  if (unknown.length || errors.length) throw new Error(`${name}: unknown IPC ${unknown.join(', ')}; page errors ${errors.join('; ')}`);
+  const png = join(output, `${name}.png`);
+  const webp = join(output, `${name}.webp`);
   await page.screenshot({ path: png, animations: 'disabled' });
   await run('cwebp', ['-lossless', '-quiet', png, '-o', webp]);
-  console.log(`${scenario.name}: ${png} (${(await stat(png)).size} bytes), ${webp} (${(await stat(webp)).size} bytes)`);
+  console.log(`${name}: ${png} (${(await stat(png)).size} bytes), ${webp} (${(await stat(webp)).size} bytes)`);
   await context.close();
 }
 
@@ -58,7 +63,9 @@ try {
   await server.listen();
   const address = server.httpServer.address();
   browser = await webkit.launch({ headless: true });
-  for (const scenario of scenarios) await capture(browser, `http://127.0.0.1:${address.port}/`, scenario);
+  for (const language of languages) {
+    for (const scenario of scenarios) await capture(browser, `http://127.0.0.1:${address.port}/`, scenario, language);
+  }
 } finally {
   await browser?.close();
   await server.close();

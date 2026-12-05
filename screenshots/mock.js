@@ -1,8 +1,12 @@
 // This file is injected by Playwright before the app loads. It is never imported by src/.
 (() => {
   const root = '/sample-project';
+  const japanese = JSON.parse(localStorage.getItem('sdedit.settings') ?? '{}').language === 'ja';
+  const readme = japanese
+    ? '# 見本のプロジェクト\n\nsdedit の画面例に使う小さなワークスペースです。\n\n- 端末の横でファイルを開く\n- 1つのウィンドウで変更を確認する\n- 複数の端末を並べて表示する\n'
+    : '# Sample project\n\nA small workspace for the sdedit screenshots.\n\n- Open files beside a terminal\n- Review changes in one window\n- Keep several terminal sessions visible\n';
   const files = {
-    [`${root}/README.md`]: '# Sample project\n\nA small workspace for the sdedit screenshots.\n\n- Open files beside a terminal\n- Review changes in one window\n- Keep several terminal sessions visible\n',
+    [`${root}/README.md`]: readme,
     [`${root}/src/example.json`]: '{\n  "name": "sample-project",\n  "tasks": ["build", "test"],\n  "ready": true\n}\n',
   };
   const callbacks = new Map();
@@ -68,7 +72,7 @@
         case 'pty_metadata': return { cwd: root, process: 'zsh', gitBranch: 'main', gitWorktree: null, ports: [] };
         case 'fs_find_files': return [];
         case 'git_status': return { branch: 'main', files: [] };
-        case 'get_app_info': return { version: '0.1.4', os: 'macos', arch: 'aarch64', logPath: '/sample-project/sdedit.log' };
+        case 'get_app_info': return { version: '0.1.4', debug: false, os: 'macos', arch: 'aarch64', logPath: '/sample-project/sdedit.log' };
         case 'set_display_language': case 'set_terminal_control_enabled': case 'set_recent_folders':
         case 'set_menu_state': case 'set_terminal_title': case 'set_terminal_status':
         case 'pty_resize': case 'pty_ack_output': case 'pty_write': case 'pty_kill':

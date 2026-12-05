@@ -1,6 +1,6 @@
 # Screenshot source
 
-`npm run screenshots` starts the React UI in Playwright WebKit and captures six sample screens at 1152×760. Install the browser once with `npx playwright install webkit`. The command also needs `cwebp` on `PATH` for lossless WebP output. Browser binaries are downloaded only when that install command is run.
+`npm run screenshots` starts the React UI in Playwright WebKit and captures six sample screens in English and in Japanese (file names end with `-ja`) at 1152×760. Install the browser once with `npx playwright install webkit`. The command also needs `cwebp` on `PATH` for lossless WebP output. Browser binaries are downloaded only when that install command is run.
 
 The sample backend lives in `mock.js`, which Playwright injects before the page loads. It contains only invented files and terminal output. The script fails if the UI calls an IPC command that the sample does not define or if the page raises an uncaught error. Neither file is imported by `src/` or included in `dist/`.
 
