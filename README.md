@@ -161,7 +161,7 @@ Screenshots are from macOS, from a version before `v0.1.3`. Click to enlarge.
 
 ### 5. Settings
 
-- **Appearance**: UI themes `System` (follows the OS), `Dark`, `Light`, and `Midnight`; five editor and terminal themes; fonts; English and Japanese display (some error messages stay in English when Japanese is selected).
+- **Appearance**: UI themes `System` (follows the OS), `Dark`, `Light`, and `Midnight`; five editor and terminal themes (`v0.1.4`, unreleased, adds Catppuccin Frappé, One Dark, Everforest Dark, Gruvbox Material Dark, Solarized Light, and Rosé Pine Dawn, UI versions of Nord, Monokai, and Solarized Dark, and one setting that switches UI, editor, and terminal together; [sources](docs/third_party_themes.md)); fonts; English and Japanese display (some error messages stay in English when Japanese is selected).
 - **Saving and editing**: auto save (on focus change or after a delay), formatting on save (trailing whitespace, final newline, TS/JS formatting), `.editorconfig`, switching the language mode and line endings (`LF` / `CRLF` / `CR`) from the status bar, indent guides, and bracket pair colors.
 - **Shortcuts**: reassign, clear, and reset the listed commands in Settings, with search and category filters. Reserved keys are rejected, duplicates can be moved, and assignments can be exported and imported in JSON mode.
 
@@ -205,7 +205,7 @@ How the skill is picked up depends on the agent. Claude Code loads it automatica
 ## Other features
 
 - **Editor and language features**: CodeMirror 6; syntax highlighting for TypeScript, JavaScript, Rust, Python, Go, HTML, CSS, SCSS, Sass, Vue, Svelte, PHP, C#, Swift, Kotlin, JSON, JSONC, YAML, Markdown, Dockerfile, Makefile, C/C++, Java, SQL, XML, Diff, INI, PowerShell, Ruby, and Lua (shebang detection and manual switching); TypeScript / JavaScript diagnostics, completion with auto import, hover, signature help, quick fixes (`Cmd/Ctrl+.`), go to definition (`F12`), references (`Shift+F12`), rename (`F2`), formatting (`Alt+Shift+F`), and the `Problems` panel, using a bundled worker.
-- **Search and Explorer**: workspace search with regular expressions, case, whole word, and glob filters, grouped by file, with replace preview. The Explorer creates, duplicates, renames, drags, cuts, copies, pastes, moves to Trash (or deletes after confirmation where Trash is unavailable), and reveals items in the OS file manager.
+- **Search and Explorer**: workspace search with regular expressions, case, whole word, and glob filters, grouped by file, with replace preview. The Explorer creates, duplicates, renames, drags (dropping on a file moves into its folder), cuts (`Esc` cancels), copies, pastes, moves to Trash (or deletes after confirmation where Trash is unavailable), and reveals items in the OS file manager.
 - **Diagnostics**: a React `ErrorBoundary` and a sanitized log of uncaught errors (`sdedit-errors.log`, rotated at 1 MiB), and an About dialog with the version, environment, log path, and open source licenses.
 
 ---

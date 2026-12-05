@@ -87,7 +87,7 @@ type SavedWorkspaceV2 = {
 | `pty_ack_output` | `{ sessionId, bytes }` | `void` | xterm.js の書き込み完了後に処理済みバイト数を通知する |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
 | `open_workspace_path` | `{ path }` | `string \| null` | 指定パスの既存ディレクトリをワークスペースとして開く（最近のフォルダー一覧等から使用）。切り替え時に旧ルートの PTY を終了し、監視対象を更新する |
-| `get_app_info` | `{}` | `{ version, os, arch, logPath }` | アプリのバージョン・OS・アーキテクチャ・エラーログ保存先を返す |
+| `get_app_info` | `{}` | `{ version, debug, os, arch, logPath }` | アプリのバージョン・OS・アーキテクチャ・エラーログ保存先を返す。`debug` はデバッグビルドで `true`（版はリリース時にタグから同期するため、手元のビルドと区別する。AB1） |
 | `sdedit_command_info` | `{}` | `{ targets: { id, path, state, existingContent }[], content }` | macOS の `sdedit` 起動コマンドの候補（`user`: `~/.local/bin/sdedit`、`system`: `/usr/local/bin/sdedit`）、状態（`available` / `installed` / `outdated` / `occupied`）、書き込むシェルスクリプトを返す。`outdated` は別の場所の sdedit を参照する同形式のコマンドで、既存内容も返す（CL4） |
 | `sdedit_command_install` | `{ targetId }` | `void` | macOS の固定の候補へ、画面で内容を示した起動コマンドを新規作成する。既存ファイルは上書きしない。シェルの設定は変更しない（CL4） |
 | `sdedit_command_uninstall` | `{ targetId }` | `void` | 現在のアプリまたは別の場所の sdedit を参照する、アプリ生成形式の起動コマンドだけを削除する。変更されたファイルは削除しない（CL4） |

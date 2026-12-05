@@ -6,18 +6,18 @@ export const terminalSettingLimits = {
   editorFontSize: [8, 48],
 } as const;
 
-export const uiThemes = ['system', 'dark', 'light', 'midnight'] as const;
+export const uiThemes = ['system', 'dark', 'light', 'midnight', 'nord', 'monokai', 'solarized-dark', 'catppuccin-frappe', 'one-dark', 'everforest-dark', 'gruvbox-material-dark', 'solarized-light', 'rose-pine-dawn'] as const;
 export type UiTheme = (typeof uiThemes)[number];
 
-export function resolveUiTheme(theme: UiTheme, prefersDark: boolean): 'dark' | 'light' | 'midnight' {
+export function resolveUiTheme(theme: UiTheme, prefersDark: boolean): Exclude<UiTheme, 'system'> {
   if (theme === 'system') return prefersDark ? 'dark' : 'light';
   return theme;
 }
 
-export const codeThemes = ['abyss', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
+export const codeThemes = ['abyss', 'light', 'nord', 'monokai', 'solarized-dark', 'catppuccin-frappe', 'one-dark', 'everforest-dark', 'gruvbox-material-dark', 'solarized-light', 'rose-pine-dawn'] as const;
 export type CodeTheme = (typeof codeThemes)[number];
 
-export const terminalThemeNames = ['dark', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
+export const terminalThemeNames = ['dark', 'light', 'nord', 'monokai', 'solarized-dark', 'catppuccin-frappe', 'one-dark', 'everforest-dark', 'gruvbox-material-dark', 'solarized-light', 'rose-pine-dawn'] as const;
 export type TerminalThemeName = (typeof terminalThemeNames)[number];
 
 export const autoSaveModes = ['off', 'onFocusChange', 'afterDelay'] as const;

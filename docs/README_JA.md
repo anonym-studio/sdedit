@@ -156,7 +156,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 - `Git Changes` タブで状態バッジ付きファイル一覧、Unified / 左右比較（Side-by-Side Diff）・行内変更強調・変更箇所（前／次）への移動、2 ファイル比較、ファイル単位およびワークスペース配下の一括ステージ／解除、コミット、未ステージ変更の破棄が行えます。エディタの行番号横には Git の追加・変更・削除マーカーを表示し、クリックで変更箇所を元に戻せます（`Cmd/Ctrl+Z` 対応）。ファイルツリーでは変更ファイルだけでなく、更新を含む祖先ディレクトリにも状態色のインジケーター（`●`）を表示します。
 
 ### 5. カスタマイズと設定
-- **外観**: `System`（OS 外観追従）/ `Dark` / `Light` / `Midnight` の UI テーマ、5 種類のエディタ／ターミナルテーマ、フォント設定、English / 日本語の表示切り替えに対応（日本語表示でもエラーメッセージの一部は英語です）。
+- **外観**: `System`（OS 外観追従）/ `Dark` / `Light` / `Midnight` の UI テーマ、5 種類のエディタ／ターミナルテーマ（`v0.1.4`（未公開）で Catppuccin Frappé、One Dark、Everforest Dark、Gruvbox Material Dark、Solarized Light、Rosé Pine Dawn と、Nord、Monokai、Solarized Dark の UI 版、UI・エディタ・端末のまとめ切り替えを追加。[出典](third_party_themes.md)）、フォント設定、English / 日本語の表示切り替えに対応（日本語表示でもエラーメッセージの一部は英語です）。
 - **保存・編集**: 自動保存（フォーカス移動時 / 一定時間後）、保存時の整形（行末空白削除・最終改行・TS/JS フォーマット）、`.editorconfig` 適用、ステータスバーからの言語モード・改行コード（`LF`/`CRLF`/`CR`）手動切替、インデントガイド、括弧の色分け（Rainbow Brackets）。
 - **ショートカット**: 設定画面で、一覧にある操作のキーを変更・解除・リセットできます（検索と分類の絞り込みあり）。予約されたキーは割り当てできず、重複は移し替えを選べます。JSON モードで書き出し・読み込みができます。
 
@@ -165,7 +165,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 ## 主な機能一覧
 
 - **エディタ・言語機能**: CodeMirror 6、多言語シンタックス（TypeScript / JavaScript / Rust / Python / Go / HTML / CSS / SCSS / Sass / Vue / Svelte / PHP / C# / Swift / Kotlin / JSON / JSONC / YAML / Markdown / Dockerfile / Makefile / C/C++ / Java / SQL / XML / Diff / INI / PowerShell / Ruby / Lua、shebang 判定・手動切替対応）、同梱ワーカーによる TS/JS 型診断・自動 import 補完・ホバー・シグネチャヘルプ・クイックフィックス（`Cmd/Ctrl+.`）・定義移動（`F12`）・参照一覧（`Shift+F12`）・リネーム（`F2`）・整形（`Alt+Shift+F`）・`Problems` パネル。
-- **検索・Explorer**: 正規表現・大文字小文字・単語単位・glob フィルター対応のワークスペース全文検索（ファイル別グループ表示）と置換プレビュー。Explorer からの新規作成・複製・名前変更・ドラッグ移動・切り取り／コピー／貼り付け・ごみ箱へ移動（非対応環境では確認後に完全削除）・OS ファイルマネージャー表示。
+- **検索・Explorer**: 正規表現・大文字小文字・単語単位・glob フィルター対応のワークスペース全文検索（ファイル別グループ表示）と置換プレビュー。Explorer からの新規作成・複製・名前変更・ドラッグ移動（ファイル行に落とすとそのフォルダーへ移動）・切り取り（`Esc` で取り消し）／コピー／貼り付け・ごみ箱へ移動（非対応環境では確認後に完全削除）・OS ファイルマネージャー表示。
 - **信頼性**: React `ErrorBoundary` と未捕捉例外のサニタイズ済みログ保存（`sdedit-errors.log`、1 MiB ローテーション）、About ダイアログ（バージョン・環境・ログパス・OSS ライセンス一覧）。
 
 ---

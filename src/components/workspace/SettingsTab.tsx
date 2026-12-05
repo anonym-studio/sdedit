@@ -5,6 +5,7 @@ import {
   buildHookPreview,
   type AgentHookPresetId,
 } from '../../services/agentHooks';
+import { matchThemePreset, schemeNames, themePresets } from '../../services/themePresets';
 import {
   getSettings,
   saveSettings,
@@ -139,6 +140,13 @@ export function SettingsTab() {
     setMode(next);
   }
 
+  const schemeOptions = <>
+    <option value="nord">{labels.nord}</option>
+    <option value="monokai">{labels.monokai}</option>
+    <option value="solarized-dark">{labels.solarizedDark}</option>
+    {Object.entries(schemeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+  </>;
+
   return (
     <section className="settings-panel" aria-label={labels.settings}>
       <div className="settings-container">
@@ -214,6 +222,22 @@ export function SettingsTab() {
               )}
               {showAppearance && <fieldset className="settings-group">
                 <legend>{labels.appearanceSection}</legend>
+                <label>
+                  <span>{labels.themePreset}</span>
+                  <select value={matchThemePreset({ uiTheme, editorTheme, theme })} onChange={event => {
+                    const preset = themePresets.find(item => item.id === event.target.value);
+                    if (!preset) return;
+                    setUiTheme(preset.uiTheme);
+                    setEditorTheme(preset.editorTheme);
+                    setTheme(preset.theme);
+                  }}>
+                    <option value="custom" disabled>{labels.customTheme}</option>
+                    <option value="dark">{labels.dark}</option>
+                    <option value="light">{labels.light}</option>
+                    <option value="midnight">{labels.midnight}</option>
+                    {schemeOptions}
+                  </select>
+                </label>
                 <div className="settings-grid">
                   <label>
                     <span>{labels.language}</span>
@@ -229,6 +253,7 @@ export function SettingsTab() {
                       <option value="dark">{labels.dark}</option>
                       <option value="light">{labels.light}</option>
                       <option value="midnight">{labels.midnight}</option>
+                      {schemeOptions}
                     </select>
                   </label>
                 </div>
@@ -246,9 +271,7 @@ export function SettingsTab() {
                     <select value={editorTheme} onChange={event => setEditorTheme(event.target.value as CodeTheme)}>
                       <option value="abyss">{labels.abyss}</option>
                       <option value="light">{labels.light}</option>
-                      <option value="nord">{labels.nord}</option>
-                      <option value="monokai">{labels.monokai}</option>
-                      <option value="solarized-dark">{labels.solarizedDark}</option>
+                      {schemeOptions}
                     </select>
                   </label>
                   <label>
@@ -313,9 +336,7 @@ export function SettingsTab() {
                     <select value={theme} onChange={event => setTheme(event.target.value as TerminalThemeName)}>
                       <option value="dark">{labels.dark}</option>
                       <option value="light">{labels.light}</option>
-                      <option value="nord">{labels.nord}</option>
-                      <option value="monokai">{labels.monokai}</option>
-                      <option value="solarized-dark">{labels.solarizedDark}</option>
+                      {schemeOptions}
                     </select>
                   </label>
                   <label>

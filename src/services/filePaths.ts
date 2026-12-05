@@ -12,6 +12,11 @@ export function baseName(path: string) {
   return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
 }
 
+// Where an entry dropped on a row goes: into a folder, or beside a file (BG4).
+export function dropDirectory(entry: { path: string; isDirectory: boolean }) {
+  return entry.isDirectory ? entry.path : parentPath(entry.path);
+}
+
 export function joinChildPath(parent: string, childName: string) {
   const sep = parent.includes('\\') && !parent.includes('/') ? '\\' : '/';
   return parent.endsWith('/') || parent.endsWith('\\') ? `${parent}${childName}` : `${parent}${sep}${childName}`;

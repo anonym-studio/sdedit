@@ -82,6 +82,8 @@ fn activate_workspace(
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
     version: &'static str,
+    /// A local debug build, whose version is not synced from a release tag.
+    debug: bool,
     os: &'static str,
     arch: &'static str,
     log_path: PathBuf,
@@ -163,6 +165,7 @@ fn get_app_info(app: tauri::AppHandle) -> Result<AppInfo, String> {
     let log_dir = app_log_dir(&app)?;
     Ok(AppInfo {
         version: env!("CARGO_PKG_VERSION"),
+        debug: cfg!(debug_assertions),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         log_path: core::error_log::log_file_path(&log_dir),

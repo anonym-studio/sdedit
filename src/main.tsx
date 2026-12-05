@@ -18,7 +18,7 @@ import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } fr
 import { readWorkspaceWorksets, type OpenFileTarget, type OpenRequest } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
 import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchPaletteCommandShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
-import { baseName, joinChildPath, parentPath } from './services/filePaths';
+import { baseName, dropDirectory, joinChildPath, parentPath } from './services/filePaths';
 import { getDisplayLanguage, useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
@@ -32,7 +32,7 @@ import './style.css';
 type FileNode = { name: string; path: string; isDirectory: boolean };
 type DirectoryState = { nodes: FileNode[] } | { error: string } | 'loading';
 
-function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden, dropTarget, onDropTargetChange, onDropPaths }: {
+function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden, dropTarget, onDropTargetChange, onDropPaths, cutPaths }: {
   path: string;
   directories: Record<string, DirectoryState>;
   expanded: Set<string>;
@@ -47,6 +47,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
   dropTarget?: string;
   onDropTargetChange: (dir?: string) => void;
   onDropPaths: (paths: string[], targetDir: string) => void;
+  cutPaths?: ReadonlySet<string>;
 }) {
   const labels = useDisplayLanguage();
   const directory = directories[path];
@@ -62,7 +63,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
         const badge = status && gitBadge(status);
         const dirBadge = file.isDirectory ? gitDirs.get(file.path) : undefined;
         return (
-          <li key={file.path}>
+          <li key={file.path} data-cut={cutPaths?.has(file.path) ? 'true' : undefined}>
             <button
               title={file.path}
               aria-expanded={file.isDirectory ? expanded.has(file.path) : undefined}
@@ -78,17 +79,17 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
                 event.dataTransfer.setData('text/plain', quotePaths(paths));
               }}
               onDragEnd={() => { onDropTargetChange(undefined); endWorkspacePathDrag(); }}
-              onDragOver={file.isDirectory ? event => {
+              onDragOver={event => {
                 if (!event.dataTransfer.types.includes(workspacePathsType)) return;
                 event.preventDefault();
                 event.stopPropagation();
                 event.dataTransfer.dropEffect = 'move';
-                onDropTargetChange(file.path);
-              } : undefined}
-              onDragLeave={file.isDirectory ? () => {
-                if (dropTarget === file.path) onDropTargetChange(undefined);
-              } : undefined}
-              onDrop={file.isDirectory ? event => {
+                onDropTargetChange(dropDirectory(file));
+              }}
+              onDragLeave={() => {
+                if (dropTarget === dropDirectory(file)) onDropTargetChange(undefined);
+              }}
+              onDrop={event => {
                 const raw = event.dataTransfer.getData(workspacePathsType);
                 if (!raw) return;
                 event.preventDefault();
@@ -96,9 +97,9 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
                 onDropTargetChange(undefined);
                 try {
                   const parsed = JSON.parse(raw);
-                  if (Array.isArray(parsed)) onDropPaths(parsed.filter((p): p is string => typeof p === 'string'), file.path);
+                  if (Array.isArray(parsed)) onDropPaths(parsed.filter((p): p is string => typeof p === 'string'), dropDirectory(file));
                 } catch { /* ignore */ }
-              } : undefined}
+              }}
               onDoubleClick={() => { if (!file.isDirectory) open(file, false); }}
               onClick={event => {
                 const additive = event.ctrlKey || event.metaKey || event.shiftKey;
@@ -118,7 +119,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
               {!badge && dirBadge && <span className="git-badge git-dir-badge" data-status={dirBadge.mark} title={dirBadge.label} aria-label={dirBadge.label}>●</span>}
             </button>
             {file.isDirectory && expanded.has(file.path) && (
-              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden, dropTarget, onDropTargetChange, onDropPaths }} />
+              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden, dropTarget, onDropTargetChange, onDropPaths, cutPaths }} />
             )}
           </li>
         );
@@ -148,6 +149,7 @@ function App() {
   const [selected, setSelected] = useState(new Set<string>());
   const [clipboard, setClipboard] = useState<{ mode: 'copy' | 'cut'; paths: string[] }>();
   const [dropTarget, setDropTarget] = useState<string>();
+  const cutPaths = useMemo(() => clipboard?.mode === 'cut' ? new Set(clipboard.paths) : undefined, [clipboard]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [goToLineOpen, setGoToLineOpen] = useState(false);
@@ -540,6 +542,7 @@ function App() {
       setDirectoryUpdates(new Set());
       setExpanded(new Set());
       setSelected(new Set());
+      setClipboard(undefined);
       setWorkspaceVersion(version => version + 1);
       pluginRegistry.emitWorkspaceOpen({ rootPath: path });
       void readDirectory(path);
@@ -827,6 +830,12 @@ function App() {
                 if (Array.isArray(parsed)) void moveEntries(parsed.filter((p): p is string => typeof p === 'string'), root);
               } catch { /* ignore */ }
             }}
+            onKeyDown={event => {
+              // GU2: Escape cancels a pending cut. It only applies while the focus is in the Explorer.
+              if (event.key !== 'Escape' || clipboard?.mode !== 'cut') return;
+              event.preventDefault();
+              setClipboard(undefined);
+            }}
             onCopy={event => {
               if (!selected.size || window.getSelection()?.toString()) return;
               event.clipboardData.setData('text/plain', quotePaths([...selected]));
@@ -846,7 +855,7 @@ function App() {
               </div>
             )}
             <FileTree showHidden={showHidden} onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles} gitDirs={gitDirs}
-              dropTarget={dropTarget} onDropTargetChange={setDropTarget} onDropPaths={(paths, dir) => void moveEntries(paths, dir)}
+              dropTarget={dropTarget} onDropTargetChange={setDropTarget} onDropPaths={(paths, dir) => void moveEntries(paths, dir)} cutPaths={cutPaths}
               toggle={toggleDirectory} open={(file, preview) => workspace.current?.openFile(file, preview)}
               selected={selected} select={(path, additive) => setSelected(previous => {
                 if (!additive) return new Set([path]);

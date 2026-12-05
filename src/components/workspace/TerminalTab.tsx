@@ -41,6 +41,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
   const host = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -135,7 +136,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
-    terminal.open(element);
+    terminal.open(surface.current!);
     terminalRef.current = terminal;
     let webglRenderer: WebglAddon | undefined;
     function updateRenderer(visible: boolean) {
@@ -835,7 +836,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         {details?.ports?.map(port => <span title={`Listening TCP port: ${port}`} key={port}>:{port}</span>)}
       </div>}
     <div className="terminal-host" ref={host} tabIndex={-1}
-      onContextMenu={event => setContext(menuAt(event, contextActions.current()))} />
+      onContextMenu={event => setContext(menuAt(event, contextActions.current()))}>
+      <div className="terminal-surface" ref={surface} />
+    </div>
     {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
   </div>;
 }
