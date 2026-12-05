@@ -79,7 +79,10 @@ impl TerminalControl {
     }
 
     pub fn set_status(&self, session_id: &str, state: &str) {
-        if !matches!(state, "running" | "waiting" | "completed" | "error") {
+        if !matches!(
+            state,
+            "idle" | "running" | "waiting" | "completed" | "error"
+        ) {
             return;
         }
         if let Ok(mut map) = self.statuses.lock() {
@@ -90,6 +93,14 @@ impl TerminalControl {
                 return;
             }
             map.insert(session_id.to_owned(), (state.to_owned(), Instant::now()));
+        }
+    }
+
+    /// `send` を受け付けた時に呼ぶ。Enter を送る場合は、画面の反映を待たずに「実行中」にする。
+    /// 直後の `wsctl wait` が、前の状態で戻らないようにする
+    pub fn accept_send(&self, session_id: &str, enter: bool) {
+        if enter {
+            self.set_status(session_id, "running");
         }
     }
 
@@ -358,5 +369,19 @@ mod tests {
         assert_eq!(control.resolve_by_title(&active, "AGENT").unwrap(), "a");
         control.set_title("a", "agent · /tmp", false);
         assert!(control.resolve_by_title(&active, "agent").is_err());
+    }
+
+    #[test]
+    fn sending_enter_replaces_the_previous_state_at_once() {
+        let control = TerminalControl::default();
+        let ids = vec!["a".to_owned()];
+        let state = |control: &TerminalControl| control.get_status(&ids, "a").unwrap().state;
+        control.set_status("a", "completed");
+        control.accept_send("a", false);
+        assert_eq!(state(&control).as_deref(), Some("completed"));
+        control.accept_send("a", true);
+        assert_eq!(state(&control).as_deref(), Some("running"));
+        control.set_status("a", "idle");
+        assert_eq!(state(&control).as_deref(), Some("idle"));
     }
 }

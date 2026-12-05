@@ -26,7 +26,7 @@ type TerminalStatusEntry = {
   panelId: string;
   sessionId: string;
   title: string;
-  state: 'running' | 'waiting' | 'completed' | 'error';
+  state: 'idle' | 'running' | 'waiting' | 'completed' | 'error';
   reason: string;
   updatedAt: number;
 };
@@ -87,7 +87,10 @@ type SavedWorkspaceV2 = {
 | `pty_ack_output` | `{ sessionId, bytes }` | `void` | xterm.js の書き込み完了後に処理済みバイト数を通知する |
 | `open_workspace` | `{}` | `string \| null` | フォルダー選択ダイアログを開く。切り替え確定時に旧ルートの PTY を終了し、監視対象を更新する。取り消し時は `null` |
 | `open_workspace_path` | `{ path }` | `string \| null` | 指定パスの既存ディレクトリをワークスペースとして開く（最近のフォルダー一覧等から使用）。切り替え時に旧ルートの PTY を終了し、監視対象を更新する |
-| `get_app_info` | `{}` | `{ version, os, arch, logPath }` | アプリのバージョン・OS・アーキテクチャ・エラーログ保存先を返す |
+| `get_app_info` | `{}` | `{ version, debug, os, arch, logPath }` | アプリのバージョン・OS・アーキテクチャ・エラーログ保存先を返す。`debug` はデバッグビルドで `true`（版はリリース時にタグから同期するため、手元のビルドと区別する。AB1） |
+| `sdedit_command_info` | `{}` | `{ targets: { id, path, state, existingContent }[], content }` | macOS の `sdedit` 起動コマンドの候補（`user`: `~/.local/bin/sdedit`、`system`: `/usr/local/bin/sdedit`）、状態（`available` / `installed` / `outdated` / `occupied`）、書き込むシェルスクリプトを返す。`outdated` は別の場所の sdedit を参照する同形式のコマンドで、既存内容も返す（CL4） |
+| `sdedit_command_install` | `{ targetId }` | `void` | macOS の固定の候補へ、画面で内容を示した起動コマンドを新規作成する。既存ファイルは上書きしない。シェルの設定は変更しない（CL4） |
+| `sdedit_command_uninstall` | `{ targetId }` | `void` | 現在のアプリまたは別の場所の sdedit を参照する、アプリ生成形式の起動コマンドだけを削除する。変更されたファイルは削除しない（CL4） |
 | `log_client_error` | `{ source, message }` | `string` | 画面の未捕捉例外をサニタイズしてアプリログファイルへ追記（1 MiB でローテーション）し、ログパスを返す |
 | `reveal_error_log` | `{}` | `void` | アプリのエラーログファイル（未作成時はログディレクトリを作成してその場所）を OS のファイルマネージャーで表示する（MN1） |
 | `set_display_language` | `{ language }` | `void` | 表示言語（`en` / `ja`）を Rust 側へ反映し、ネイティブメニューと確認ダイアログの文言を切り替える（ST-03） |
@@ -96,15 +99,18 @@ type SavedWorkspaceV2 = {
 | `set_terminal_control_enabled` | `{ enabled }` | `void` | `wsctl` による端末間操作（`list` / `split` / `send`）の有効・無効を切り替える（AG-05） |
 | `set_terminal_allow_enter` | `{ sessionId, allow }` | `void` | 指定端末タブへの `wsctl send --enter` 許可を切り替える（保存せず、終了・再起動で解除）（AG-05） |
 | `set_terminal_title` | `{ sessionId, title, isCustom }` | `void` | タブ名と利用者が付けた名前かどうかを Rust 側へ同期する。`list` はどちらも表示し、`send --to` は利用者が付けた名前だけを対象にする（C1） |
-| `set_terminal_status` | `{ sessionId, state }` | `void` | `wsctl list` / `status` / `wait` 用の端末状態（`running` / `waiting` / `completed` / `error`）を Rust 側へ同期する（判定根拠は送らない）（A1） |
-| `take_initial_workspace` | `{}` | `string \| null` | コマンドライン引数で渡された初期ワークスペースディレクトリを一度だけ取得する |
+| `pty_foreground` | `{ sessionId }` | `{ shell: boolean, group: number } \| null` | 端末の現在の前面のプロセス。`shell` は起動したシェルがプロンプト側にあること。シェルとして起動した macOS／Linux の端末以外は `null`（AG-15） |
+| `set_terminal_status` | `{ sessionId, state }` | `void` | `wsctl list` / `status` / `wait` 用の端末状態（`idle` / `running` / `waiting` / `completed` / `error`）を Rust 側へ同期する（判定根拠は送らない）（A1） |
+| `take_open_requests` | `{}` | `OpenRequest[]` | コマンドラインで指定され、まだ受け取っていない要求を取り出す。起動時の指定と、起動中に渡された指定の両方（RL-12、RL-17）。`OpenRequest` は `{ folder: string \| null, files: { path, line: number \| null, column: number \| null, create: boolean }[], missing: string[] }` で、パスは呼び出し側のディレクトリを基準に解決済み。`create` は親ディレクトリがあり、ファイルがまだないことを示す（CL5）。取り出したファイルは、許可の候補になる |
+| `allow_external_file` | `{ path }` | `void` | コマンドラインで指定されたファイル（候補）を、開いているフォルダーの外でも読み書きできるようにする。候補にないパスは拒否する。フォルダーを切り替えると、すべて取り消す（CL3） |
+| `release_external_file` | `{ path }` | `void` | フォルダー外のファイルのタブがすべて閉じた時に、許可を取り消す（CL3） |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
 | `confirm_terminal_close` | `{ sessionId }` | `boolean` | 実行中の端末を閉じる場合に確認を表示する。終了済みの端末は true を返す |
 | `confirm_workset_close` | `{ name, tabCount, pinnedCount }` | `boolean` | タブがあるタブグループを閉じる前に確認を表示する（ピン留め件数を含む）（TG1） |
 | `normalize_terminal_drop_paths` | `{ paths }` | `string[]` | Windows のドロップパスを、解決先が同じ場合に通常形式へ変換する |
 | `fs_read_dir` | `{ path, showHidden }` | `FileNode[]` | ディレクトリ配下のファイル一覧取得 |
-| `fs_read_file` | `{ path }` | `{ content, revision, readOnly, totalBytes, truncated }` | テキストファイル内容の取得。1 MiB を超える UTF-8 ファイルは先頭 1 MiB までを `readOnly: true, truncated: true` で返す |
+| `fs_read_file` | `{ path }` | `{ content, revision, readOnly, totalBytes, truncated }` | テキストファイル内容の取得。`fs_read_file`、`fs_read_image`、`fs_write_file` の対象は、ワークスペース内と、`allow_external_file` で許可したファイル（CL3）。1 MiB を超える UTF-8 ファイルは先頭 1 MiB までを `readOnly: true, truncated: true` で返す |
 | `fs_read_image` | `{ path }` | `{ mime, dataUrl, bytes }` | ワークスペース内の画像ファイル（PNG/JPEG/GIF/WebP/BMP/ICO/AVIF/SVG、最大 10 MiB）を Base64 Data URL として取得 |
 | `fs_write_file` | `{ path, content, expectedRevision }` | `{ revision }` | 基準リビジョンが一致する場合に保存。未作成のパスを明示的に作成するときは `expectedRevision: null` を指定 |
 | `fs_find_files` | `{ query }` | `{ name, path, relativePath }[]` | 名前または相対パスに一致するファイルを最大100件取得。除外設定を尊重 |
@@ -152,11 +158,12 @@ type SavedWorkspaceV2 = {
 | イベント名 | ペイロード | 説明 |
 | :--- | :--- | :--- |
 | `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
-| `workspace:open-external` | `string` | 既存起動中インスタンスに対し、別プロセス（`sdedit <dir>`）から転送されたフォルダーパスを開く要求（RL-12） |
+| `workspace:open-external` | `null` | 別プロセス（`sdedit <パス>...`）から指定が渡されたことを知らせる。内容は `take_open_requests` で取り出す（RL-12、RL-17。macOS／Linux） |
 | `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | UI はパスを約120 ms 単位で集約する。監視エラーや再走査要求では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する |
 | `git:changed` | `string` | アプリのステージ操作、または `.git` 状態ファイル（`HEAD` / `index` / `refs` 等、リンク済み Worktree を含む）の変更を検知したワークスペースのルートパス |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知および状態更新を要求する |
-| `control:terminal-send` | `{ pane, text, enter? }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない。`enter: true` かつ受け側許可済みの場合、貼り付け後に `pty_send_enter` で実行する |
+| `pty:foreground` | `{ sessionId, shell, group }` | 前面のプロセスが変化した時に送る。バックエンドが約0.5秒ごとに調べ、表示中かどうかに依存しない（macOS／Linux、AG-15） |
+| `control:terminal-send` | `{ pane, text, enter? }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない。`enter: true` かつ受け側許可済みの場合、貼り付け後に `pty_send_enter` で実行する。`enter: true` を受け付けた時点で、バックエンドの端末状態を `running` にする |
 | `control:audit-log` | `{ action, sender, target, enter, outcome }` | `wsctl split` / `send` の実行および拒否の記録を Output の `Terminal Control` チャンネルへ送る（メモリ上のみ、ファイル保存なし）（AG-05） |
 | `control:action` | `{ action: "open", root, pane, path, line, column }` または `{ action: "split", root, pane, newPane, direction, cwd, launch }` | ローカルソケットが受理したファイル表示または端末の分割要求。行・列は1始まり。ファイル表示に `pane` がある場合は呼び出し元の隣のエディタ領域を使う。`split` の `newPane` は事前割り当てされた新しい端末セッション ID（1回のみ使用） |
 

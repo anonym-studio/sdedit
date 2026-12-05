@@ -5,6 +5,7 @@ import {
   buildHookPreview,
   type AgentHookPresetId,
 } from '../../services/agentHooks';
+import { matchThemePreset, schemeNames, themePresets } from '../../services/themePresets';
 import {
   getSettings,
   saveSettings,
@@ -48,6 +49,7 @@ export function SettingsTab() {
   const [editorWordWrap, setEditorWordWrap] = useState(initial.editorWordWrap);
   const [editorRenderWhitespace, setEditorRenderWhitespace] = useState(initial.editorRenderWhitespace);
   const [editorIndentGuides, setEditorIndentGuides] = useState(initial.editorIndentGuides);
+  const [editorShowToolbar, setEditorShowToolbar] = useState(initial.editorShowToolbar);
   const [editorTrimTrailingWhitespace, setEditorTrimTrailingWhitespace] = useState(initial.editorTrimTrailingWhitespace);
   const [editorInsertFinalNewline, setEditorInsertFinalNewline] = useState(initial.editorInsertFinalNewline);
   const [editorFormatOnSave, setEditorFormatOnSave] = useState(initial.editorFormatOnSave);
@@ -97,7 +99,7 @@ export function SettingsTab() {
     labels.editorSection, labels.editorTheme, labels.editorFontSize, labels.editorFontFamily,
     labels.editorAutoSave, labels.editorWordWrap, labels.editorRenderWhitespace,
     labels.editorTrimTrailingWhitespace, labels.editorInsertFinalNewline, labels.editorFormatOnSave,
-    'editor', 'font', 'wrap', 'whitespace', 'save', 'newline', 'format', 'theme',
+    labels.editorShowToolbar, 'toolbar', 'editor', 'font', 'wrap', 'whitespace', 'save', 'newline', 'format', 'theme',
   );
   const showTerminal = matches(
     labels.terminalSection, labels.theme, labels.fontSize, labels.scrollback,
@@ -115,6 +117,7 @@ export function SettingsTab() {
     setEditorWordWrap(current.editorWordWrap);
     setEditorRenderWhitespace(current.editorRenderWhitespace);
     setEditorIndentGuides(current.editorIndentGuides);
+    setEditorShowToolbar(current.editorShowToolbar);
     setEditorTrimTrailingWhitespace(current.editorTrimTrailingWhitespace);
     setEditorInsertFinalNewline(current.editorInsertFinalNewline);
     setEditorFormatOnSave(current.editorFormatOnSave);
@@ -138,6 +141,13 @@ export function SettingsTab() {
     syncFromCurrent();
     setMode(next);
   }
+
+  const schemeOptions = <>
+    <option value="nord">{labels.nord}</option>
+    <option value="monokai">{labels.monokai}</option>
+    <option value="solarized-dark">{labels.solarizedDark}</option>
+    {Object.entries(schemeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+  </>;
 
   return (
     <section className="settings-panel" aria-label={labels.settings}>
@@ -168,6 +178,7 @@ export function SettingsTab() {
                   editorWordWrap,
                   editorRenderWhitespace,
                   editorIndentGuides,
+                  editorShowToolbar,
                   editorTrimTrailingWhitespace,
                   editorInsertFinalNewline,
                   editorFormatOnSave,
@@ -214,6 +225,22 @@ export function SettingsTab() {
               )}
               {showAppearance && <fieldset className="settings-group">
                 <legend>{labels.appearanceSection}</legend>
+                <label>
+                  <span>{labels.themePreset}</span>
+                  <select value={matchThemePreset({ uiTheme, editorTheme, theme })} onChange={event => {
+                    const preset = themePresets.find(item => item.id === event.target.value);
+                    if (!preset) return;
+                    setUiTheme(preset.uiTheme);
+                    setEditorTheme(preset.editorTheme);
+                    setTheme(preset.theme);
+                  }}>
+                    <option value="custom" disabled>{labels.customTheme}</option>
+                    <option value="dark">{labels.dark}</option>
+                    <option value="light">{labels.light}</option>
+                    <option value="midnight">{labels.midnight}</option>
+                    {schemeOptions}
+                  </select>
+                </label>
                 <div className="settings-grid">
                   <label>
                     <span>{labels.language}</span>
@@ -229,6 +256,7 @@ export function SettingsTab() {
                       <option value="dark">{labels.dark}</option>
                       <option value="light">{labels.light}</option>
                       <option value="midnight">{labels.midnight}</option>
+                      {schemeOptions}
                     </select>
                   </label>
                 </div>
@@ -246,9 +274,7 @@ export function SettingsTab() {
                     <select value={editorTheme} onChange={event => setEditorTheme(event.target.value as CodeTheme)}>
                       <option value="abyss">{labels.abyss}</option>
                       <option value="light">{labels.light}</option>
-                      <option value="nord">{labels.nord}</option>
-                      <option value="monokai">{labels.monokai}</option>
-                      <option value="solarized-dark">{labels.solarizedDark}</option>
+                      {schemeOptions}
                     </select>
                   </label>
                   <label>
@@ -288,6 +314,10 @@ export function SettingsTab() {
                   <span>{labels.editorRenderWhitespace}</span>
                 </label>
                 <label className="settings-checkbox">
+                  <input type="checkbox" checked={editorShowToolbar} onChange={event => setEditorShowToolbar(event.target.checked)} />
+                  <span>{labels.editorShowToolbar}</span>
+                </label>
+                <label className="settings-checkbox">
                   <input type="checkbox" checked={editorIndentGuides} onChange={event => setEditorIndentGuides(event.target.checked)} />
                   <span>{labels.editorIndentGuides}</span>
                 </label>
@@ -313,9 +343,7 @@ export function SettingsTab() {
                     <select value={theme} onChange={event => setTheme(event.target.value as TerminalThemeName)}>
                       <option value="dark">{labels.dark}</option>
                       <option value="light">{labels.light}</option>
-                      <option value="nord">{labels.nord}</option>
-                      <option value="monokai">{labels.monokai}</option>
-                      <option value="solarized-dark">{labels.solarizedDark}</option>
+                      {schemeOptions}
                     </select>
                   </label>
                   <label>

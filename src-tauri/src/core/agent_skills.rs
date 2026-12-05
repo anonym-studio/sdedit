@@ -325,6 +325,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_skill_bundled_with_v0_1_3_is_offered_as_an_update() {
+        // v0.1.2 と v0.1.3 の同梱内容
+        let released = "dad6d26a8ab2658c243d253f798179d722ec388c4badd2663c52afd0dcf01903";
+        assert!(KNOWN_PREVIOUS_SKILL_HASHES.contains(&released));
+        assert_ne!(sha256_hex(BUNDLED_SKILL_MD), released);
+    }
+
     #[cfg(unix)]
     #[test]
     fn rejects_symlink_segments_during_skill_installation() {

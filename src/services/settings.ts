@@ -6,18 +6,18 @@ export const terminalSettingLimits = {
   editorFontSize: [8, 48],
 } as const;
 
-export const uiThemes = ['system', 'dark', 'light', 'midnight'] as const;
+export const uiThemes = ['system', 'dark', 'light', 'midnight', 'nord', 'monokai', 'solarized-dark', 'catppuccin-frappe', 'one-dark', 'everforest-dark', 'gruvbox-material-dark', 'solarized-light', 'rose-pine-dawn'] as const;
 export type UiTheme = (typeof uiThemes)[number];
 
-export function resolveUiTheme(theme: UiTheme, prefersDark: boolean): 'dark' | 'light' | 'midnight' {
+export function resolveUiTheme(theme: UiTheme, prefersDark: boolean): Exclude<UiTheme, 'system'> {
   if (theme === 'system') return prefersDark ? 'dark' : 'light';
   return theme;
 }
 
-export const codeThemes = ['abyss', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
+export const codeThemes = ['abyss', 'light', 'nord', 'monokai', 'solarized-dark', 'catppuccin-frappe', 'one-dark', 'everforest-dark', 'gruvbox-material-dark', 'solarized-light', 'rose-pine-dawn'] as const;
 export type CodeTheme = (typeof codeThemes)[number];
 
-export const terminalThemeNames = ['dark', 'light', 'nord', 'monokai', 'solarized-dark'] as const;
+export const terminalThemeNames = ['dark', 'light', 'nord', 'monokai', 'solarized-dark', 'catppuccin-frappe', 'one-dark', 'everforest-dark', 'gruvbox-material-dark', 'solarized-light', 'rose-pine-dawn'] as const;
 export type TerminalThemeName = (typeof terminalThemeNames)[number];
 
 export const autoSaveModes = ['off', 'onFocusChange', 'afterDelay'] as const;
@@ -26,6 +26,7 @@ export type AutoSaveMode = (typeof autoSaveModes)[number];
 export type Settings = {
   uiTheme: UiTheme;
   showStatusBar: boolean;
+  editorShowToolbar: boolean;
   editorTheme: CodeTheme;
   editorFontSize: number;
   editorFontFamily: string;
@@ -49,6 +50,7 @@ export type Settings = {
 const defaults: Settings = {
   uiTheme: 'dark',
   showStatusBar: true,
+  editorShowToolbar: true,
   editorTheme: 'abyss',
   editorFontSize: 13,
   editorFontFamily: '',
@@ -97,6 +99,10 @@ export function checkedSettings(value: unknown): Settings {
   const showStatusBar = 'showStatusBar' in record ? record.showStatusBar : defaults.showStatusBar;
   if (typeof showStatusBar !== 'boolean') {
     throw new Error('showStatusBar must be true or false.');
+  }
+  const editorShowToolbar = 'editorShowToolbar' in record ? record.editorShowToolbar : defaults.editorShowToolbar;
+  if (typeof editorShowToolbar !== 'boolean') {
+    throw new Error('editorShowToolbar must be true or false.');
   }
   const editorTheme = 'editorTheme' in record ? record.editorTheme : defaults.editorTheme;
   if (typeof editorTheme !== 'string' || !codeThemes.includes(editorTheme as CodeTheme)) {
@@ -169,6 +175,7 @@ export function checkedSettings(value: unknown): Settings {
   return {
     uiTheme: uiTheme as UiTheme,
     showStatusBar,
+    editorShowToolbar,
     editorTheme: editorTheme as CodeTheme,
     editorFontSize,
     editorFontFamily,

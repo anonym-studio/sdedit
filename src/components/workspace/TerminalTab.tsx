@@ -15,7 +15,7 @@ import { Channel, errorMessage, getCurrentWebview, invoke, listen } from '../../
 import { TerminalOutputDecoder, type WorkspaceOutput } from '../../services/workspaceOutput';
 import { terminalLinkProvider } from '../../services/terminalLinks';
 import type { Attention, TerminalAttention } from '../../services/terminalAttention';
-import type { TerminalLifecycleState, TerminalStatusStore } from '../../services/terminalStatus';
+import { advanceActivity, ignoresBell, initialActivity, type TerminalActivity, type TerminalActivityEvent, type TerminalForeground, type TerminalLifecycleState, type TerminalStatusStore } from '../../services/terminalStatus';
 import { workspacePathContains, type TerminalColor } from '../../services/workspaceState';
 import type { WorksetVisibility } from '../../services/worksetModel';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
@@ -41,6 +41,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
   const [context, setContext] = useState<ContextMenuState>();
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
   const host = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -135,7 +136,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
-    terminal.open(element);
+    terminal.open(surface.current!);
     terminalRef.current = terminal;
     let webglRenderer: WebglAddon | undefined;
     function updateRenderer(visible: boolean) {
@@ -200,7 +201,16 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       }
     }
 
-    function reportTerminalState(state: TerminalLifecycleState, reason: string) {
+    // AG-15: 待機・実行中は前面のプロセス、ほかは合図で決める。Windows のシェルは合図があるまで表示しない
+    let activity: TerminalActivity = initialActivity(
+      params.launch || !/Windows/.test(navigator.userAgent) ? 'running' : undefined,
+      params.launch ? `Launched ${params.launch.program}` : 'Terminal started',
+    );
+    let idleTimer: number | undefined;
+
+    function publishState() {
+      const { state, reason } = activity;
+      if (!state) return;
       params.statuses?.upsert({
         panelId: api.id,
         sessionId,
@@ -213,9 +223,26 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       }
     }
 
+    function applyActivity(event: TerminalActivityEvent) {
+      const previous = activity;
+      activity = advanceActivity(previous, event);
+      if (activity.idleAt !== previous.idleAt) {
+        window.clearTimeout(idleTimer);
+        if (activity.idleAt !== undefined) {
+          idleTimer = window.setTimeout(() => applyActivity({ type: 'tick', now: performance.now() }),
+            Math.max(0, Math.ceil(activity.idleAt - performance.now()) + 1));
+        }
+      }
+      if (activity.state !== previous.state || activity.reason !== previous.reason) publishState();
+    }
+
+    function reportForeground(foreground: TerminalForeground) {
+      if (!disposed && !exited) applyActivity({ type: 'foreground', foreground, now: performance.now() });
+    }
+
     function notify(kind: Attention['kind'], message: string) {
       const nextState: TerminalLifecycleState = kind === 'notice' ? 'waiting' : kind === 'completed' ? 'completed' : 'error';
-      reportTerminalState(nextState, message);
+      applyActivity({ type: 'signal', state: nextState, reason: message, now: performance.now() });
       const focused = document.hasFocus();
       if (api.isActive && api.isGroupActive && focused) return;
       params.attention?.set(api.id, { kind, message });
@@ -279,7 +306,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     const metadataTimer = window.setInterval(() => { void refreshMetadata(); }, 1000);
     updateTitle();
-    reportTerminalState('running', params.launch ? `Launched ${params.launch.program}` : 'Terminal started');
+    publishState();
+    const foregroundEvents = window.__TAURI__ && listen<TerminalForeground & { sessionId: string }>(
+      'pty:foreground', ({ payload }) => { if (payload.sessionId === sessionId) reportForeground(payload); },
+    ).catch(() => undefined);
     
     const enqueue = (command: string, args: object) => {
       operations = operations.then(async () => {
@@ -332,6 +362,10 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       }).then(startedCwd => {
         if (disposed) return;
         ready = true;
+        // 購読より前の通知を取りこぼさないように、現在の前面を一度取得する
+        void invoke<TerminalForeground | null>('pty_foreground', { sessionId })
+          .then(foreground => { if (foreground) reportForeground(foreground); })
+          .catch(() => undefined);
         for (const data of startupInput) enqueue('pty_write', { data });
         startupInput.length = 0;
         if (startedCwd && terminalCwd === cwd) {
@@ -511,13 +545,16 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       'control:terminal-send', ({ payload }) => {
         if (!disposed && ready && !exited && payload.pane === sessionId) {
           terminal.paste(payload.text);
-          if (payload.enter) enqueue('pty_send_enter', {});
+          if (payload.enter) {
+            enqueue('pty_send_enter', {});
+            applyActivity({ type: 'input', now: performance.now() });
+          }
         }
       },
     ).catch(() => undefined);
 
     const subscriptions = [
-      terminal.onBell(() => notify('notice', getDisplayLanguage().terminalBell)),
+      terminal.onBell(() => { if (!ignoresBell(activity)) notify('notice', getDisplayLanguage().terminalBell); }),
       terminal.parser.registerOscHandler(9, message => {
         if (message.startsWith('9;')) reportWindowsCwd(message.slice(2).replace(/^"(.*)"$/, '$1'));
         else if (!message.startsWith('4;')) notify('notice', message.trim() || getDisplayLanguage().terminalNotification);
@@ -553,7 +590,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (ready) {
           enqueue('pty_write', { data });
           if (data.includes('\r')) {
-            reportTerminalState('running', 'Input submitted');
+            applyActivity({ type: 'input', now: performance.now() });
           }
         } else if (!exited && !disposed && !startupFailed && startupInputLength + data.length <= 65536) {
           startupInput.push(data);
@@ -636,6 +673,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       window.removeEventListener('focus', acknowledge);
       resize.disconnect();
       window.clearInterval(metadataTimer);
+      window.clearTimeout(idleTimer);
+      if (foregroundEvents) void foregroundEvents.then(unlisten => unlisten?.());
       subscriptions.forEach(subscription => subscription.dispose());
       element.removeEventListener('paste', onPaste, true);
       element.removeEventListener('dragover', onDragOver);
@@ -771,7 +810,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
             data-state={terminalStatus.state}
             title={terminalStatus.reason}
           >
-            {terminalStatus.state === 'running'
+            {terminalStatus.state === 'idle'
+              ? labels.terminalStateIdle
+              : terminalStatus.state === 'running'
               ? labels.terminalStateRunning
               : terminalStatus.state === 'waiting'
                 ? labels.terminalStateWaiting
@@ -795,7 +836,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         {details?.ports?.map(port => <span title={`Listening TCP port: ${port}`} key={port}>:{port}</span>)}
       </div>}
     <div className="terminal-host" ref={host} tabIndex={-1}
-      onContextMenu={event => setContext(menuAt(event, contextActions.current()))} />
+      onContextMenu={event => setContext(menuAt(event, contextActions.current()))}>
+      <div className="terminal-surface" ref={surface} />
+    </div>
     {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
   </div>;
 }

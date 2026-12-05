@@ -5,6 +5,7 @@ import {
   readWorkspaceWorksets,
   writeWorkspaceState,
   writeWorkspaceWorksets,
+  withoutPanels,
 } from '../src/services/workspaceState.ts';
 import {
   adjacentWorksetId,
@@ -179,4 +180,20 @@ test('worksetModel helpers normalize names, generate numbers, reorder, and compu
 
   assert.equal(adjacentWorksetId(list, 'w1', true), 'w3');
   assert.equal(adjacentWorksetId(list, 'w3', false), 'w1');
+});
+
+test('skipped tabs are removed from a saved layout together with empty panes', () => {
+  const leaf = (id, views, activeView) => ({ type: 'leaf', size: 1, data: { id, views, activeView } });
+  const layout = {
+    grid: { root: { type: 'branch', data: [leaf('g1', ['1', '2'], '2'), { type: 'branch', data: [leaf('g2', ['3'], '3')] }] } },
+    // Dockview の配置には、タブのパラメーター（関数を含む）が入る
+    panels: { 1: { params: { openSource: () => {} } }, 2: {}, 3: {} },
+    activeGroup: 'g2',
+  };
+  const result = withoutPanels(layout, new Set(['2', '3']));
+  assert.deepEqual(result.grid.root.data, [leaf('g1', ['1'], '1')]);
+  assert.deepEqual(Object.keys(result.panels), ['1']);
+  assert.equal(result.activeGroup, undefined);
+  assert.deepEqual(Object.keys(layout.panels), ['1', '2', '3']);
+  assert.deepEqual(withoutPanels(layout, new Set(['1', '2', '3'])).grid.root.data, []);
 });

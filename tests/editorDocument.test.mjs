@@ -298,3 +298,39 @@ test('EditorDocument manual lineEnding change overrides .editorconfig and saves 
     restore();
   }
 });
+
+test('a file named on the command line that does not exist is created only by saving it (CL5)', async () => {
+  const writes = [];
+  let disk;
+  const restore = withMockInvoke(async (command, args) => {
+    if (command === 'fs_read_file') {
+      if (!disk) throw { code: 'not_found' };
+      return disk;
+    }
+    if (command === 'fs_write_file') {
+      writes.push(args.expectedRevision);
+      disk = { content: args.content, revision: `rev-${writes.length}` };
+      return { revision: disk.revision };
+    }
+    throw new Error(`unexpected command: ${command}`);
+  });
+
+  try {
+    const document = new EditorDocument('/workspace/new.txt', false, { create: true });
+    await document.ready;
+    assert.equal(document.getSnapshot().loaded, true);
+    assert.equal(document.getSnapshot().dirty, false);
+    assert.equal(await document.confirmClose(), true);
+    await document.refresh();
+    assert.equal(document.getSnapshot().diskMissing, undefined);
+    assert.deepEqual(writes, []);
+
+    assert.equal(await document.save(), true);
+    assert.equal(document.isNew, false);
+    document.edit(ChangeSet.of({ from: 0, insert: 'x' }, document.getSnapshot().content.length), 'x' + document.getSnapshot().content, undefined);
+    assert.equal(await document.save(), true);
+    assert.deepEqual(writes, [null, 'rev-1']);
+  } finally {
+    restore();
+  }
+});

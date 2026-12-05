@@ -11,6 +11,7 @@ import { openSearchPanel } from '@codemirror/search';
 import { basicSetup } from 'codemirror';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+import type { MarkdownTarget } from '../../services/markdownLinks';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
 import { resolveEditorConfig, subscribeEditorConfigChange } from '../../services/editorConfig';
 import { rainbowBrackets } from '../../services/bracketHighlight';
@@ -31,7 +32,7 @@ import type { WorksetVisibility } from '../../services/worksetModel';
 
 const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void; anchor?: { id: string; seq: number }; openPath?: (target: MarkdownTarget) => Promise<boolean> };
 const sharedChange = Annotation.define<boolean>();
 
 function syntaxDiagnostics(view: EditorView) {
@@ -50,16 +51,18 @@ export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
     return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} root={params.root} />;
   }
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} anchor={params.anchor} openPath={params.openPath} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
-function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility, splitRight, openDiff }: {
+function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility, splitRight, openDiff, anchor, openPath }: {
   file: EditorDocument;
   name: string;
   root?: string;
   languageService?: WorkspaceLanguageService;
   location?: EditorParams['location'];
+  anchor?: EditorParams['anchor'];
+  openPath?: EditorParams['openPath'];
   openSource?: EditorParams['openSource'];
   applyRename?: EditorParams['applyRename'];
   worksetVisibility?: WorksetVisibility;
@@ -71,6 +74,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   const mac = /Mac/.test(navigator.platform);
   useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
+  const showToolbar = useSyncExternalStore(subscribeSettings, getSettings).editorShowToolbar;
   const service = isTypeScriptOrJavaScript(name) ? languageService : undefined;
   const revision = useSyncExternalStore(service?.subscribe ?? (() => () => {}), service?.getRevision ?? (() => 0));
   const [comparison, setComparison] = useState<{ content: string } | null>();
@@ -91,6 +95,16 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   const actionSequence = useRef(0);
 
   const [renameTarget, setRenameTarget] = useState<{ position: number; content: string }>();
+
+  function goToSymbol(index: number) {
+    const symbol = analysis?.symbols[index];
+    const editor = view.current;
+    if (!symbol || !editor) return;
+    const line = editor.state.doc.line(symbol.line);
+    const position = line.from + symbol.column - 1;
+    editor.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: 'center' }) });
+    editor.focus();
+  }
 
   function startRename() {
     const state = view.current?.state;
@@ -480,9 +494,15 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     return () => cancelAnimationFrame(frame);
   }, [location, snapshot.loaded]);
 
+  // MD3: 見出しを指定したリンクから開いた場合は、プレビューで表示する
+  useEffect(() => {
+    if (anchor) setViewMode(current => current === 'source' ? 'preview' : current);
+  }, [anchor?.seq]);
+
   // ED-04: 時間経過（1.5秒）による自動保存
   useEffect(() => {
-    if (!snapshot.loaded || snapshot.readOnly || !snapshot.dirty || snapshot.diskChanged || snapshot.saving) return;
+    // まだないファイルは、利用者が保存するまで作らない（CL5）
+    if (!snapshot.loaded || snapshot.readOnly || !snapshot.dirty || snapshot.diskChanged || snapshot.saving || file.isNew) return;
     if (getSettings().editorAutoSave !== 'afterDelay') return;
     const timer = window.setTimeout(() => {
       const current = file.getSnapshot();
@@ -537,8 +557,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     </p>}
     {snapshot.mixedLineEndings && !snapshot.readOnly && <p className="notice">{labels.mixedLineEndingsNotice}</p>}
     {snapshot.loaded && <>
-      <div className="editor-toolbar">
-        <div className="editor-toolbar-primary">
+      {(showToolbar || markdown) && <div className="editor-toolbar" data-compact={showToolbar ? undefined : 'true'}>
+        {showToolbar && <div className="editor-toolbar-primary">
           <button disabled={snapshot.readOnly || !snapshot.dirty || snapshot.saving} onClick={() => void saveDocument()}>
             <Save aria-hidden="true" />{snapshot.saving ? labels.saving : labels.save}
           </button>
@@ -546,8 +566,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             onClick={() => void file.reload()}>
             <RefreshCw aria-hidden="true" />
           </button>
-        </div>
-        {service && <div className="editor-language-actions">
+        </div>}
+        {showToolbar && service && <div className="editor-language-actions">
           <button onClick={() => void performLanguageAction('format')}>{labels.formatDocument}</button>
           <select aria-label={labels.symbolActions} value="" onChange={event => {
             if (event.target.value === 'rename') startRename();
@@ -561,16 +581,8 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             <option value="rename">{labels.renameSymbol}</option>
           </select>
         </div>}
-        {service && <select className="editor-symbols" aria-label={labels.goToSymbol} value=""
-          disabled={!analysis?.symbols.length} onChange={event => {
-            const symbol = analysis?.symbols[Number(event.target.value)];
-            const editor = view.current;
-            if (!symbol || !editor) return;
-            const line = editor.state.doc.line(symbol.line);
-            const position = line.from + symbol.column - 1;
-            editor.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: 'center' }) });
-            editor.focus();
-          }}>
+        {showToolbar && service && <select className="editor-symbols" aria-label={labels.goToSymbol} value=""
+          disabled={!analysis?.symbols.length} onChange={event => goToSymbol(Number(event.target.value))}>
           <option value="" disabled>{labels.goToSymbol}</option>
           {analysis?.symbols.map((symbol, index) => <option value={index} key={index}>{symbol.name}</option>)}
         </select>}
@@ -579,7 +591,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           <button aria-pressed={viewMode === 'split'} onClick={() => { setViewMode('split'); requestAnimationFrame(() => view.current?.focus()); }}>{labels.splitView}</button>
           <button aria-pressed={viewMode === 'preview'} onClick={() => setViewMode('preview')}>{labels.preview}</button>
         </div>}
-      </div>
+      </div>}
       {renameTarget && service && applyRename && <RenameSymbol file={file} target={renameTarget}
         service={service} apply={applyRename} onClose={() => setRenameTarget(undefined)} />}
       {quickFixes && <div className="editor-references" aria-label={labels.quickFix}>
@@ -631,6 +643,11 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
               { id: 'rename-symbol', label: `${labels.renameSymbol}…`, shortcut: keyFor('rename-symbol'), run: startRename },
               { id: 'quick-fix', label: labels.quickFix, shortcut: keyFor('quick-fix'), run: () => void requestQuickFixes() },
               { id: 'format-document', label: labels.formatDocument, shortcut: keyFor('format-document'), run: () => void performLanguageAction('format') },
+              // GU3: the symbol list is only in the toolbar, so offer it here while the toolbar is hidden.
+              ...(!showToolbar && analysis?.symbols.length ? [{
+                type: 'submenu' as const, id: 'go-to-symbol', label: labels.goToSymbol,
+                items: analysis.symbols.map((symbol, index) => ({ id: `go-to-symbol-${index}`, label: symbol.name, run: () => goToSymbol(index) })),
+              }] : []),
             ] : []),
             { type: 'separator', id: 'sep-edit' },
             { id: 'undo', label: labels.undo, disabled: undoDepth(editor.state) === 0, run: () => { undo(editor); editor.focus(); } },
@@ -670,12 +687,12 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
               run: () => void copyText(relativePath).catch(error => setLanguageMessage(errorMessage(error))) },
             { id: 'copy-path-with-line', label: labels.copyPathWithLine,
               run: () => void copyText(`${relativePath}:${lineNumber}`).catch(error => setLanguageMessage(errorMessage(error))) },
-            { id: 'reveal-in-os', label: revealLabel,
-              run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) },
+            ...(file.external ? [] : [{ id: 'reveal-in-os', label: revealLabel,
+              run: () => void invoke('fs_reveal_in_os', { path: file.path }).catch(error => setLanguageMessage(errorMessage(error))) }]),
           ], editor.contentDOM));
         }} />
         {markdown && (viewMode === 'preview' || viewMode === 'split') && <Suspense fallback={<p className="notice" role="status">{labels.loadingPreview}</p>}>
-          <MarkdownPreview content={snapshot.content} />
+          <MarkdownPreview content={snapshot.content} path={file.path} root={root} anchor={anchor} openPath={openPath} />
         </Suspense>}
       </div>
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}

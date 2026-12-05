@@ -5,6 +5,7 @@ import { ContextMenu, copyText, menuAt, type ContextMenuState } from './componen
 import { ErrorBoundary, reportClientError } from './components/ErrorBoundary';
 import { AboutDialog } from './components/workspace/AboutDialog';
 import { InstallSkillDialog } from './components/workspace/InstallSkillDialog';
+import { InstallCommandDialog } from './components/workspace/InstallCommandDialog';
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
@@ -14,11 +15,11 @@ import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitStatus } from './services/gitService';
 import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
-import { readWorkspaceWorksets } from './services/workspaceState';
+import { readWorkspaceWorksets, type OpenFileTarget, type OpenRequest } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
 import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchPaletteCommandShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
-import { baseName, joinChildPath, parentPath } from './services/filePaths';
-import { useDisplayLanguage } from './services/displayLanguage';
+import { baseName, dropDirectory, joinChildPath, parentPath } from './services/filePaths';
+import { getDisplayLanguage, useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
 import { getWorkspaceMenuContext, subscribeWorkspaceMenuContext } from './services/menuStateStore';
@@ -31,7 +32,7 @@ import './style.css';
 type FileNode = { name: string; path: string; isDirectory: boolean };
 type DirectoryState = { nodes: FileNode[] } | { error: string } | 'loading';
 
-function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden, dropTarget, onDropTargetChange, onDropPaths }: {
+function FileTree({ path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden, dropTarget, onDropTargetChange, onDropPaths, cutPaths }: {
   path: string;
   directories: Record<string, DirectoryState>;
   expanded: Set<string>;
@@ -46,6 +47,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
   dropTarget?: string;
   onDropTargetChange: (dir?: string) => void;
   onDropPaths: (paths: string[], targetDir: string) => void;
+  cutPaths?: ReadonlySet<string>;
 }) {
   const labels = useDisplayLanguage();
   const directory = directories[path];
@@ -61,7 +63,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
         const badge = status && gitBadge(status);
         const dirBadge = file.isDirectory ? gitDirs.get(file.path) : undefined;
         return (
-          <li key={file.path}>
+          <li key={file.path} data-cut={cutPaths?.has(file.path) ? 'true' : undefined}>
             <button
               title={file.path}
               aria-expanded={file.isDirectory ? expanded.has(file.path) : undefined}
@@ -77,17 +79,17 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
                 event.dataTransfer.setData('text/plain', quotePaths(paths));
               }}
               onDragEnd={() => { onDropTargetChange(undefined); endWorkspacePathDrag(); }}
-              onDragOver={file.isDirectory ? event => {
+              onDragOver={event => {
                 if (!event.dataTransfer.types.includes(workspacePathsType)) return;
                 event.preventDefault();
                 event.stopPropagation();
                 event.dataTransfer.dropEffect = 'move';
-                onDropTargetChange(file.path);
-              } : undefined}
-              onDragLeave={file.isDirectory ? () => {
-                if (dropTarget === file.path) onDropTargetChange(undefined);
-              } : undefined}
-              onDrop={file.isDirectory ? event => {
+                onDropTargetChange(dropDirectory(file));
+              }}
+              onDragLeave={() => {
+                if (dropTarget === dropDirectory(file)) onDropTargetChange(undefined);
+              }}
+              onDrop={event => {
                 const raw = event.dataTransfer.getData(workspacePathsType);
                 if (!raw) return;
                 event.preventDefault();
@@ -95,9 +97,9 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
                 onDropTargetChange(undefined);
                 try {
                   const parsed = JSON.parse(raw);
-                  if (Array.isArray(parsed)) onDropPaths(parsed.filter((p): p is string => typeof p === 'string'), file.path);
+                  if (Array.isArray(parsed)) onDropPaths(parsed.filter((p): p is string => typeof p === 'string'), dropDirectory(file));
                 } catch { /* ignore */ }
-              } : undefined}
+              }}
               onDoubleClick={() => { if (!file.isDirectory) open(file, false); }}
               onClick={event => {
                 const additive = event.ctrlKey || event.metaKey || event.shiftKey;
@@ -117,7 +119,7 @@ function FileTree({ path, directories, expanded, toggle, open, selected, select,
               {!badge && dirBadge && <span className="git-badge git-dir-badge" data-status={dirBadge.mark} title={dirBadge.label} aria-label={dirBadge.label}>●</span>}
             </button>
             {file.isDirectory && expanded.has(file.path) && (
-              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden, dropTarget, onDropTargetChange, onDropPaths }} />
+              <FileTree {...{ path: file.path, directories, expanded, toggle, open, selected, select, gitFiles, gitDirs, onMenu, showHidden, dropTarget, onDropTargetChange, onDropPaths, cutPaths }} />
             )}
           </li>
         );
@@ -147,15 +149,18 @@ function App() {
   const [selected, setSelected] = useState(new Set<string>());
   const [clipboard, setClipboard] = useState<{ mode: 'copy' | 'cut'; paths: string[] }>();
   const [dropTarget, setDropTarget] = useState<string>();
+  const cutPaths = useMemo(() => clipboard?.mode === 'cut' ? new Set(clipboard.paths) : undefined, [clipboard]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [goToLineOpen, setGoToLineOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [skillDialogOpen, setSkillDialogOpen] = useState(false);
+  const [commandDialogOpen, setCommandDialogOpen] = useState(false);
   const [createEntry, setCreateEntry] = useState<{ parent: string; kind: EntryKind; renameFrom?: FileNode }>();
   const [sidebarWidth, setSidebarWidth] = useState(240);
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const workspace = useRef<WorkspaceHandle>(null);
+  const [pendingFiles, setPendingFiles] = useState<OpenFileTarget[]>([]);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -178,20 +183,22 @@ function App() {
     };
   }, []);
 
-  // RL-12: コマンドライン引数でディレクトリが渡されて起動した場合は自動で開き、起動中の後続要求も受け付ける
+  // RL-12、RL-17: コマンドラインで指定されたフォルダーとファイルを開く。起動中に渡された指定も受け付ける
   useEffect(() => {
     if (!window.__TAURI__) return;
-    let disposed = false;
-    void invoke<string | null>('take_initial_workspace')
-      .then(path => { if (!disposed && path) void openFolder(path); })
-      .catch(() => undefined);
-    const subscription = listen<string>('workspace:open-external', ({ payload }) => {
-      if (!disposed && payload) void openFolder(payload);
-    });
-    return () => {
-      disposed = true;
-      void subscription.then(unlisten => unlisten()).catch(() => undefined);
+    let queue = Promise.resolve();
+    // 取り出した指定は失われないように、順に最後まで処理する
+    const drain = () => {
+      queue = queue
+        .then(async () => {
+          for (const request of await invoke<OpenRequest[]>('take_open_requests')) await openRequested(request);
+        })
+        .catch(error => setError(errorMessage(error)));
     };
+    const subscription = listen('workspace:open-external', drain);
+    // 購読の開始後にも取り出し、起動中に届いた指定を取りこぼさない
+    void subscription.then(drain, drain);
+    return () => { void subscription.then(unlisten => unlisten()).catch(() => undefined); };
   }, []);
 
   // Tauri / WebView 標準の右クリックメニュー（Reload 等）を抑止し、入力欄の編集メニューだけ許可する
@@ -476,6 +483,7 @@ function App() {
     else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
     else if (id === 'toggle-explorer') { if (root) setSidebar(value => !value); }
     else if (id === 'toggle-status-bar') { updateSettings({ showStatusBar: !getSettings().showStatusBar }); }
+    else if (id === 'toggle-editor-toolbar') { updateSettings({ editorShowToolbar: !getSettings().editorShowToolbar }); }
     else if (id === 'toggle-word-wrap') { updateSettings({ editorWordWrap: !getSettings().editorWordWrap }); }
     else if (id === 'toggle-whitespace') { updateSettings({ editorRenderWhitespace: !getSettings().editorRenderWhitespace }); }
     else if (id === 'toggle-indent-guides') { updateSettings({ editorIndentGuides: !getSettings().editorIndentGuides }); }
@@ -495,10 +503,19 @@ function App() {
     else if (id === 'help-error-log') { void invoke('reveal_error_log').catch(error => setError(errorMessage(error))); }
     else if (id === 'about') { setAboutOpen(true); }
     else if (id === 'install-agent-skill') { setSkillDialogOpen(true); }
+    else if (id === 'install-sdedit-command') { setCommandDialogOpen(true); }
     else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }
     else void pluginRegistry.runCommand(id).then(handled => {
       if (!handled) workspace.current?.runMenuAction(id);
     }, error => setError(errorMessage(error)));
+  }
+
+  async function openRequested(request: OpenRequest) {
+    if (request.folder) await openFolder(request.folder);
+    if (request.files.length) setPendingFiles(files => [...files, ...request.files]);
+    if (request.missing.length) {
+      setError(getDisplayLanguage().openPathNotFound.replace('{paths}', () => request.missing.join(', ')));
+    }
   }
 
   async function openFolder(explicitPath?: string) {
@@ -526,6 +543,7 @@ function App() {
       setDirectoryUpdates(new Set());
       setExpanded(new Set());
       setSelected(new Set());
+      setClipboard(undefined);
       setWorkspaceVersion(version => version + 1);
       pluginRegistry.emitWorkspaceOpen({ rootPath: path });
       void readDirectory(path);
@@ -813,6 +831,12 @@ function App() {
                 if (Array.isArray(parsed)) void moveEntries(parsed.filter((p): p is string => typeof p === 'string'), root);
               } catch { /* ignore */ }
             }}
+            onKeyDown={event => {
+              // GU2: Escape cancels a pending cut. It only applies while the focus is in the Explorer.
+              if (event.key !== 'Escape' || clipboard?.mode !== 'cut') return;
+              event.preventDefault();
+              setClipboard(undefined);
+            }}
             onCopy={event => {
               if (!selected.size || window.getSelection()?.toString()) return;
               event.clipboardData.setData('text/plain', quotePaths([...selected]));
@@ -832,7 +856,7 @@ function App() {
               </div>
             )}
             <FileTree showHidden={showHidden} onMenu={showExplorerMenu} path={root} directories={directories} expanded={expanded} gitFiles={gitFiles} gitDirs={gitDirs}
-              dropTarget={dropTarget} onDropTargetChange={setDropTarget} onDropPaths={(paths, dir) => void moveEntries(paths, dir)}
+              dropTarget={dropTarget} onDropTargetChange={setDropTarget} onDropPaths={(paths, dir) => void moveEntries(paths, dir)} cutPaths={cutPaths}
               toggle={toggleDirectory} open={(file, preview) => workspace.current?.openFile(file, preview)}
               selected={selected} select={(path, additive) => setSelected(previous => {
                 if (!additive) return new Set([path]);
@@ -844,6 +868,8 @@ function App() {
         )}
         {root && sidebar && <SidebarResize width={sidebarWidth} onResize={setSidebarWidth} />}
         <Workspace key={workspaceVersion} ref={workspace} root={root}
+          filesToOpen={pendingFiles}
+          onFilesOpened={opened => setPendingFiles(files => files.filter(file => !opened.includes(file)))}
           openQuickly={() => setQuickOpen(true)}
           chooseFolder={chooseFolder}
           openRecentFolder={path => void openFolder(path)}
@@ -864,6 +890,7 @@ function App() {
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {skillDialogOpen && <InstallSkillDialog onClose={() => setSkillDialogOpen(false)} />}
+      {commandDialogOpen && <InstallCommandDialog onClose={() => setCommandDialogOpen(false)} />}
       {goToLineOpen && getStatusBarSnapshot().editor && (
         <GoToLineDialog
           maxLines={getStatusBarSnapshot().editor!.lineCount}

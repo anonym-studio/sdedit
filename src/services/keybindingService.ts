@@ -46,6 +46,7 @@ export const paletteCommands = [
   { id: 'settings', category: 'file', availability: 'global' },
   { id: 'restore-closed-tab', category: 'file', availability: 'global' },
   { id: 'toggle-status-bar', category: 'view', availability: 'global' },
+  { id: 'toggle-editor-toolbar', category: 'view', availability: 'global' },
   { id: 'toggle-word-wrap', category: 'view', availability: 'global', mac: 'Alt+KeyZ', other: 'Alt+KeyZ' },
   { id: 'toggle-whitespace', category: 'view', availability: 'global' },
   { id: 'toggle-indent-guides', category: 'view', availability: 'global' },

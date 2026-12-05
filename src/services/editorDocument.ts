@@ -61,8 +61,13 @@ export class EditorDocument {
   private currentPath: string;
   private untitled: boolean;
   readonly ready: Promise<void>;
+  /** 開いているフォルダーの外のファイル（CL3） */
+  readonly external: boolean;
+  private notCreated: boolean;
 
-  constructor(path: string, untitled = false) {
+  constructor(path: string, untitled = false, options: { external?: boolean; create?: boolean } = {}) {
+    this.external = options.external === true;
+    this.notCreated = options.create === true;
     this.currentPath = path;
     this.untitled = untitled;
     if (untitled) {
@@ -79,6 +84,11 @@ export class EditorDocument {
     } else {
       this.ready = this.load();
     }
+  }
+
+  /** コマンドラインで指定され、まだ保存していないファイル（CL5） */
+  get isNew() {
+    return this.notCreated;
   }
 
   get isUntitled() {
@@ -163,6 +173,7 @@ export class EditorDocument {
   private async load() {
     try {
       const file = await invoke<FileContent>('fs_read_file', { path: this.path });
+      this.notCreated = false;
       this.applyDiskContent(file.content, file.revision, file.readOnly, file.truncated, file.totalBytes);
       // ED-06: 未保存の退避内容があれば復元し、ディスクが変わっていれば競合として示す
       if (!file.readOnly) {
@@ -180,6 +191,11 @@ export class EditorDocument {
         }
       }
     } catch (error) {
+      if (this.notCreated && errorMessage(error) === 'not_found') {
+        const draft = readHotExitDraft(this.path);
+        this.update({ content: draft?.content ?? '', dirty: Boolean(draft?.content), loading: false, loaded: true });
+        return;
+      }
       this.update({ loading: false, error: errorMessage(error) });
     }
   }
@@ -243,6 +259,7 @@ export class EditorDocument {
     try {
       const file = await invoke<FileContent>('fs_read_file', { path: this.path });
       if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
+      this.notCreated = false;
       if (file.revision === this.revision && !discard) {
         if (this.snapshot.diskChanged || this.snapshot.diskMissing) {
           this.update({ diskChanged: false, diskMissing: false, error: undefined });
@@ -259,6 +276,7 @@ export class EditorDocument {
       if (version !== this.refreshVersion || this.revision !== previousRevision || this.pendingSave) return;
       const message = errorMessage(error);
       const missing = message === 'not_found';
+      if (missing && this.notCreated) return;
       this.update({
         diskChanged: true,
         diskMissing: missing,
@@ -324,7 +342,7 @@ export class EditorDocument {
       this.pendingSave = this.finishSave(this.saveAs().then(savedPath => savedPath !== null));
       return this.pendingSave;
     }
-    if (!this.snapshot.dirty) return Promise.resolve(true);
+    if (!this.snapshot.dirty && !this.notCreated) return Promise.resolve(true);
     const settings = getSettings();
     const formatted = formatContentOnSave(this.snapshot.content, {
       trimTrailingWhitespace: this.editorConfig.trimTrailingWhitespace ?? settings.editorTrimTrailingWhitespace,
@@ -388,12 +406,13 @@ export class EditorDocument {
     }
   }
 
-  private async write(content: string, expectedRevision: string | null = this.revision) {
+  private async write(content: string, expectedRevision: string | null = this.notCreated ? null : this.revision) {
     try {
       const { revision } = await invoke<{ revision: string }>('fs_write_file', {
         path: this.path, content: this.bom + content.replaceAll('\n', this.newline),
         expectedRevision,
       });
+      this.notCreated = false;
       this.revision = revision;
       this.savedContent = content;
       const stillDirty = this.snapshot.content !== content;

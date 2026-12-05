@@ -7,6 +7,8 @@ import { parseSideBySideDiff, type InlineSpan } from '../../services/diffModel';
 
 import { gitBadge, type GitStatus } from '../../services/gitService';
 import { ContextMenu, copyText, menuAt, selectElementContents, type ContextMenuState } from './ContextMenu';
+import { DiffListResize } from './DiffListResize';
+import { listHeightKey, parseListHeight } from '../../services/diffListSize';
 
 type Layer = 'worktree' | 'index' | 'compare';
 type ViewStyle = 'unified' | 'split';
@@ -59,6 +61,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   const [mutationError, setMutationError] = useState<string>();
   const [patchError, setPatchError] = useState<string>();
   const [gitTrusted, setGitTrusted] = useState<boolean>();
+  const [listHeight, setListHeight] = useState(() => parseListHeight(localStorage.getItem(listHeightKey)));
   const pendingRefresh = useRef(false);
   const statusInFlight = useRef(false);
   const patchTargetKey = useRef<string>('');
@@ -142,6 +145,12 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
       }
     };
   }, [root, visible]);
+
+  function resizeList(height?: number) {
+    setListHeight(height);
+    if (height === undefined) localStorage.removeItem(listHeightKey);
+    else localStorage.setItem(listHeightKey, String(height));
+  }
 
   async function enableGit() {
     setBusy(true);
@@ -315,24 +324,21 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
           {after ? `${after.split(/[/\\]/).at(-1)}` : labels.chooseAfter}
         </button>
       </>}
-      {layer !== 'compare' && Boolean(files?.length) && (
+      {file && layer === 'worktree' && (
+        <button className="button-secondary" disabled={busy} onClick={() => void discardFile(file.path, file.worktree === '?')}>
+          {labels.discardChanges}
+        </button>
+      )}
+    </div>
+    {layer !== 'compare' && Boolean(files?.length) && <>
+      <div className="diff-list-header">
+        <h2>{layer === 'worktree' ? labels.workingTree : labels.staged} <span>({files?.length})</span></h2>
         <button className="button-secondary" disabled={busy} onClick={() => void changeStageAll(layer === 'worktree')}>
           {layer === 'worktree' ? labels.stageAll : labels.unstageAll}
         </button>
-      )}
-      {file && <>
-        <button className="button-secondary" disabled={busy} onClick={() => void changeStage(file.path)}>
-          {layer === 'worktree' ? labels.stageFile : labels.unstageFile}
-        </button>
-        {layer === 'worktree' && (
-          <button className="button-secondary" disabled={busy} onClick={() => void discardFile(file.path, file.worktree === '?')}>
-            {labels.discardChanges}
-          </button>
-        )}
-      </>}
-    </div>
-    {layer !== 'compare' && Boolean(files?.length) && (
-      <ul className="diff-file-list" aria-label={labels.diff}>
+      </div>
+      <ul className="diff-file-list" aria-label={layer === 'worktree' ? labels.workingTree : labels.staged}
+        data-sized={listHeight !== undefined} style={{ height: listHeight }}>
         {files?.map(entry => {
           const badge = gitBadge(entry);
           const active = file?.path === entry.path;
@@ -370,11 +376,17 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
                 <span className="git-badge" data-status={badge.mark} title={badge.label}>{badge.mark}</span>
                 <span className="diff-file-path" title={entry.relativePath}>{entry.relativePath}</span>
               </button>
+              <button type="button" className="button-secondary diff-file-action" disabled={busy}
+                aria-label={`${layer === 'worktree' ? labels.stageFile : labels.unstageFile}: ${entry.relativePath}`}
+                onClick={() => void changeStage(entry.path)}>
+                {layer === 'worktree' ? labels.stageFile : labels.unstageFile}
+              </button>
             </li>
           );
         })}
       </ul>
-    )}
+      <DiffListResize height={listHeight} onResize={resizeList} />
+    </>}
     {layer === 'index' && Boolean(files?.length) && (
       <form className="diff-commit-form" onSubmit={submitCommit}>
         <input

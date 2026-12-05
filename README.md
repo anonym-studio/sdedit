@@ -32,7 +32,7 @@ sdedit is a desktop app for viewing, editing, and previewing code while CLI-base
 - **Tabbed layout**: the main views other than the Explorer (editors, terminals, `Search`, `Git Changes`, `Problems`, `Output`, `Terminal Status`, `Settings`) are tabs. Drag and drop to split and reorder tabs, and maximize a pane.
 - **Tab groups**: group tabs and split layouts by task and switch with the keyboard. Terminals in hidden groups keep running, and layouts are restored.
 - **Runs locally**: built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 6–9 MB (`v0.1.3`).
-- **Multiple terminals**: run Claude Code, Codex CLI, Gemini CLI, and other tools in separate panes. Each terminal keeps a state (running, waiting, completed, or error) and the reason for it, and a list ordered by waiting time takes you to each one. States come from terminal signals and `wsctl` notifications.
+- **Multiple terminals**: run Claude Code, Codex CLI, Gemini CLI, and other tools in separate panes. Each terminal keeps a state (running, waiting, completed, or error) and the reason for it, and a list ordered by waiting time takes you to each one. States come from terminal signals and `wsctl` notifications. From `v0.1.4` (unreleased), a shell at its prompt shows as idle on macOS and Linux.
 - **External edits and unsaved work**: a file changed outside the app reloads, keeping the cursor position, if it has no unsaved changes. Otherwise it is not overwritten, and you compare and choose. Unsaved content is backed up and restored on the next launch, within limits. The Explorer also marks folders that contain changes.
 - **Control CLI (`wsctl`) and permissions**: from a terminal in the app you can open files, split panes, send notifications, list terminals and read their states, and send text. `send --enter` works only on tabs that allow it. Git does not run in folders you have not trusted.
 - **Agent skill**: the bundled `wsctl-terminals` skill describes how to use `wsctl` and which rules to follow, and can be installed from the app ([Agent skill](#agent-skill)).
@@ -95,6 +95,11 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
   ```sh
   sdedit /path/to/project
   ```
+- From `v0.1.4` (unreleased), on macOS and Linux you can also pass files, with an optional line and column. They open in tabs of the running app. A file outside the open folder opens as a tab that can only be read and saved, and is not restored after restart. A path that does not exist, in a folder that does, opens as a new file and is created when you save it.
+  ```sh
+  sdedit src/main.ts:42:1
+  ```
+- On macOS, `v0.1.4` (unreleased) adds **Terminal → Install sdedit Command…**. Review the destination and launcher before installing it. Choose `~/.local/bin/sdedit` for your account or `/usr/local/bin/sdedit` if you have permission to write there. The same dialog removes a launcher installed by the app, including one pointing to an earlier app location; remove it before installing again. Other files are preserved. Add `~/.local/bin` to your `PATH` yourself if needed; sdedit does not change shell settings. The command returns to the terminal immediately.
 - The window position and size, and the tab groups and tab layouts of each folder, are saved and restored. A layout from `v0.1.2` or earlier becomes the first group.
 
 | 1. Start screen | 2. Choose a folder | 3. Workspace |
@@ -115,7 +120,7 @@ Screenshots are from macOS, from a version before `v0.1.3`. Click to enlarge.
   - Quitting normally asks whether to save or discard unsaved files. In case of a forced quit, content being edited (including untitled tabs) is backed up and restored the next time. Content over about 512 KiB is not backed up (a warning is shown), and the newest 20 files are kept.
   - When a file is edited outside the app (by an AI agent, for example), a buffer without unsaved changes reloads and keeps the cursor position. With unsaved changes you can compare, save a copy, overwrite, or reload.
   - UTF-8 files over 1 MiB show their first 1 MiB read-only.
-- **Markdown and image preview**: Markdown files have **Source / Split / Preview** modes. Images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF) open in a tab with zoom.
+- **Markdown and image preview**: Markdown files have **Source / Split / Preview** modes. From `v0.1.4` (unreleased), the preview renders a safe subset of HTML, shows images in the workspace, and opens relative links. Images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF) open in a tab with zoom.
 - **Tool tabs**: `Problems`, `Search`, `Git Changes`, and `Output` are tabs like editors and terminals.
   - `Problems` lists TypeScript / JavaScript diagnostics and opens the location you select. It filters by errors and warnings. Source files over 1 MiB and dependency type definitions (`.d.ts` and similar) over 4 MiB are not analyzed, and `Partial results` is shown.
   - `Output` supports channel switching, text filtering, and following the end. With `Capture Terminal Output` enabled, terminal output is captured while the tab is shown.
@@ -130,7 +135,7 @@ Screenshots are from macOS, from a version before `v0.1.3`. Click to enlarge.
 - The top of a terminal shows the branch, worktree, and listening ports of its working directory when available (Git information only in trusted folders).
 - The context menu of the terminal body offers **scrollback search** (also `Cmd+F` on macOS; assign a key in Settings elsewhere), **split and close**, **rename and tab colors** (six, including the default), and copying the terminal ID or working directory.
 - `Cmd/Ctrl+click` opens HTTP(S) URLs and file paths such as `src/main.ts:12:3` in the output.
-- Each terminal keeps a state (running, waiting, completed, or error) and its reason. The **Terminal Status** tab orders them by waiting time. Settings provides `wsctl hook` templates for Claude Code, Gemini CLI, and Codex CLI with a diff preview that appends without removing existing hooks.
+- Each terminal keeps a state (running, waiting, completed, or error; from `v0.1.4`, unreleased, also idle) and its reason. The **Terminal Status** tab orders them by waiting time. Settings provides `wsctl hook` templates for Claude Code, Gemini CLI, and Codex CLI with a diff preview that appends without removing existing hooks.
 - The templates have not been verified with the agents themselves. The Codex CLI template reports completion only.
 - The bundled **`wsctl`** lets scripts and AI agents in a terminal operate the workspace. It is added to `PATH` in the app's terminals, and `APP_PANE_ID` holds the terminal ID. `list`, `status`, `wait`, `split`, and `send` can be disabled together in Settings, and on macOS and Linux they are accepted only from processes started in an sdedit terminal. `send --enter` works only after you allow it from the context menu of the receiving terminal. `--to` matches only names you gave terminals, and `list` returns up to 256 terminals. `open` and `split` act in the tab group of the calling terminal without switching the visible group.
   ```sh
@@ -156,8 +161,9 @@ Screenshots are from macOS, from a version before `v0.1.3`. Click to enlarge.
 
 ### 5. Settings
 
-- **Appearance**: UI themes `System` (follows the OS), `Dark`, `Light`, and `Midnight`; five editor and terminal themes; fonts; English and Japanese display (some error messages stay in English when Japanese is selected).
+- **Appearance**: UI themes `System` (follows the OS), `Dark`, `Light`, and `Midnight`; five editor and terminal themes (`v0.1.4`, unreleased, adds Catppuccin Frappé, One Dark, Everforest Dark, Gruvbox Material Dark, Solarized Light, and Rosé Pine Dawn, UI versions of Nord, Monokai, and Solarized Dark, and one setting that switches UI, editor, and terminal together; [sources](docs/third_party_themes.md)); fonts; English and Japanese display (some error messages stay in English when Japanese is selected).
 - **Saving and editing**: auto save (on focus change or after a delay), formatting on save (trailing whitespace, final newline, TS/JS formatting), `.editorconfig`, switching the language mode and line endings (`LF` / `CRLF` / `CR`) from the status bar, indent guides, and bracket pair colors.
+- **Editor toolbar**: the row with save, reload, formatting, and symbol actions can be hidden from Settings or the command palette. The Markdown view switch stays, and Go to Symbol moves to the context menu.
 - **Shortcuts**: reassign, clear, and reset the listed commands in Settings, with search and category filters. Reserved keys are rejected, duplicates can be moved, and assignments can be exported and imported in JSON mode.
 
 ---
@@ -200,7 +206,7 @@ How the skill is picked up depends on the agent. Claude Code loads it automatica
 ## Other features
 
 - **Editor and language features**: CodeMirror 6; syntax highlighting for TypeScript, JavaScript, Rust, Python, Go, HTML, CSS, SCSS, Sass, Vue, Svelte, PHP, C#, Swift, Kotlin, JSON, JSONC, YAML, Markdown, Dockerfile, Makefile, C/C++, Java, SQL, XML, Diff, INI, PowerShell, Ruby, and Lua (shebang detection and manual switching); TypeScript / JavaScript diagnostics, completion with auto import, hover, signature help, quick fixes (`Cmd/Ctrl+.`), go to definition (`F12`), references (`Shift+F12`), rename (`F2`), formatting (`Alt+Shift+F`), and the `Problems` panel, using a bundled worker.
-- **Search and Explorer**: workspace search with regular expressions, case, whole word, and glob filters, grouped by file, with replace preview. The Explorer creates, duplicates, renames, drags, cuts, copies, pastes, moves to Trash (or deletes after confirmation where Trash is unavailable), and reveals items in the OS file manager.
+- **Search and Explorer**: workspace search with regular expressions, case, whole word, and glob filters, grouped by file, with replace preview. The Explorer creates, duplicates, renames, drags (dropping on a file moves into its folder), cuts (`Esc` cancels), copies, pastes, moves to Trash (or deletes after confirmation where Trash is unavailable), and reveals items in the OS file manager.
 - **Diagnostics**: a React `ErrorBoundary` and a sanitized log of uncaught errors (`sdedit-errors.log`, rotated at 1 MiB), and an About dialog with the version, environment, log path, and open source licenses.
 
 ---
@@ -213,7 +219,7 @@ The main features common in editors that sdedit does not have yet. The list was 
 
 - Files in encodings other than UTF-8 (Shift_JIS, EUC-JP, UTF-16, and others) cannot be opened.
 - Files over 1 MiB cannot be edited (only the first 1 MiB can be viewed).
-- Files outside the opened folder cannot be opened.
+- Files outside the opened folder cannot be opened (in `v0.1.4`, unreleased, files named on the command line can be opened on macOS and Linux).
 - The language mode and line endings chosen from the status bar apply only while the tab is open. There is no permanent association by file extension.
 - Unsaved content over about 512 KiB (or beyond the newest 20 files) cannot be restored after a forced quit (a warning is shown).
 - Split views of the same file do not share undo history.
@@ -244,7 +250,7 @@ The main features common in editors that sdedit does not have yet. The list was 
 
 ### Preview
 
-- Markdown preview does not show images or follow relative links, and has no scroll sync, math, or Mermaid.
+- Markdown preview does not show images or follow relative links (both work in `v0.1.4`, unreleased), and has no scroll sync, math, or Mermaid. Images on the web and SVG images are shown as alternative text.
 - No SVG image view, PDF view, or CSV table view.
 
 ### Running and testing

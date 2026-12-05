@@ -7,10 +7,13 @@ mod commands;
 mod core;
 mod desktop_menu;
 
+use core::external_files::ExternalFiles;
 use core::file_watcher::watch_workspace;
 use core::i18n::{self, AppLanguage};
+use core::open_request::{self, OpenRequest};
 
 use commands::{files::*, pty::*};
+use core::pty_manager::Foreground;
 use core::pty_manager::PtyManager;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
@@ -57,6 +60,11 @@ fn activate_workspace(
     let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
     let mut git_trust = workspace.2.lock().map_err(|error| error.to_string())?;
     *git_trust = None;
+    app.state::<ExternalAccess>()
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .revoke_all();
     app.state::<OutputFlows>().cancel_all();
     ptys.kill_all();
     app.state::<core::terminal_control::TerminalControl>()
@@ -74,6 +82,8 @@ fn activate_workspace(
 #[serde(rename_all = "camelCase")]
 struct AppInfo {
     version: &'static str,
+    /// A local debug build, whose version is not synced from a release tag.
+    debug: bool,
     os: &'static str,
     arch: &'static str,
     log_path: PathBuf,
@@ -83,8 +93,13 @@ fn app_log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_log_dir().map_err(|error| error.to_string())
 }
 
+/// 開いているフォルダーの外で、読み書きを許可しているファイル（CL3）
 #[derive(Default)]
-struct InitialWorkspace(Mutex<Option<PathBuf>>);
+pub(crate) struct ExternalAccess(pub(crate) Mutex<ExternalFiles>);
+
+/// コマンドラインで指定され、画面がまだ受け取っていない要求（起動時と、起動中に渡されたもの）
+#[derive(Default)]
+struct PendingOpens(Mutex<Vec<OpenRequest>>);
 
 #[derive(Default)]
 struct InstanceHandle(Mutex<Option<core::instance_lock::InstanceServer>>);
@@ -114,8 +129,35 @@ fn rebuild_app_menu(
 }
 
 #[tauri::command]
-fn take_initial_workspace(initial: State<'_, InitialWorkspace>) -> Result<Option<PathBuf>, String> {
-    Ok(initial.0.lock().map_err(|error| error.to_string())?.take())
+fn take_open_requests(
+    pending: State<'_, PendingOpens>,
+    external: State<'_, ExternalAccess>,
+) -> Result<Vec<OpenRequest>, String> {
+    let requests = std::mem::take(&mut *pending.0.lock().map_err(|error| error.to_string())?);
+    let mut external = external.0.lock().map_err(|error| error.to_string())?;
+    for file in requests.iter().flat_map(|request| &request.files) {
+        external.offer(&file.path);
+    }
+    Ok(requests)
+}
+
+#[tauri::command]
+fn allow_external_file(external: State<'_, ExternalAccess>, path: PathBuf) -> Result<(), String> {
+    external
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .allow(&path)
+}
+
+#[tauri::command]
+fn release_external_file(external: State<'_, ExternalAccess>, path: PathBuf) -> Result<(), String> {
+    external
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .release(&path);
+    Ok(())
 }
 
 #[tauri::command]
@@ -123,10 +165,45 @@ fn get_app_info(app: tauri::AppHandle) -> Result<AppInfo, String> {
     let log_dir = app_log_dir(&app)?;
     Ok(AppInfo {
         version: env!("CARGO_PKG_VERSION"),
+        debug: cfg!(debug_assertions),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         log_path: core::error_log::log_file_path(&log_dir),
     })
+}
+
+#[cfg(target_os = "macos")]
+fn command_context(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    let home = app.path().home_dir().map_err(|error| error.to_string())?;
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    Ok((home, executable))
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn sdedit_command_info(
+    app: tauri::AppHandle,
+) -> Result<core::command_installer::CommandInstallInfo, String> {
+    let (home, executable) = command_context(&app)?;
+    core::command_installer::info(&home, &executable)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn sdedit_command_install(app: tauri::AppHandle, target_id: String) -> Result<(), String> {
+    let (home, executable) = command_context(&app)?;
+    let path = core::command_installer::target(&target_id, &home)?;
+    let content = core::command_installer::launcher_content(&executable)?;
+    core::command_installer::install(&path, &content)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn sdedit_command_uninstall(app: tauri::AppHandle, target_id: String) -> Result<(), String> {
+    let (home, executable) = command_context(&app)?;
+    let path = core::command_installer::target(&target_id, &home)?;
+    let content = core::command_installer::launcher_content(&executable)?;
+    core::command_installer::uninstall(&path, &content)
 }
 
 #[tauri::command]
@@ -260,6 +337,44 @@ fn set_terminal_status(
     state: String,
 ) {
     control.set_status(&session_id, &state);
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForegroundEvent {
+    session_id: String,
+    #[serde(flatten)]
+    foreground: Foreground,
+}
+
+/// AG-15: 端末の前面のプロセスが変化した時に画面へ知らせる（macOS／Linux）。表示中かどうかに依存しない
+fn watch_terminal_foregrounds(app: tauri::AppHandle) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("sdedit-foreground".into())
+        .spawn(move || {
+            let mut previous = std::collections::HashMap::new();
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                let current: std::collections::HashMap<_, _> = app
+                    .state::<PtyManager>()
+                    .foregrounds()
+                    .into_iter()
+                    .collect();
+                for (session_id, foreground) in &current {
+                    if previous.get(session_id) != Some(foreground) {
+                        let _ = app.emit(
+                            "pty:foreground",
+                            ForegroundEvent {
+                                session_id: session_id.clone(),
+                                foreground: *foreground,
+                            },
+                        );
+                    }
+                }
+                previous = current;
+            }
+        })?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -515,6 +630,7 @@ fn start_control(
                     serde_json::json!({ "pane": target_pane, "text": text, "enter": enter }),
                 ) {
                     Ok(()) => {
+                        control.accept_send(&target_pane, enter);
                         emit_control_audit(&app, "send", sender.as_deref(), Some(&target_pane), enter, "ok");
                         Response::ok()
                     }
@@ -691,16 +807,16 @@ async fn open_http_url(url: String) -> Result<(), String> {
 }
 
 fn main() {
-    // RL-12: コマンドライン引数に既存ディレクトリが渡された場合は、起動中インスタンスへ転送するか初期ワークスペースとして記録する
-    let initial_dir = std::env::args_os().skip(1).find_map(|arg| {
-        let candidate = PathBuf::from(arg);
-        canonicalize(candidate).ok().filter(|path| path.is_dir())
-    });
-    if let Some(ref dir) = initial_dir {
-        if core::instance_lock::try_forward_to_existing(dir) {
-            return;
-        }
+    // RL-12、RL-17: コマンドラインでパスが指定された場合は、起動中のアプリへ渡すか、起動後に開く
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let initial = open_request::parse_args(std::env::args_os().skip(1), &cwd);
+    if !initial.is_empty() && core::instance_lock::try_forward_to_existing(&initial) {
+        return;
     }
+    let initial: Vec<_> = Some(initial)
+        .filter(|request| !request.is_empty())
+        .into_iter()
+        .collect();
     tauri::Builder::default()
         .menu(desktop_menu::build)
         .on_menu_event(|app, event| desktop_menu::dispatch(app, event.id().as_ref()))
@@ -710,21 +826,26 @@ fn main() {
         .manage(AppLanguage::default())
         .manage(AppRecentFolders::default())
         .manage(AppMenuState::default())
-        .manage(InitialWorkspace(Mutex::new(initial_dir)))
+        .manage(PendingOpens(Mutex::new(initial)))
+        .manage(ExternalAccess::default())
         .manage(InstanceHandle::default())
         .manage(PtyManager::default())
         .manage(core::terminal_control::TerminalControl::default())
         .manage(OutputFlows::default())
         .setup(|app| {
-            // RL-12: 後続起動された sdedit <dir> からのフォルダーオープン要求を受け付ける
+            watch_terminal_foregrounds(app.handle().clone())?;
+            // RL-12、RL-17: 後続起動された sdedit <パス> からの要求を受け付ける
             let handle = app.handle().clone();
-            if let Ok(server) = core::instance_lock::InstanceServer::start(move |path| {
+            if let Ok(server) = core::instance_lock::InstanceServer::start(move |request| {
                 if let Some(window) = handle.get_webview_window("main") {
                     let _ = window.unminimize();
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
-                let _ = handle.emit("workspace:open-external", path);
+                if let Ok(mut pending) = handle.state::<PendingOpens>().0.lock() {
+                    pending.push(request);
+                }
+                let _ = handle.emit("workspace:open-external", ());
             }) {
                 if let Ok(mut guard) = app.state::<InstanceHandle>().0.lock() {
                     *guard = Some(server);
@@ -783,6 +904,12 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
+            #[cfg(target_os = "macos")]
+            sdedit_command_info,
+            #[cfg(target_os = "macos")]
+            sdedit_command_install,
+            #[cfg(target_os = "macos")]
+            sdedit_command_uninstall,
             log_client_error,
             reveal_error_log,
             set_display_language,
@@ -792,7 +919,9 @@ fn main() {
             set_terminal_allow_enter,
             set_terminal_title,
             set_terminal_status,
-            take_initial_workspace,
+            take_open_requests,
+            allow_external_file,
+            release_external_file,
             open_workspace,
             open_workspace_path,
             exit_workspace,
@@ -840,6 +969,7 @@ fn main() {
             pty_resize,
             pty_kill,
             pty_send_enter,
+            pty_foreground,
             pty_ack_output,
             pty_metadata
         ])

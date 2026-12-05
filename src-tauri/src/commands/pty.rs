@@ -349,6 +349,14 @@ pub fn pty_send_enter(
 }
 
 #[tauri::command]
+pub fn pty_foreground(
+    session_id: String,
+    ptys: State<'_, PtyManager>,
+) -> Option<crate::core::pty_manager::Foreground> {
+    ptys.foreground(&session_id)
+}
+
+#[tauri::command]
 pub fn pty_ack_output(session_id: String, bytes: usize, flows: State<'_, OutputFlows>) {
     if let Ok(active) = flows.0.lock() {
         if let Some(flow) = active.get(&session_id) {

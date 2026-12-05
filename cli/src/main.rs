@@ -170,10 +170,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             .collect();
                         if states.is_empty()
                             || !states.iter().all(|s| {
-                                matches!(s.as_str(), "running" | "waiting" | "completed" | "error")
+                                matches!(
+                                    s.as_str(),
+                                    "idle" | "running" | "waiting" | "completed" | "error"
+                                )
                             })
                         {
-                            return Err("States must be one or more of: running, waiting, completed, error.".into());
+                            return Err("States must be one or more of: idle, running, waiting, completed, error.".into());
                         }
                     }
                     "--timeout" => {

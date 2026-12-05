@@ -17,15 +17,62 @@ pub struct PtyManager {
     sessions: Sessions,
 }
 
+/// AG-15: 端末の前面のプロセス。`shell` は、起動したシェルがプロンプト側にあること
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Foreground {
+    pub shell: bool,
+    pub group: u32,
+}
+
 struct Session {
     #[cfg(any(unix, windows))]
     shell_pid: Option<u32>,
+    /// シェルとして起動した端末だけが前面の判定の対象
+    #[cfg_attr(windows, allow(dead_code))]
+    is_shell: bool,
+    /// 最初に Enter が入力された時のシェルのプロセス名。`exec` で置き換わると一致しなくなる
+    #[cfg_attr(windows, allow(dead_code))]
+    shell_name: Option<String>,
     master: Box<dyn MasterPty + Send>,
     input: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
 impl Session {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn foreground(&self) -> Option<Foreground> {
+        if !self.is_shell {
+            return None;
+        }
+        let shell = self.shell_pid?;
+        let group = u32::try_from(self.master.process_group_leader()?).ok()?;
+        let unchanged = || {
+            self.shell_name.as_ref().is_none_or(|name| {
+                super::pty_metadata::read(shell, shell).process.as_ref() == Some(name)
+            })
+        };
+        Some(Foreground {
+            shell: group == shell && unchanged(),
+            group,
+        })
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn foreground(&self) -> Option<Foreground> {
+        None
+    }
+
+    fn remember_shell_name(&mut self, data: &str) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if self.is_shell && self.shell_name.is_none() && data.contains('\r') {
+            if let Some(shell) = self.shell_pid {
+                self.shell_name = super::pty_metadata::read(shell, shell).process;
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let _ = data;
+    }
+
     fn terminate(&mut self) -> Result<(), PtyError> {
         #[cfg(unix)]
         if let Some(shell) = self
@@ -341,7 +388,23 @@ impl PtyManager {
                 }
             }
         }
-        self.spawn(id, cols, rows, command, send)
+        self.spawn(id, cols, rows, command, !is_program, send)
+    }
+
+    pub fn foreground(&self, id: &str) -> Option<Foreground> {
+        self.sessions.lock().ok()?.get(id)?.foreground()
+    }
+
+    pub fn foregrounds(&self) -> Vec<(String, Foreground)> {
+        self.sessions
+            .lock()
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .filter_map(|(id, session)| Some((id.clone(), session.foreground()?)))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn spawn(
@@ -350,6 +413,7 @@ impl PtyManager {
         cols: u16,
         rows: u16,
         command: CommandBuilder,
+        is_shell: bool,
         send: impl Fn(PtyEvent) -> bool + Send + 'static,
     ) -> Result<(), PtyError> {
         let mut sessions = self.sessions.lock().map_err(failed)?;
@@ -371,6 +435,8 @@ impl PtyManager {
             Session {
                 #[cfg(any(unix, windows))]
                 shell_pid: child.process_id(),
+                is_shell,
+                shell_name: None,
                 master: pair.master,
                 input,
                 killer: child.clone_killer(),
@@ -434,8 +500,10 @@ impl PtyManager {
 
     pub fn write(&self, id: &str, data: &str) -> Result<(), PtyError> {
         let input = {
-            let sessions = self.sessions.lock().map_err(failed)?;
-            Arc::clone(&sessions.get(id).ok_or(PtyError::SessionEnded)?.input)
+            let mut sessions = self.sessions.lock().map_err(failed)?;
+            let session = sessions.get_mut(id).ok_or(PtyError::SessionEnded)?;
+            session.remember_shell_name(data);
+            Arc::clone(&session.input)
         };
         let mut input = input.lock().map_err(failed)?;
         input.write_all(data.as_bytes()).map_err(failed)
@@ -659,8 +727,8 @@ fn default_powershell_reports_directory_changes() {
         )
         .unwrap();
 
-    let wait_for = |needle: &str| {
-        let deadline = Instant::now() + Duration::from_secs(12);
+    let wait_for = |needle: &str, limit: Duration| {
+        let deadline = Instant::now() + limit;
         let mut output = Vec::new();
         let mut answered_queries = 0;
         while let Ok(PtyEvent::Output { data }) =
@@ -689,7 +757,9 @@ fn default_powershell_reports_directory_changes() {
         }
         Err(String::from_utf8_lossy(&output).into_owned())
     };
-    let result = wait_for("")
+    // A cold PowerShell start on a hosted runner once took longer than 12 seconds
+    // (run 46159792807), so only the first report gets the longer limit.
+    let result = wait_for("", Duration::from_secs(60))
         .map_err(|output| format!("PowerShell did not report its initial directory: {output:?}"))
         .and_then(|()| {
             manager
@@ -697,7 +767,7 @@ fn default_powershell_reports_directory_changes() {
                 .map_err(|error| format!("Could not change the PowerShell directory: {error:?}"))
         })
         .and_then(|()| {
-            wait_for("\\sub dir").map_err(|output| {
+            wait_for("\\sub dir", Duration::from_secs(12)).map_err(|output| {
                 format!("PowerShell did not report the changed directory: {output:?}")
             })
         });
@@ -741,7 +811,7 @@ mod tests {
             "printf 'startup\\n'; IFS= read -r line; stty size; printf '%s\\n' \"$line\"; exit 7",
         ]);
         manager
-            .spawn("test".into(), 80, 24, shell, move |event| {
+            .spawn("test".into(), 80, 24, shell, false, move |event| {
                 send.send(event).is_ok()
             })
             .unwrap();
@@ -826,6 +896,52 @@ mod tests {
         assert_eq!(program_argv, vec!["/bin/zsh"]);
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn reports_whether_the_launched_shell_is_in_the_foreground() {
+        let home = tempfile::tempdir().unwrap();
+        let manager = PtyManager::default();
+        let (send, receive) = mpsc::channel();
+        let mut shell = CommandBuilder::new("/bin/sh");
+        shell.arg("-i");
+        shell.env("HOME", home.path());
+        shell.cwd(home.path());
+        manager
+            .spawn("shell".into(), 80, 24, shell, true, move |event| {
+                send.send(event).is_ok()
+            })
+            .unwrap();
+        let mut program = CommandBuilder::new("/bin/sleep");
+        program.arg("30");
+        manager
+            .spawn("program".into(), 80, 24, program, false, |_| true)
+            .unwrap();
+        assert_eq!(manager.foreground("program"), None);
+
+        let wait_for = |expected: bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while manager.foreground("shell").map(|value| value.shell) != Some(expected) {
+                assert!(Instant::now() < deadline, "foreground shell != {expected}");
+                thread::sleep(Duration::from_millis(20));
+            }
+        };
+        // プロンプトが出るまで待ってから入力する
+        receive.recv_timeout(Duration::from_secs(10)).unwrap();
+        wait_for(true);
+        manager.write("shell", "/bin/sleep 1\r").unwrap();
+        wait_for(false);
+        wait_for(true);
+        // シェルを置き換えたプログラムは、同じプロセスでもシェルとして扱わない
+        manager.write("shell", "exec /bin/sleep 30\r").unwrap();
+        wait_for(false);
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(
+            manager.foreground("shell").map(|value| value.shell),
+            Some(false)
+        );
+        manager.kill_all();
+    }
+
     #[test]
     fn closing_a_terminal_stops_descendants_that_ignore_hangup() {
         let manager = PtyManager::default();
@@ -833,7 +949,7 @@ mod tests {
         let mut shell = CommandBuilder::new("/bin/sh");
         shell.args(["-c", "trap '' HUP; /bin/sleep 30 & printf '%s\\n' $!; wait"]);
         manager
-            .spawn("hangup".into(), 80, 24, shell, move |event| {
+            .spawn("hangup".into(), 80, 24, shell, false, move |event| {
                 send.send(event).is_ok()
             })
             .unwrap();
@@ -878,9 +994,14 @@ mod tests {
             let mut shell = CommandBuilder::new("/bin/sh");
             shell.args(["-c", "trap '' HUP; printf 'ready\\n'; /bin/sleep 30"]);
             manager
-                .spawn(format!("parallel-{index}"), 80, 24, shell, move |event| {
-                    send.send(event).is_ok()
-                })
+                .spawn(
+                    format!("parallel-{index}"),
+                    80,
+                    24,
+                    shell,
+                    false,
+                    move |event| send.send(event).is_ok(),
+                )
                 .unwrap();
             let mut output = Vec::new();
             while !output.contains(&b'\n') {
