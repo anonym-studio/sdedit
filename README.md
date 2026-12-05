@@ -390,6 +390,8 @@ The documents below are in Japanese.
 - [docs/spec/requirements.md](docs/spec/requirements.md) / [docs/spec/design_decisions.md](docs/spec/design_decisions.md): requirements and decisions
 - [docs/quality/acceptance_criteria.md](docs/quality/acceptance_criteria.md) / [docs/quality/test_plan.md](docs/quality/test_plan.md): acceptance criteria and test plan
 
+The [product site](https://anonym-studio.github.io/sdedit/) measures page views with Google Tag Manager and Google Analytics. The desktop app does not include them.
+
 ## License
 
 Released under the [MIT License](LICENSE).

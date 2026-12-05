@@ -90,6 +90,8 @@ COPY = {
     'footer_issues': '不具合の報告',
     'footer_releases': 'リリース',
     'footer_license': 'ライセンス',
+    'footer_analytics': 'このサイトは、Google タグマネージャーと Google アナリティクスでページの閲覧を計測します。デスクトップアプリには含みません。',
+    'footer_analytics_link': 'Google によるサイトのデータの利用',
     'not_found_title': 'ページが見つかりません',
     'not_found': 'URL が変わったか、入力に誤りがある可能性があります。',
     'pages': {

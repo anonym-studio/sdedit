@@ -113,7 +113,7 @@ def page(lang, title, description, body, suffix):
 </head><body><a class="skip" href="#main">{escape(c['skip'])}</a><header class="topbar"><div class="wrap bar">
 <a class="brand" href="{root}{lang}/"><span class="mark" aria-hidden="true"></span>{PRODUCT['name']}<small>{escape(c['preview_badge'])}</small></a>
 <nav aria-label="{escape(c['nav_label'])}"><a href="{root}{lang}/"{home_current}>{escape(c['nav_home'])}</a><a href="{root}{lang}/manual/"{manual_current}>{escape(c['nav_manual'])}</a><a href="{PRODUCT['repo']}">GitHub</a><a class="language" href="{root}{other}/{suffix}" lang="{other}" hreflang="{other}">{escape(c['switch_language'])}</a></nav>
-</div></header><main id="main">{body}</main><footer><div class="wrap footer"><span>{PRODUCT['name']} · {escape(c['provisional'])}</span><nav aria-label="Project">{footer}</nav></div></footer></body></html>'''
+</div></header><main id="main">{body}</main><footer><div class="wrap footer"><span>{PRODUCT['name']} · {escape(c['provisional'])}</span><nav aria-label="Project">{footer}</nav><p class="footer-note">{escape(c['footer_analytics'])} <a href="https://policies.google.com/technologies/partner-sites?hl={lang}">{escape(c['footer_analytics_link'])}</a></p></div></footer></body></html>'''
 
 
 def chapter_cards(lang, prefix):

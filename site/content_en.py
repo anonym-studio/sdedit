@@ -90,6 +90,8 @@ COPY = {
     'footer_issues': 'Report a problem',
     'footer_releases': 'Releases',
     'footer_license': 'License',
+    'footer_analytics': 'This site measures page views with Google Tag Manager and Google Analytics. The desktop app does not include them.',
+    'footer_analytics_link': 'How Google uses data from sites',
     'not_found_title': 'Page not found',
     'not_found': 'The address may have changed or been mistyped.',
     'pages': {

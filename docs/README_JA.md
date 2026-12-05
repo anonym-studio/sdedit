@@ -390,6 +390,8 @@ npm run build:desktop  # リリースビルド（sdedit + wsctl）
 - [requirements.md](spec/requirements.md) / [design_decisions.md](spec/design_decisions.md) — 要件と判断の背景
 - [acceptance_criteria.md](quality/acceptance_criteria.md) / [test_plan.md](quality/test_plan.md) — 受け入れ条件とテスト計画
 
+[製品サイト](https://anonym-studio.github.io/sdedit/)は、Google タグマネージャーと Google アナリティクスでページの閲覧を計測します。デスクトップアプリには含みません。
+
 ## ライセンス
 
 [MIT License](../LICENSE) の下で提供します。
