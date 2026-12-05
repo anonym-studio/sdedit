@@ -95,6 +95,10 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
   ```sh
   sdedit /path/to/project
   ```
+- From `v0.1.4` (unreleased), on macOS and Linux you can also pass files, with an optional line and column. They open in tabs of the running app. Only files inside the open folder can be opened.
+  ```sh
+  sdedit src/main.ts:42:1
+  ```
 - The window position and size, and the tab groups and tab layouts of each folder, are saved and restored. A layout from `v0.1.2` or earlier becomes the first group.
 
 | 1. Start screen | 2. Choose a folder | 3. Workspace |

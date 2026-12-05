@@ -5,6 +5,7 @@ import {
   readWorkspaceWorksets,
   writeWorkspaceState,
   writeWorkspaceWorksets,
+  partitionOpenFiles,
 } from '../src/services/workspaceState.ts';
 import {
   adjacentWorksetId,
@@ -179,4 +180,11 @@ test('worksetModel helpers normalize names, generate numbers, reorder, and compu
 
   assert.equal(adjacentWorksetId(list, 'w1', true), 'w3');
   assert.equal(adjacentWorksetId(list, 'w3', false), 'w1');
+});
+
+test('command line files are split by the open folder', () => {
+  const file = path => ({ path, line: null, column: null });
+  const files = [file('/work/app/a.ts'), file('/work/application/b.ts'), file('/etc/hosts')];
+  assert.deepEqual(partitionOpenFiles('/work/app', files), { inside: [files[0]], outside: [files[1], files[2]] });
+  assert.deepEqual(partitionOpenFiles(undefined, files), { inside: [], outside: files });
 });

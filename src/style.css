@@ -161,7 +161,8 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .dock-area { flex: 1; min-height: 0; position: relative; }
 .dock-stack { position: relative; width: 100%; height: 100%; }
 .dock-pane-layer { position: absolute; inset: 0; }
-.dock-pane-layer[data-active="false"] { visibility: hidden; pointer-events: none; }
+/* Dockview sets `visibility: visible` on some children (the active tab close button), so also make the layer transparent. */
+.dock-pane-layer[data-active="false"] { visibility: hidden; opacity: 0; pointer-events: none; }
 .workset-bar {
   flex: none;
   display: flex;
@@ -270,14 +271,35 @@ main { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-d
 .editor-body-split > .markdown-preview { border-left: 1px solid var(--line); }
 .editor-source, .markdown-preview { flex: 1; min-height: 0; }
 .editor-source[hidden] { display: none; }
-.markdown-preview { overflow: auto; padding: 7px clamp(14px, 4vw, 42px) 24px; line-height: 1.65; }
-.markdown-preview > * { max-width: 76ch; margin-inline: auto; }
-.markdown-preview h1, .markdown-preview h2 { letter-spacing: -.025em; line-height: 1.25; }
-.markdown-preview pre { padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--sidebar); overflow-x: auto; }
-.markdown-preview blockquote { padding-inline: 12px; border-left: 2px solid var(--accent); color: var(--muted); }
-.markdown-preview th, .markdown-preview td { padding: 4px 8px; border: 1px solid var(--line); }
-.markdown-preview table { border-collapse: collapse; }
-.markdown-preview a { color: var(--accent); }
+.markdown-preview { overflow: auto; padding: 16px clamp(14px, 4vw, 42px) 32px; line-height: 1.65; }
+/* The column width is set once here: `ch` on each child would follow that child's font size. */
+.markdown-body { max-width: 76ch; margin-inline: auto; overflow-wrap: break-word; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body :is(h1, h2, h3, h4, h5, h6) { margin: 1.5em 0 .6em; line-height: 1.25; }
+.markdown-body h1 { font-size: 2em; letter-spacing: -.025em; }
+.markdown-body h2 { font-size: 1.5em; letter-spacing: -.025em; }
+.markdown-body h3 { font-size: 1.25em; }
+.markdown-body h4 { font-size: 1.1em; }
+.markdown-body :is(h5, h6) { font-size: 1em; }
+.markdown-body :is(h1, h2) { padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+.markdown-body :is(p, ul, ol, blockquote, pre, .markdown-table) { margin: 0 0 1em; }
+.markdown-body :is(ul, ol) { padding-left: 2em; }
+.markdown-body li :is(ul, ol) { margin: 0; }
+.markdown-body li + li { margin-top: .25em; }
+.markdown-body .task-list-item { list-style: none; }
+.markdown-body .task-list-item > input { margin: 0 .4em 0 -1.5em; vertical-align: middle; }
+.markdown-body code { padding: .15em .35em; border-radius: 4px; background: var(--raised); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .95em; }
+.markdown-body pre { padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--sidebar); overflow-x: auto; }
+.markdown-body pre code { padding: 0; background: none; }
+.markdown-body blockquote { padding-inline: 1em; border-left: 3px solid var(--accent); color: var(--muted); }
+.markdown-body blockquote > :last-child { margin-bottom: 0; }
+.markdown-body hr { margin: 1.5em 0; border: 0; border-top: 1px solid var(--line); }
+.markdown-body img { max-width: 100%; }
+.markdown-table { overflow-x: auto; }
+.markdown-body table { width: 100%; border-collapse: collapse; }
+.markdown-body :is(th, td) { padding: 6px 12px; border: 1px solid var(--line); vertical-align: top; }
+.markdown-body th { background: var(--sidebar); text-align: left; }
+.markdown-body a { color: var(--accent); }
 .editor-notice { display: flex; align-items: center; flex-wrap: wrap; background: var(--sidebar); }
 .editor-notice button { background: var(--raised); }
 

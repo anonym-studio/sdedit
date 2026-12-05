@@ -21,7 +21,7 @@ import type { TerminalLaunch } from './TerminalTab';
 import type { EditorParams } from './EditorTab';
 import { parentPath } from '../../services/filePaths';
 import type { RenamePlan } from '../../services/languageProtocol';
-import { readWorkspaceWorksets, workspacePathContains, writeWorkspaceWorksets, type SavedWorkset } from '../../services/workspaceState';
+import { readWorkspaceWorksets, workspacePathContains, writeWorkspaceWorksets, type OpenFileTarget, type SavedWorkset } from '../../services/workspaceState';
 import {
   adjacentWorksetId,
   nextActiveWorksetAfterRemove,
@@ -190,11 +190,13 @@ type WorksetRuntime = {
   startupOrder: number;
 };
 
-export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQuickly, chooseFolder, openRecentFolder, removeRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
+export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar, onRevealInExplorer, openQuickly, chooseFolder, openRecentFolder, removeRecentFolder, recentFolders, choosing, sidebarVisible, sidebarWidth }: {
   ref: Ref<WorkspaceHandle>;
   root?: string;
   openQuickly: () => void;
   chooseFolder: () => void;
+  filesToOpen?: OpenFileTarget[];
+  onFilesOpened?: (files: OpenFileTarget[]) => void;
   openRecentFolder?: (path: string) => void;
   removeRecentFolder?: (path: string) => void;
   recentFolders?: string[];
@@ -715,6 +717,16 @@ export function Workspace({ ref, root, toggleSidebar, onRevealInExplorer, openQu
       void auditSubscription.then(unlisten => unlisten()).catch(() => undefined);
     };
   }, [root]);
+
+  // RL-17: コマンドラインで指定されたファイルは、レイアウトの準備ができてから開く
+  useEffect(() => {
+    if (!root || !filesToOpen?.length || !activeApi()) return;
+    for (const { path, line, column } of filesToOpen) {
+      if (!workspacePathContains(root, path)) continue;
+      openFile({ path, name: path.split(/[/\\]/).at(-1) ?? path }, false, line ? { line, column: column ?? 1 } : undefined);
+    }
+    onFilesOpened?.(filesToOpen);
+  }, [filesToOpen, apiReadyVersion]);
 
   function openMatch({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
     openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });

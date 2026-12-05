@@ -51,6 +51,17 @@ export function workspacePathContains(root: string, path: string) {
   return (candidate === base || candidate.startsWith(base + '/')) && !candidate.split('/').includes('..');
 }
 
+export type OpenFileTarget = { path: string; line: number | null; column: number | null };
+export type OpenRequest = { folder: string | null; files: OpenFileTarget[]; missing: string[] };
+
+/** コマンドラインで指定されたファイルを、開いているフォルダーの中と外に分ける */
+export function partitionOpenFiles(root: string | undefined, files: OpenFileTarget[]) {
+  const inside: OpenFileTarget[] = [];
+  const outside: OpenFileTarget[] = [];
+  for (const file of files) (root && workspacePathContains(root, file.path) ? inside : outside).push(file);
+  return { inside, outside };
+}
+
 function serializeDockview(api: DockviewApi, root: string): { layout: Layout; tabs: SavedTab[] } {
   const layout = api.toJSON();
   const tabs = api.panels.map(panel => {

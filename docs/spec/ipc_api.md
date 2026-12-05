@@ -97,7 +97,7 @@ type SavedWorkspaceV2 = {
 | `set_terminal_allow_enter` | `{ sessionId, allow }` | `void` | 指定端末タブへの `wsctl send --enter` 許可を切り替える（保存せず、終了・再起動で解除）（AG-05） |
 | `set_terminal_title` | `{ sessionId, title, isCustom }` | `void` | タブ名と利用者が付けた名前かどうかを Rust 側へ同期する。`list` はどちらも表示し、`send --to` は利用者が付けた名前だけを対象にする（C1） |
 | `set_terminal_status` | `{ sessionId, state }` | `void` | `wsctl list` / `status` / `wait` 用の端末状態（`running` / `waiting` / `completed` / `error`）を Rust 側へ同期する（判定根拠は送らない）（A1） |
-| `take_initial_workspace` | `{}` | `string \| null` | コマンドライン引数で渡された初期ワークスペースディレクトリを一度だけ取得する |
+| `take_open_requests` | `{}` | `OpenRequest[]` | コマンドラインで指定され、まだ受け取っていない要求を取り出す。起動時の指定と、起動中に渡された指定の両方（RL-12、RL-17）。`OpenRequest` は `{ folder: string \| null, files: { path, line: number \| null, column: number \| null }[], missing: string[] }` で、パスは呼び出し側のディレクトリを基準に解決済み |
 | `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
 | `confirm_terminal_close` | `{ sessionId }` | `boolean` | 実行中の端末を閉じる場合に確認を表示する。終了済みの端末は true を返す |
@@ -152,7 +152,7 @@ type SavedWorkspaceV2 = {
 | イベント名 | ペイロード | 説明 |
 | :--- | :--- | :--- |
 | `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
-| `workspace:open-external` | `string` | 既存起動中インスタンスに対し、別プロセス（`sdedit <dir>`）から転送されたフォルダーパスを開く要求（RL-12） |
+| `workspace:open-external` | `null` | 別プロセス（`sdedit <パス>...`）から指定が渡されたことを知らせる。内容は `take_open_requests` で取り出す（RL-12、RL-17。macOS／Linux） |
 | `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | UI はパスを約120 ms 単位で集約する。監視エラーや再走査要求では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する |
 | `git:changed` | `string` | アプリのステージ操作、または `.git` 状態ファイル（`HEAD` / `index` / `refs` 等、リンク済み Worktree を含む）の変更を検知したワークスペースのルートパス |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知および状態更新を要求する |

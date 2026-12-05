@@ -9,6 +9,7 @@ mod desktop_menu;
 
 use core::file_watcher::watch_workspace;
 use core::i18n::{self, AppLanguage};
+use core::open_request::{self, OpenRequest};
 
 use commands::{files::*, pty::*};
 use core::pty_manager::PtyManager;
@@ -83,8 +84,9 @@ fn app_log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_log_dir().map_err(|error| error.to_string())
 }
 
+/// コマンドラインで指定され、画面がまだ受け取っていない要求（起動時と、起動中に渡されたもの）
 #[derive(Default)]
-struct InitialWorkspace(Mutex<Option<PathBuf>>);
+struct PendingOpens(Mutex<Vec<OpenRequest>>);
 
 #[derive(Default)]
 struct InstanceHandle(Mutex<Option<core::instance_lock::InstanceServer>>);
@@ -114,8 +116,10 @@ fn rebuild_app_menu(
 }
 
 #[tauri::command]
-fn take_initial_workspace(initial: State<'_, InitialWorkspace>) -> Result<Option<PathBuf>, String> {
-    Ok(initial.0.lock().map_err(|error| error.to_string())?.take())
+fn take_open_requests(pending: State<'_, PendingOpens>) -> Result<Vec<OpenRequest>, String> {
+    Ok(std::mem::take(
+        &mut *pending.0.lock().map_err(|error| error.to_string())?,
+    ))
 }
 
 #[tauri::command]
@@ -691,16 +695,16 @@ async fn open_http_url(url: String) -> Result<(), String> {
 }
 
 fn main() {
-    // RL-12: コマンドライン引数に既存ディレクトリが渡された場合は、起動中インスタンスへ転送するか初期ワークスペースとして記録する
-    let initial_dir = std::env::args_os().skip(1).find_map(|arg| {
-        let candidate = PathBuf::from(arg);
-        canonicalize(candidate).ok().filter(|path| path.is_dir())
-    });
-    if let Some(ref dir) = initial_dir {
-        if core::instance_lock::try_forward_to_existing(dir) {
-            return;
-        }
+    // RL-12、RL-17: コマンドラインでパスが指定された場合は、起動中のアプリへ渡すか、起動後に開く
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let initial = open_request::parse_args(std::env::args_os().skip(1), &cwd);
+    if !initial.is_empty() && core::instance_lock::try_forward_to_existing(&initial) {
+        return;
     }
+    let initial: Vec<_> = Some(initial)
+        .filter(|request| !request.is_empty())
+        .into_iter()
+        .collect();
     tauri::Builder::default()
         .menu(desktop_menu::build)
         .on_menu_event(|app, event| desktop_menu::dispatch(app, event.id().as_ref()))
@@ -710,21 +714,24 @@ fn main() {
         .manage(AppLanguage::default())
         .manage(AppRecentFolders::default())
         .manage(AppMenuState::default())
-        .manage(InitialWorkspace(Mutex::new(initial_dir)))
+        .manage(PendingOpens(Mutex::new(initial)))
         .manage(InstanceHandle::default())
         .manage(PtyManager::default())
         .manage(core::terminal_control::TerminalControl::default())
         .manage(OutputFlows::default())
         .setup(|app| {
-            // RL-12: 後続起動された sdedit <dir> からのフォルダーオープン要求を受け付ける
+            // RL-12、RL-17: 後続起動された sdedit <パス> からの要求を受け付ける
             let handle = app.handle().clone();
-            if let Ok(server) = core::instance_lock::InstanceServer::start(move |path| {
+            if let Ok(server) = core::instance_lock::InstanceServer::start(move |request| {
                 if let Some(window) = handle.get_webview_window("main") {
                     let _ = window.unminimize();
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
-                let _ = handle.emit("workspace:open-external", path);
+                if let Ok(mut pending) = handle.state::<PendingOpens>().0.lock() {
+                    pending.push(request);
+                }
+                let _ = handle.emit("workspace:open-external", ());
             }) {
                 if let Ok(mut guard) = app.state::<InstanceHandle>().0.lock() {
                     *guard = Some(server);
@@ -792,7 +799,7 @@ fn main() {
             set_terminal_allow_enter,
             set_terminal_title,
             set_terminal_status,
-            take_initial_workspace,
+            take_open_requests,
             open_workspace,
             open_workspace_path,
             exit_workspace,
