@@ -76,6 +76,8 @@ type SavedWorkspaceV2 = {
 
 ### 2.1 Frontend -> Rust (`invoke`)
 
+ワークスペース、端末、ファイルの許可、`wsctl` の受け口はウィンドウごとに持ちます。コマンドは、呼び出したウィンドウの状態だけを扱います。画面が渡すフォルダー名や ID では、別のウィンドウの状態に触れません。
+
 | コマンド名 | 引数 | 戻り値 | 説明 |
 | :--- | :--- | :--- | :--- |
 | `pty_create` | `{ cwd, sessionId, cols, rows, events, fallbackToRoot?, launch?, shell? }` | `string` | ワークスペース内のディレクトリで新規 PTY を起動し、実際の開始ディレクトリを返す。復元時は `fallbackToRoot: true` を指定できる。`launch: { program, args }` を指定すると実行ファイルに引数を直接渡す。`launch` 未指定時に `shell` を指定すると設定シェルとして起動し（Unix ではログインシェル、Windows の PowerShell 系では CWD 通知付き）、両方未指定ならシステムの既定シェルを起動する。呼び出し側で一意のセッションIDと出力用のTauri Channelを用意する |
@@ -104,7 +106,12 @@ type SavedWorkspaceV2 = {
 | `take_open_requests` | `{}` | `OpenRequest[]` | コマンドラインで指定され、まだ受け取っていない要求を取り出す。起動時の指定と、起動中に渡された指定の両方（RL-12、RL-17）。`OpenRequest` は `{ folder: string \| null, files: { path, line: number \| null, column: number \| null, create: boolean }[], missing: string[] }` で、パスは呼び出し側のディレクトリを基準に解決済み。`create` は親ディレクトリがあり、ファイルがまだないことを示す（CL5）。取り出したファイルは、許可の候補になる |
 | `allow_external_file` | `{ path }` | `void` | コマンドラインで指定されたファイル（候補）を、開いているフォルダーの外でも読み書きできるようにする。候補にないパスは拒否する。フォルダーを切り替えると、すべて取り消す（CL3） |
 | `release_external_file` | `{ path }` | `void` | フォルダー外のファイルのタブがすべて閉じた時に、許可を取り消す（CL3） |
-| `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、実行中のターミナルを確認して終了 |
+| `exit_workspace` | `{}` | `void` | フロントエンドで未保存バッファを確認した後、このウィンドウの実行中の端末を確認して閉じる。最後のウィンドウか、アプリの終了の確認中の場合はアプリを終了する（終了の確認中は、すべてのウィンドウの承諾を待つ） |
+| `cancel_window_close` | `{}` | `void` | 画面の確認で閉じるのをやめたことを知らせ、アプリの終了を取りやめる |
+| `new_window` | `{}` | `void` | スタート画面のウィンドウを開く |
+| `open_folder_in_new_window` | `{}` | `void` | フォルダーを選び、そのフォルダーのウィンドウ、スタート画面のウィンドウ、新しいウィンドウの順で開く |
+| `set_restore_windows` | `{ enabled }` | `void` | 起動時に前回のウィンドウを開き直す設定を反映する |
+| `open_dropped_paths` | `{}` | `void` | OS がこのウィンドウに直前にドロップしたパスを、コマンドラインの指定と同じように開く。パスは Rust 側が保持し、画面からは受け取らない |
 | `confirm_terminal_paste` | `{ preview }` | `boolean` | 改行を含む入力のプレビューを表示し、承認時に true を返す |
 | `confirm_terminal_close` | `{ sessionId }` | `boolean` | 実行中の端末を閉じる場合に確認を表示する。終了済みの端末は true を返す |
 | `confirm_workset_close` | `{ name, tabCount, pinnedCount }` | `boolean` | タブがあるタブグループを閉じる前に確認を表示する（ピン留め件数を含む）（TG1） |
@@ -127,6 +134,7 @@ type SavedWorkspaceV2 = {
 | `fs_copy_to` | `{ source, targetDir }` | `string` | ワークスペース内のファイルまたはディレクトリを指定ディレクトリ配下へコピーする（同名衝突時は `<name> copy` 等に回避、自身の配下へのコピーは拒否）（E8） |
 | `fs_reveal_in_os` | `{ path }` | `void` | ワークスペース内の実在するファイルまたはディレクトリを OS のファイルマネージャー（macOS: `open -R`、Windows: `explorer.exe /select,`、Linux: 親ディレクトリを開く）で表示する |
 | `fs_remove` | `{ path, dirtyFiles? }` | `boolean` | ファイルまたはディレクトリをごみ箱へ移動する（ネイティブダイアログで確認、未保存タブがある場合は `dirtyFiles` を警告表示）。ごみ箱へ移動できない環境では確認のうえ完全削除にフォールバックする。取り消し時は false |
+| `fs_remove_many` | `{ paths, dirtyFiles? }` | `{ removed: string[], failed: string[] }` | 複数の項目を、件数と対象を示す1回の確認の後にごみ箱へ移動する。1件でもワークスペース外なら何も削除しない。移動できない項目は、確認のうえ完全削除する |
 | `language_project` | `{}` | `{ files: { path, content }[], truncated: boolean }` | 現在のワークスペースから言語解析用のソースと設定を取得。パスはルート相対。ソースと設定は最大4,000件・合計16 MiB（各ファイル1 MiBまで）。ワークスペース内の `node_modules` にある型定義（`.d.ts` / `.d.mts` / `.d.cts`）は各ファイル4 MiBまで、設定は1 MiBまで、別枠で最大8,000件・合計32 MiB |
 | `search_text` | `{ query, isRegex, caseSensitive, wholeWord?, include?, exclude?, replacement? }` | `{ matches: SearchMatch[], truncated: boolean, replacements: WorkspaceEditFile[] }` | 現在のワークスペース内の保存済み UTF-8 ファイル（1 MiB 以下）を除外設定および任意の単語単位・対象/除外 glob パターンに従って検索。最大500件。置換プレビューの編集データは最大8 MiB |
 | `agent_skill_status` | `{}` | `SkillTargetInfo[]` | 同梱スキル（`wsctl-terminals`）のインストール先候補（ワークスペース 2 種・利用者全体 3 種）の状態（`not_installed` / `up_to_date` / `outdated` / `modified`）・既存内容・反映案内を返す（A3） |
@@ -154,6 +162,8 @@ type SavedWorkspaceV2 = {
 `revision` はファイル内容に基づく不透明な文字列とする。リビジョン不一致は `conflict`、対象が欠落した読み込みは `not_found` として返す。アプリ内の同一パスへの書き込みは直列化する。保存は同じディレクトリの一時ファイルからの置き換えで行い、書き込み途中の内容を公開しない。置き換え直前にリビジョンを再照合する。この照合と置き換えの間の外部書き込みには競合検出の限界がある。ファイル系IPCはワークスペースルート内を対象とし、Rust側でシンボリックリンクを含む実際の解決先を検証する。
 
 ### 2.2 Rust -> Frontend (`listen` Events)
+
+イベントは対象のウィンドウだけに送ります。画面側も自分のウィンドウを指定して受け取ります（`tauriBridge.ts` の `listen`）。
 
 | イベント名 | ペイロード | 説明 |
 | :--- | :--- | :--- |

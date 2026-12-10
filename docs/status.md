@@ -1,6 +1,6 @@
 # 現状
 
-- 更新日: 2026-12-05
+- 更新日: 2026-12-11
 - 対象: 公開中の `v0.1.4`（タグ `v0.1.4` は `121bffe`、MIT License）。公開後の `main` の変更は、文書、サイト、画面例だけ
 - 今後の計画は [ロードマップ](roadmap.md)、合格条件は [受け入れ条件](quality/acceptance_criteria.md) と [テスト計画](quality/test_plan.md) を参照します。
 
@@ -25,7 +25,7 @@
 
 ### 次の取り組み
 
-1. **次の版（`v0.1.5`）**: [開発計画](plans/plan_v0.1.5.md)を作成した（計画案）。複数ウィンドウ、ファイル変更の表示への反映、前回のウィンドウの開き直しなどの標準的な機能を扱う。コメントの送信は `v0.1.6`（[改善案](plans/ideas_v0.1.6.md)）。実装は未着手。
+1. **次の版（`v0.1.5`）**: [開発計画](plans/plan_v0.1.5.md)の FW、MW、SE を `feat/v0.1.5` に実装した（未公開）。公開前に、macOS のデスクトップ版で残りの画面操作（[検証記録](test_results/2026-12-11_macOS.md) の「未実施」）を確認する。コメントの送信は `v0.1.6`（[改善案](plans/ideas_v0.1.6.md)）。
 2. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](process/release_signing.md)）。
 
 ### `v0.1.3` の確認状況（2026-11-29）
