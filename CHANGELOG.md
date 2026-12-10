@@ -155,7 +155,8 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 - 設定画面、テーマ、主な操作のキー割り当て変更、About ダイアログ、エラーログ。
 - MIT License。
 
-[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/anonym-studio/sdedit/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/anonym-studio/sdedit/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/anonym-studio/sdedit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/anonym-studio/sdedit/compare/v0.1.1...v0.1.2
