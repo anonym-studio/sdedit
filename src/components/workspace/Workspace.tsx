@@ -1,5 +1,6 @@
+import { toolTabTitle } from '../../services/toolTabs';
 import { adjacentTabIndex, ariaShortcut, ariaShortcuts, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchNavigationShortcut, matchPaneShortcut, matchTabSwitchShortcut, matchWorksetShortcut, shortcutGroupTooltip, shortcutTooltip, subscribeShortcuts, type AppCommandId } from '../../services/keybindingService';
-import { useDisplayLanguage } from '../../services/displayLanguage';
+import { getDisplayLanguage, useDisplayLanguage } from '../../services/displayLanguage';
 import { clearEditorConfigCache } from '../../services/editorConfig';
 import { NavigationHistory } from '../../services/navigationHistory';
 import { getSettings } from '../../services/settings';
@@ -10,7 +11,7 @@ import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, Folde
 import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type MouseEvent, type Ref } from 'react';
 import {
   DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
-  type IDockviewPanelHeaderProps,
+  type IDockviewPanel, type IDockviewPanelHeaderProps,
 } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
@@ -183,6 +184,14 @@ const components = {
 };
 
 const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
+
+/** ツールのタブは表示言語の名前、ほかは既定の名前 */
+const tabTitle = (kind: keyof typeof titles) => toolTabTitle(kind, getDisplayLanguage()) ?? titles[kind];
+
+function retitleTool(panel: IDockviewPanel) {
+  const title = toolTabTitle(panel.view.contentComponent, getDisplayLanguage());
+  if (title && panel.title !== title) panel.api.setTitle(title);
+}
 const splitShortcutIds = ['split-left', 'split-right', 'split-above', 'split-below'] as const;
 
 type WorksetRuntime = {
@@ -212,6 +221,9 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
   const labels = useDisplayLanguage();
   const mac = /Mac/.test(navigator.platform);
   useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
+  useEffect(() => {
+    for (const dock of allApis()) dock.panels.forEach(retitleTool);
+  }, [labels]);
 
   const initialState = useMemo(() => {
     const saved = root ? readWorkspaceWorksets(root, labels.tabGroupPrefix) : undefined;
@@ -478,6 +490,9 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     if (prevDispose) prevDispose();
     apisRef.current.set(workset.id, dockApi);
     registeredDockApis.add(dockApi);
+    // 保存した配置の名前は、保存した時の言語になっているため付け直す
+    dockApi.onDidAddPanel(retitleTool);
+    dockApi.panels.forEach(retitleTool);
 
     const saved = workset.initialSaved;
     if (root && saved?.dockviewLayout && !dockApi.panels.length && !restoredWorksetsRef.current.has(workset.id)) {
@@ -644,7 +659,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
       }
     }
     currentApi.addPanel({
-      tabComponent: 'workspace', id: String(++nextId.current), component: kind, title: titles[kind],
+      tabComponent: 'workspace', id: String(++nextId.current), component: kind, title: tabTitle(kind),
       params: panelParams(kind),
       renderer: kind === 'settings' ? undefined : 'always',
     });
@@ -997,7 +1012,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
         tabComponent: 'workspace',
         id: String(++nextId.current),
         component: 'search',
-        title: titles.search,
+        title: tabTitle('search'),
         params: { ...panelParams('search'), initialInclude: includePattern },
         renderer: 'always',
       });
@@ -1033,7 +1048,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
       const cwd = root && entry.cwd && workspacePathContains(root, entry.cwd) ? entry.cwd : root;
       const kind = entry.kind as keyof typeof titles;
       api.addPanel({
-        tabComponent: 'workspace', id: String(++nextId.current), component: kind, title: titles[kind],
+        tabComponent: 'workspace', id: String(++nextId.current), component: kind, title: tabTitle(kind),
         params: { ...panelParams(kind, cwd), pinned: entry.pinned }, renderer: kind === 'settings' ? undefined : 'always',
         position: api.activePanel ? { referencePanel: api.activePanel.id, direction: 'within' } : undefined,
       });
@@ -1089,7 +1104,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
           tabComponent: 'workspace',
           id: String(++nextId.current),
           component: kind,
-          title: titles[kind as keyof typeof titles],
+          title: tabTitle(kind as keyof typeof titles),
           params: { ...panelParams(kind, root, targetWorkset), pinned },
           renderer: kind === 'settings' ? undefined : 'always',
         });

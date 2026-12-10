@@ -9,6 +9,7 @@ import { copyLineDown, indentWithTab, redo, redoDepth, toggleLineComment, undo, 
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view';
 import { openSearchPanel } from '@codemirror/search';
 import { basicSetup } from 'codemirror';
+import { wordCompletion } from '../../services/wordCompletion';
 import { ensureSyntaxTree, indentUnit, syntaxTree } from '@codemirror/language';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import type { MarkdownTarget } from '../../services/markdownLinks';
@@ -338,6 +339,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           basicSetup, gitGutter(labels.revertChange, () => file.getSnapshot().readOnly), rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), guides.of(readGuides(currentIndent)), language.of([]),
           snapshot.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
           service && !snapshot.readOnly ? projectLanguageFeatures(service, file) : [],
+          snapshot.readOnly ? [] : wordCompletion(name),
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(sharedChange))) {
               file.edit(update.changes, update.state.doc.toString(), editor);
