@@ -19,7 +19,7 @@ import { readRecentWorkspaces, recentWorkspacesKey, recordRecentWorkspace, remov
 import { readWorkspaceWorksets, type OpenFileTarget, type OpenRequest } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
 import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchPaletteCommandShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
-import { baseName, dropDirectory, joinChildPath, parentPath } from './services/filePaths';
+import { baseName, dropDirectory, joinChildPath, parentPath, explorerKey, topLevelPaths } from './services/filePaths';
 import { getDisplayLanguage, useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
@@ -624,6 +624,52 @@ function App() {
     }
   }
 
+  // SE2: 複数の項目は、1回の確認でごみ箱へ移す
+  async function removeEntries(paths: string[]) {
+    const targets = topLevelPaths(paths);
+    const currentGeneration = generation.current;
+    const dirtyFiles = targets.flatMap(path => workspace.current?.dirtyFilesUnder(path) ?? []);
+    setError(undefined);
+    try {
+      const result = await invoke<{ removed: string[]; failed: string[] }>('fs_remove_many', { paths: targets, dirtyFiles });
+      if (currentGeneration !== generation.current) return;
+      workspace.current?.refreshFiles(new Set(result.removed));
+      if (result.removed.length) setSelected(new Set());
+      for (const parent of new Set(result.removed.map(parentPath))) void readDirectory(parent, true);
+      if (result.failed.length) setError(result.failed.join('\n'));
+    } catch (error) {
+      if (currentGeneration === generation.current) setError(errorMessage(error));
+    }
+  }
+
+  async function duplicateEntries(paths: string[]) {
+    const currentGeneration = generation.current;
+    const failed: string[] = [];
+    const parents = new Set<string>();
+    setError(undefined);
+    for (const path of topLevelPaths(paths)) {
+      try {
+        await invoke<string>('fs_copy', { path });
+        parents.add(parentPath(path));
+      } catch (error) {
+        failed.push(`${baseName(path)}: ${errorMessage(error)}`);
+      }
+    }
+    if (currentGeneration !== generation.current) return;
+    for (const parent of parents) void readDirectory(parent, true);
+    if (failed.length) setError(failed.join('\n'));
+  }
+
+  /** 貼り付け先。選んだ項目がフォルダーならその中、ファイルなら同じフォルダー */
+  function pasteTarget() {
+    const [first] = selected;
+    if (!root || !first) return root;
+    const entry = Object.values(directories)
+      .flatMap(directory => directory !== 'loading' && 'nodes' in directory ? directory.nodes : [])
+      .find(node => node.path === first);
+    return entry ? dropDirectory(entry) : root;
+  }
+
   // E8: エクスプローラーのドラッグ移動および切り取り後の貼り付け
   async function moveEntries(sources: string[], targetDir: string) {
     const currentGeneration = generation.current;
@@ -721,6 +767,7 @@ function App() {
     const parentRelative = parent === root ? '' : parent.slice(normalizedRoot.length + 1).replaceAll('\\', '/');
     const searchPattern = parentRelative ? `${parentRelative}/**` : '';
     const multiSelected = Boolean(file && selected.has(target) && selected.size > 1);
+    const chosen = multiSelected ? [...selected] : [target];
     const gitEntry = gitTrusted === true && file && !file.isDirectory
       ? gitFiles.get(target) ?? gitFiles.get(relative.replaceAll('\\', '/'))
       : undefined;
@@ -806,7 +853,7 @@ function App() {
       { id: 'new-file', label: `${labels.newFile}…`, disabled: multiSelected, run: () => beginCreate('file', parent) },
       { id: 'new-folder', label: `${labels.newFolder}…`, disabled: multiSelected, run: () => beginCreate('folder', parent) },
       ...(file ? [
-        { id: 'duplicate', label: labels.duplicateItem, disabled: multiSelected, run: () => void invoke<string>('fs_copy', { path: target })
+        { id: 'duplicate', label: labels.duplicateItem, run: () => multiSelected ? void duplicateEntries(chosen) : void invoke<string>('fs_copy', { path: target })
           .then(created => refreshAfterMutation(created))
           .catch(error => setError(errorMessage(error))) },
         { id: 'rename', label: labels.renameItem, disabled: multiSelected, run: () => setCreateEntry({
@@ -819,7 +866,7 @@ function App() {
       { id: 'reveal-in-os', label: revealLabel, disabled: multiSelected, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
       ...(file ? [
         { type: 'separator' as const, id: 'sep-danger' },
-        { id: 'delete', label: labels.deleteItem, disabled: multiSelected, run: () => void removeEntry(target) },
+        { id: 'delete', label: labels.deleteItem, run: () => void (multiSelected ? removeEntries(chosen) : removeEntry(target)) },
       ] : []),
     ]));
   }
@@ -870,6 +917,18 @@ function App() {
               } catch { /* ignore */ }
             }}
             onKeyDown={event => {
+              const action = explorerKey(event, mac);
+              if (action === 'cut' && selected.size) {
+                event.preventDefault();
+                setClipboard({ mode: 'cut', paths: [...selected] });
+                return;
+              }
+              if (action === 'paste' && clipboard) {
+                event.preventDefault();
+                const target = pasteTarget();
+                if (target) void pasteEntries(target);
+                return;
+              }
               // GU2: Escape cancels a pending cut. It only applies while the focus is in the Explorer.
               if (event.key !== 'Escape' || clipboard?.mode !== 'cut') return;
               event.preventDefault();
@@ -879,6 +938,8 @@ function App() {
               if (!selected.size || window.getSelection()?.toString()) return;
               event.clipboardData.setData('text/plain', quotePaths([...selected]));
               event.preventDefault();
+              // 切り取りの後にコピーした場合は、貼り付けもコピーになる
+              setClipboard({ mode: 'copy', paths: [...selected] });
             }}>
             <div className="explorer-header">
               <h2>{labels.explorer}</h2>

@@ -979,6 +979,7 @@ fn main() {
             fs_copy_to,
             fs_reveal_in_os,
             fs_remove,
+            fs_remove_many,
             fs_find_files,
             commands::search::search_text,
             commands::skills::agent_skill_status,

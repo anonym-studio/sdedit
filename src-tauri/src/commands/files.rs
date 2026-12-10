@@ -202,6 +202,91 @@ pub(crate) async fn fs_remove(
     Ok(true)
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct RemoveResult {
+    removed: Vec<PathBuf>,
+    /// 削除できなかった項目と理由
+    failed: Vec<String>,
+}
+
+/// 複数の項目を、1回の確認でごみ箱へ移す（SE2）
+#[tauri::command]
+pub(crate) async fn fs_remove_many(
+    app: tauri::AppHandle,
+    workspace: Current,
+    lang: State<'_, AppLanguage>,
+    paths: Vec<PathBuf>,
+    dirty_files: Option<Vec<String>>,
+) -> Result<RemoveResult, String> {
+    let root = workspace
+        .root
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("No workspace is open.")?;
+    // 1件でもワークスペースの外なら、何も削除しない
+    let targets = paths
+        .iter()
+        .map(|path| files::mutation_target(&root, path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut result = RemoveResult {
+        removed: Vec::new(),
+        failed: Vec::new(),
+    };
+    let confirm = |message: String| {
+        app.dialog()
+            .message(message)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+    };
+    let ja = lang.is_ja();
+    if targets.is_empty()
+        || !confirm(i18n::confirm_trash_many(
+            ja,
+            &targets,
+            dirty_files.as_deref(),
+        ))
+    {
+        return Ok(result);
+    }
+    let unchanged = || -> Result<(), String> {
+        let active = workspace.root.lock().map_err(|error| error.to_string())?;
+        (active.as_ref() == Some(&root))
+            .then_some(())
+            .ok_or_else(|| "The workspace has changed.".into())
+    };
+    unchanged()?;
+    let mut not_trashed = Vec::new();
+    for (path, target) in paths.into_iter().zip(targets) {
+        match files::move_to_trash(&root, &target) {
+            Ok(()) => result.removed.push(path),
+            Err(error) => not_trashed.push((path, target, error)),
+        }
+    }
+    if let Some((_, _, error)) = not_trashed.first() {
+        let list: Vec<_> = not_trashed
+            .iter()
+            .map(|(_, target, _)| target.clone())
+            .collect();
+        if confirm(i18n::confirm_permanent_delete_many(ja, error, &list)) {
+            unchanged()?;
+            for (path, target, _) in not_trashed {
+                match files::remove(&root, &target) {
+                    Ok(()) => result.removed.push(path),
+                    Err(error) => result.failed.push(format!("{}: {error}", target.display())),
+                }
+            }
+        } else {
+            result.failed.extend(
+                not_trashed
+                    .into_iter()
+                    .map(|(_, target, error)| format!("{}: {error}", target.display())),
+            );
+        }
+    }
+    Ok(result)
+}
+
 #[tauri::command]
 pub(crate) async fn fs_find_files(
     workspace: Current,
