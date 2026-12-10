@@ -25,7 +25,7 @@ import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, 
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
 import { getWorkspaceMenuContext, subscribeWorkspaceMenuContext } from './services/menuStateStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
-import { errorMessage, invoke, listen } from './services/tauriBridge';
+import { errorMessage, invoke, listen, getCurrentWebview } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
 import appIcon from './assets/app-icon.png';
 import './style.css';
@@ -243,6 +243,20 @@ function App() {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
     };
+  }, []);
+
+  // SE4: 端末の外へのドロップは開く。端末へのドロップは、端末がパスを入力する
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    const subscription = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type !== 'drop' || !payload.paths.length) return;
+      // Wry's WKWebView reports AppKit points even though the Tauri payload calls them physical pixels.
+      const scale = /Mac/.test(navigator.platform) ? 1 : devicePixelRatio;
+      const target = document.elementFromPoint(payload.position.x / scale, payload.position.y / scale);
+      if (target?.closest('.terminal-panel')) return;
+      void invoke('open_dropped_paths').catch(error => setError(errorMessage(error)));
+    });
+    return () => { void subscription.then(unlisten => unlisten()).catch(() => undefined); };
   }, []);
 
   // 最近のフォルダーは、ほかのウィンドウの追加も表示する

@@ -37,6 +37,8 @@ pub(crate) struct Workspace {
     pub(crate) terminals: TerminalControl,
     /// 画面がまだ受け取っていない指定（起動時と、起動中に渡されたもの）
     pub(crate) pending: Mutex<Vec<OpenRequest>>,
+    /// OS がこのウィンドウにドロップしたパス（SE4）
+    pub(crate) dropped: Mutex<Vec<PathBuf>>,
     pub(crate) menu: Mutex<MenuState>,
 }
 

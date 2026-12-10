@@ -37,6 +37,13 @@ impl OpenRequest {
     }
 }
 
+/// ウィンドウにドロップされたパスは、`-` で始まる名前もパスとして扱う（SE4）
+pub fn from_dropped(paths: Vec<PathBuf>) -> OpenRequest {
+    let args =
+        std::iter::once(OsString::from("--")).chain(paths.into_iter().map(PathBuf::into_os_string));
+    parse_args(args, Path::new("/"))
+}
+
 /// `-` で始まる引数は無視する。`--` より後はすべてパスとして扱う。
 /// 相対パスは `cwd`（コマンドを実行したディレクトリ）を基準にする。
 pub fn parse_args(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> OpenRequest {
@@ -200,5 +207,18 @@ mod tests {
             [(&root.join("sub/new.txt"), true), (&root.join("-x"), true)]
         );
         assert!(!root.join("sub/new.txt").exists());
+    }
+
+    #[test]
+    fn se4_dropped_paths_become_the_same_request_as_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::core::paths::canonicalize(dir.path()).unwrap();
+        std::fs::write(root.join("-a.txt"), "a").unwrap();
+        std::fs::create_dir(root.join("sub")).unwrap();
+        let request = from_dropped(vec![root.join("sub"), root.join("-a.txt")]);
+        assert_eq!(request.folder, Some(root.join("sub")));
+        assert_eq!(request.files.len(), 1);
+        assert_eq!(request.files[0].path, root.join("-a.txt"));
+        assert!(from_dropped(Vec::new()).is_empty());
     }
 }

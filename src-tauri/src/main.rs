@@ -153,6 +153,24 @@ async fn new_window(app: tauri::AppHandle) -> Result<(), String> {
     windows::open_window(&app, None).map(|_| ())
 }
 
+/// 直前にこのウィンドウへドロップされたパスを開く。パスは画面から受け取らない
+#[tauri::command]
+async fn open_dropped_paths(app: tauri::AppHandle, workspace: Current) -> Result<(), String> {
+    let paths = std::mem::take(
+        &mut *workspace
+            .dropped
+            .lock()
+            .map_err(|error| error.to_string())?,
+    );
+    let request = open_request::from_dropped(paths);
+    if request.is_empty() {
+        return Ok(());
+    }
+    // 含むウィンドウがないファイルは、ドロップしたウィンドウで開く
+    app.state::<Workspaces>().focus(&workspace.label);
+    windows::deliver(&app, request)
+}
+
 #[tauri::command]
 fn set_restore_windows(app: tauri::AppHandle, workspaces: State<'_, Workspaces>, enabled: bool) {
     workspaces.set_restore(enabled);
@@ -926,6 +944,14 @@ fn main() {
             ) {
                 windows::schedule_session_save(window.app_handle());
             }
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let workspaces = window.app_handle().state::<Workspaces>();
+                if let Some(workspace) = workspaces.get(window.label()) {
+                    if let Ok(mut dropped) = workspace.dropped.lock() {
+                        dropped.clone_from(paths);
+                    }
+                }
+            }
             if let tauri::WindowEvent::Focused(true) = event {
                 let app = window.app_handle();
                 app.state::<Workspaces>().focus(window.label());
@@ -965,6 +991,7 @@ fn main() {
             open_workspace_path,
             new_window,
             set_restore_windows,
+            open_dropped_paths,
             open_folder_in_new_window,
             exit_workspace,
             cancel_window_close,
