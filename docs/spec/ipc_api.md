@@ -159,7 +159,7 @@ type SavedWorkspaceV2 = {
 | :--- | :--- | :--- |
 | `workspace:close-requested` | `null` | ウィンドウを閉じる操作やアプリ終了操作で未保存バッファの確認を要求 |
 | `workspace:open-external` | `null` | 別プロセス（`sdedit <パス>...`）から指定が渡されたことを知らせる。内容は `take_open_requests` で取り出す（RL-12、RL-17。macOS／Linux） |
-| `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | UI はパスを約120 ms 単位で集約する。監視エラーや再走査要求では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する |
+| `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | バックエンドが最初の変更から約150 ms の分を重複なしでまとめて送り、UI も約120 ms 単位で集約する。監視エラー、再走査要求、500件を超える変更では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する。`.git` と `node_modules` の配下は送らない（`node_modules` 自体の作成・削除・名前の変更は送る）。`git:changed` も同じ単位でまとめる |
 | `git:changed` | `string` | アプリのステージ操作、または `.git` 状態ファイル（`HEAD` / `index` / `refs` 等、リンク済み Worktree を含む）の変更を検知したワークスペースのルートパス |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知および状態更新を要求する |
 | `pty:foreground` | `{ sessionId, shell, group }` | 前面のプロセスが変化した時に送る。バックエンドが約0.5秒ごとに調べ、表示中かどうかに依存しない（macOS／Linux、AG-15） |

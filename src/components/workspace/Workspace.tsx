@@ -53,6 +53,8 @@ export type WorkspaceHandle = {
   searchInFolder(includePattern: string): void;
   confirmClose(): Promise<boolean>;
   refreshFiles(paths: Set<string>): void;
+  /** 開いているすべてのファイルをディスクと照合する */
+  refreshOpenFiles(): void;
   renamePath(oldPath: string, newPath: string): void;
   dirtyFilesUnder(targetPath: string): string[];
   recentFiles(): Array<{ name: string; path: string; relativePath: string }>;
@@ -901,6 +903,9 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
         }
       }
       return true;
+    },
+    refreshOpenFiles() {
+      for (const file of openDocuments()) void file.refresh();
     },
     refreshFiles(paths) {
       if ([...paths].some(path => path.endsWith('/.editorconfig') || path.endsWith('\\.editorconfig') || path === root)) {

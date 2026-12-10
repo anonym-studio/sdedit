@@ -9,6 +9,7 @@ import { InstallCommandDialog } from './components/workspace/InstallCommandDialo
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
+import { createLatest, fileVersions, throttle } from './services/fileRefresh';
 import { GoToLineDialog } from './components/workspace/GoToLineDialog';
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
@@ -162,6 +163,7 @@ function App() {
   const workspace = useRef<WorkspaceHandle>(null);
   const [pendingFiles, setPendingFiles] = useState<OpenFileTarget[]>([]);
   const generation = useRef(0);
+  const latestRead = useRef(createLatest()).current;
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -300,6 +302,7 @@ function App() {
 
   async function readDirectory(path: string, refresh = false) {
     const requestGeneration = generation.current;
+    const isLatest = latestRead(path);
     if (!refresh) setDirectories(previous => ({ ...previous, [path]: 'loading' }));
     let result: DirectoryState;
     try {
@@ -307,7 +310,7 @@ function App() {
     } catch (error) {
       result = { error: errorMessage(error) };
     }
-    if (requestGeneration === generation.current) {
+    if (requestGeneration === generation.current && isLatest()) {
       setDirectories(previous => ({ ...previous, [path]: result }));
     }
   }
@@ -326,7 +329,8 @@ function App() {
         changedPaths.clear();
         timer = undefined;
         workspace.current?.refreshFiles(affected);
-        setDirectoryUpdates(affected);
+        fileVersions.bump(affected);
+        setDirectoryUpdates(previous => new Set([...previous, ...affected]));
       }, 120);
     });
     void subscription.catch(error => { if (!disposed) setError(errorMessage(error)); });
@@ -350,8 +354,25 @@ function App() {
     for (const path of affected) {
       if (path === root || expanded.has(path)) void readDirectory(path, true);
     }
-    setDirectoryUpdates(new Set());
+    setDirectoryUpdates(previous => new Set([...previous].filter(path => !directoryUpdates.has(path))));
   }, [directoryUpdates, root, expanded]);
+
+  // FW2: 通知を取りこぼしても、ウィンドウに戻った時に追いつく
+  useEffect(() => {
+    if (!root) return;
+    const refresh = throttle(() => {
+      workspace.current?.refreshOpenFiles();
+      fileVersions.bumpAll();
+      setDirectoryUpdates(previous => new Set([...previous, root]));
+    }, 1000);
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [root, workspaceVersion]);
 
   useEffect(() => {
     if (!root) return;

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { getDisplayLanguage, useDisplayLanguage } from '../../services/displayLanguage';
+import { fileVersions } from '../../services/fileRefresh';
 import { headingIdPrefix, markdownRehypePlugins } from '../../services/markdownHtml';
 import { resolveMarkdownTarget, type MarkdownTarget } from '../../services/markdownLinks';
 import { errorMessage, invoke } from '../../services/tauriBridge';
@@ -14,18 +15,24 @@ type ImageCache = Map<string, Promise<string>>;
 
 /** 読み込めない画像は代替テキストを表示する */
 function LocalImage({ path, alt, width, height, cache }: { path: string; alt?: string; width?: string | number; height?: string | number; cache: ImageCache }) {
-  const [source, setSource] = useState<string>();
+  const [loaded, setLoaded] = useState<{ path: string; url: string }>();
+  // FW4: 画像が変わった場合は読み直す。読み込むまでは前の画像を表示する
+  const version = useSyncExternalStore(fileVersions.subscribe, () => fileVersions.version(path));
   useEffect(() => {
     let disposed = false;
-    setSource(undefined);
-    let request = cache.get(path);
+    const key = `${version}:${path}`;
+    let request = cache.get(key);
     if (!request) {
       request = invoke<{ dataUrl: string }>('fs_read_image', { path }).then(image => image.dataUrl);
-      cache.set(path, request);
+      cache.set(key, request);
     }
-    void request.then(url => { if (!disposed) setSource(url); }, () => undefined);
+    void request.then(
+      url => { if (!disposed) setLoaded({ path, url }); },
+      () => { if (!disposed) setLoaded(undefined); },
+    );
     return () => { disposed = true; };
-  }, [path, cache]);
+  }, [path, cache, version]);
+  const source = loaded?.path === path ? loaded.url : undefined;
   return source ? <img src={source} alt={alt ?? ''} width={width} height={height} /> : <span>{alt}</span>;
 }
 

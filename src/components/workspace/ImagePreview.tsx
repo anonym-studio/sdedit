@@ -1,6 +1,7 @@
 import { RefreshCw, ZoomIn, ZoomOut } from 'lucide-react';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { createLatest, fileVersions } from '../../services/fileRefresh';
 import { ariaShortcut, getShortcutRevision, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
@@ -28,24 +29,31 @@ export function ImagePreview({ path, name, root }: { path: string; name: string;
   const [loading, setLoading] = useState(true);
   const [context, setContext] = useState<ContextMenuState>();
 
+  const latestLoad = useRef(createLatest()).current;
+  const version = useSyncExternalStore(fileVersions.subscribe, () => fileVersions.version(path));
+
   const load = useCallback(async () => {
+    const isLatest = latestLoad(path);
     setLoading(true);
-    setError(undefined);
     try {
       const result = await invoke<ImageFile>('fs_read_image', { path });
+      if (!isLatest()) return;
       setImage(result);
+      setError(undefined);
     } catch (err) {
-      setError(errorMessage(err));
+      if (isLatest()) setError(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [path]);
 
   useEffect(() => {
     setDimensions(undefined);
     setZoom('fit');
-    void load();
-  }, [load]);
+  }, [path]);
+
+  // FW4: ファイルが変わった場合は、倍率を保ったまま読み直す
+  useEffect(() => { void load(); }, [load, version]);
 
   const stepZoom = (delta: number) => {
     setZoom(current => {

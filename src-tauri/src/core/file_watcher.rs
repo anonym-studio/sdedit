@@ -1,8 +1,16 @@
 use super::paths::canonicalize;
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{event::ModifyKind, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 use tauri::Emitter;
+
+/// 最初の変更から、まとめて送るまでの時間（FW1）
+const BATCH_WINDOW: Duration = Duration::from_millis(150);
+/// これより多くのパスが変わった場合は、全体の読み直しの1件にする
+const BATCH_LIMIT: usize = 500;
 
 #[derive(Clone, Serialize)]
 struct FileChange {
@@ -17,6 +25,130 @@ enum ChangeCategory {
     Git,
 }
 
+/// 監視の通知1件を、アプリが扱う内容にしたもの
+#[derive(Debug, Default)]
+struct Change {
+    kind: Option<&'static str>,
+    paths: Vec<PathBuf>,
+    git: bool,
+    rescan: bool,
+    /// 作成、削除、名前の変更。ファイル名の索引を作り直す
+    structural: bool,
+}
+
+/// 集めている間の変更
+#[derive(Default)]
+struct Batch {
+    paths: BTreeSet<PathBuf>,
+    created: bool,
+    removed_only: bool,
+    modified: bool,
+    git: bool,
+    rescan: bool,
+}
+
+impl Batch {
+    fn add(&mut self, change: Change) {
+        self.git |= change.git;
+        self.rescan |= change.rescan;
+        if change.paths.is_empty() {
+            return;
+        }
+        match change.kind {
+            Some("create") => self.created = true,
+            Some("remove") => self.removed_only = true,
+            _ => self.modified = true,
+        }
+        if !self.rescan {
+            self.paths.extend(change.paths);
+            self.rescan = self.paths.len() > BATCH_LIMIT;
+        }
+    }
+
+    fn files(&self, root: &Path) -> Option<FileChange> {
+        let (kind, paths) = if self.rescan {
+            ("rescan", vec![root.to_path_buf()])
+        } else if self.paths.is_empty() {
+            return None;
+        } else {
+            let kind = if self.created {
+                "create"
+            } else if self.removed_only && !self.modified {
+                "remove"
+            } else {
+                "modify"
+            };
+            (kind, self.paths.iter().cloned().collect())
+        };
+        Some(FileChange {
+            root: root.to_path_buf(),
+            paths,
+            kind,
+        })
+    }
+}
+
+/// 最初の変更を待ち、そこから `window` の間の変更をまとめる。後続の変更で待ち時間は延ばさない。
+/// 送り手がなくなった場合は `None`
+fn collect(changes: &Receiver<Change>, window: Duration) -> Option<Batch> {
+    let mut batch = Batch::default();
+    batch.add(changes.recv().ok()?);
+    let deadline = Instant::now() + window;
+    loop {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            return Some(batch);
+        };
+        match changes.recv_timeout(remaining) {
+            Ok(change) => batch.add(change),
+            Err(RecvTimeoutError::Timeout) => return Some(batch),
+            Err(RecvTimeoutError::Disconnected) => return Some(batch),
+        }
+    }
+}
+
+/// 通知を分類する。対象外の場合は `None`
+fn describe(root: &Path, git_dirs: &[PathBuf], result: notify::Result<Event>) -> Option<Change> {
+    let event = match result {
+        Ok(event) if !event.need_rescan() => event,
+        _ => {
+            return Some(Change {
+                git: true,
+                rescan: true,
+                ..Change::default()
+            })
+        }
+    };
+    let kind = match event.kind {
+        EventKind::Create(_) => "create",
+        EventKind::Remove(_) => "remove",
+        EventKind::Modify(_) | EventKind::Any | EventKind::Other => "modify",
+        EventKind::Access(_) => return None,
+    };
+    // 依存フォルダー自体は、作成、削除、名前の変更だけを伝える
+    let structural = matches!(
+        event.kind,
+        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+    );
+    let mut change = Change {
+        kind: Some(kind),
+        structural,
+        ..Change::default()
+    };
+    for path in event.paths {
+        match classify_path(root, git_dirs, &path) {
+            Some(ChangeCategory::Workspace)
+                if structural || path.file_name().is_none_or(|name| name != "node_modules") =>
+            {
+                change.paths.push(path);
+            }
+            Some(ChangeCategory::Workspace) => {}
+            Some(ChangeCategory::Git) => change.git = true,
+            None => {}
+        }
+    }
+    (change.git || !change.paths.is_empty()).then_some(change)
+}
+
 pub(crate) fn watch_workspace(
     app: tauri::AppHandle,
     root: &Path,
@@ -24,44 +156,30 @@ pub(crate) fn watch_workspace(
     let watched_root = root.to_path_buf();
     let git_dirs = resolve_git_dirs(root);
     let watched_git_dirs = git_dirs.clone();
-    let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
-        let (kind, paths, git_changed) = match result {
-            Ok(event) if !event.need_rescan() => {
-                let kind = match event.kind {
-                    EventKind::Create(_) => "create",
-                    EventKind::Remove(_) => "remove",
-                    EventKind::Modify(_) | EventKind::Any | EventKind::Other => "modify",
-                    EventKind::Access(_) => return,
-                };
-                let mut workspace_paths = Vec::new();
-                let mut git_changed = false;
-                for path in event.paths {
-                    match classify_path(&watched_root, &watched_git_dirs, &path) {
-                        Some(ChangeCategory::Workspace) => workspace_paths.push(path),
-                        Some(ChangeCategory::Git) => git_changed = true,
-                        None => {}
-                    }
+    let (sender, receiver) = mpsc::channel::<Change>();
+    let emitted_root = watched_root.clone();
+    // 監視を終了すると送り手がなくなり、このスレッドも終了する
+    std::thread::Builder::new()
+        .name("fs-changes".into())
+        .spawn(move || {
+            while let Some(batch) = collect(&receiver, BATCH_WINDOW) {
+                if let Some(files) = batch.files(&emitted_root) {
+                    let _ = app.emit("fs:changed", files);
                 }
-                (kind, workspace_paths, git_changed)
+                if batch.git {
+                    let _ = app.emit("git:changed", &emitted_root);
+                }
             }
-            _ => ("rescan", vec![watched_root.clone()], true),
+        })
+        .map_err(|error| error.to_string())?;
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
+        let Some(change) = describe(&watched_root, &watched_git_dirs, result) else {
+            return;
         };
-        if !paths.is_empty() {
-            if matches!(kind, "create" | "remove" | "rescan") {
-                super::files::invalidate_index(&watched_root);
-            }
-            let _ = app.emit(
-                "fs:changed",
-                FileChange {
-                    root: watched_root.clone(),
-                    paths,
-                    kind,
-                },
-            );
+        if change.rescan || (change.structural && !change.paths.is_empty()) {
+            super::files::invalidate_index(&watched_root);
         }
-        if git_changed {
-            let _ = app.emit("git:changed", &watched_root);
-        }
+        let _ = sender.send(change);
     })
     .map_err(|error| error.to_string())?;
     watcher
@@ -156,12 +274,16 @@ fn classify_path(root: &Path, git_dirs: &[PathBuf], path: &Path) -> Option<Chang
 
 fn should_notify(root: &Path, path: &Path) -> bool {
     path.strip_prefix(root).is_ok_and(|relative| {
-        !relative.components().any(|component| {
-            matches!(
-                component.as_os_str().to_str(),
-                Some(".git" | "node_modules")
-            )
-        })
+        let mut components = relative.components().peekable();
+        while let Some(component) = components.next() {
+            match component.as_os_str().to_str() {
+                Some(".git") => return false,
+                // FW5: 配下は伝えず、フォルダー自体は伝える
+                Some("node_modules") if components.peek().is_some() => return false,
+                _ => {}
+            }
+        }
+        true
     })
 }
 
@@ -183,6 +305,89 @@ mod tests {
         ));
         assert!(!should_notify(root, &root.join(".git/index")));
         assert!(!should_notify(root, Path::new("other/file")));
+    }
+
+    fn change(kind: &'static str, paths: &[String]) -> Change {
+        Change {
+            kind: Some(kind),
+            paths: paths.iter().map(PathBuf::from).collect(),
+            ..Change::default()
+        }
+    }
+
+    #[test]
+    fn fw1_merges_repeated_paths_into_one_change() {
+        let (sender, receiver) = mpsc::channel();
+        for _ in 0..20 {
+            sender.send(change("modify", &["/w/a".into()])).unwrap();
+        }
+        sender.send(change("create", &["/w/b".into()])).unwrap();
+        let batch = collect(&receiver, Duration::from_millis(20)).unwrap();
+        let files = batch.files(Path::new("/w")).unwrap();
+        assert_eq!(files.paths, [PathBuf::from("/w/a"), PathBuf::from("/w/b")]);
+        assert_eq!(files.kind, "create");
+        assert!(!batch.git);
+    }
+
+    #[test]
+    fn fw1_replaces_a_large_batch_with_a_rescan() {
+        let mut batch = Batch::default();
+        for index in 0..=BATCH_LIMIT {
+            batch.add(change("create", &[format!("/w/{index}")]));
+        }
+        let files = batch.files(Path::new("/w")).unwrap();
+        assert_eq!(files.kind, "rescan");
+        assert_eq!(files.paths, [PathBuf::from("/w")]);
+    }
+
+    #[test]
+    fn fw1_does_not_wait_longer_while_changes_keep_arriving() {
+        let (sender, receiver) = mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            for index in 0..100 {
+                if sender
+                    .send(change("modify", &[format!("/w/{index}")]))
+                    .is_err()
+                {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        let started = Instant::now();
+        let batch = collect(&receiver, Duration::from_millis(50)).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert!(batch.paths.len() < 100);
+        drop(receiver);
+        writer.join().unwrap();
+    }
+
+    #[test]
+    fn fw1_ends_when_the_watcher_is_dropped() {
+        let (sender, receiver) = mpsc::channel::<Change>();
+        drop(sender);
+        assert!(collect(&receiver, Duration::from_millis(10)).is_none());
+    }
+
+    #[test]
+    fn fw1_treats_a_rename_as_a_structural_change() {
+        let root = Path::new("/w");
+        let renamed = Event::new(EventKind::Modify(ModifyKind::Name(
+            notify::event::RenameMode::Any,
+        )))
+        .add_path(root.join("src/new.ts"));
+        assert!(describe(root, &[], Ok(renamed)).unwrap().structural);
+        let written = Event::new(EventKind::Modify(ModifyKind::Any)).add_path(root.join("a"));
+        assert!(!describe(root, &[], Ok(written)).unwrap().structural);
+    }
+
+    #[test]
+    fn fw5_reports_the_dependency_folder_itself() {
+        let root = Path::new("workspace");
+        assert!(should_notify(root, &root.join("node_modules")));
+        assert!(should_notify(root, &root.join("packages/a/node_modules")));
+        assert!(!should_notify(root, &root.join("node_modules/pkg")));
+        assert!(!should_notify(root, &root.join(".git")));
     }
 
     #[test]
