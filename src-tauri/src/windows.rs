@@ -1,7 +1,7 @@
 //! ウィンドウの作成、指定の受け渡し、メニュー、終了の確認（MW3、MW4）
 
 use crate::core::{i18n::AppLanguage, open_request::OpenRequest};
-use crate::workspaces::Workspaces;
+use crate::workspaces::{without_open_folder, Workspaces};
 use crate::{desktop_menu, AppRecentFolders};
 use tauri::{Emitter, Manager, WebviewWindowBuilder};
 
@@ -97,6 +97,12 @@ pub(crate) fn deliver(app: &tauri::AppHandle, request: OpenRequest) -> Result<()
         return open_window(app, Some(request));
     };
     focus(app, &label);
+    let root = workspace
+        .root
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    let request = without_open_folder(request, root.as_deref());
     if !request.is_empty() {
         workspace
             .pending

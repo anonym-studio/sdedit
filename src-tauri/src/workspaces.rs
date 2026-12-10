@@ -232,6 +232,14 @@ fn route(windows: &[(String, Option<PathBuf>)], request: &OpenRequest) -> Option
     blank()
 }
 
+/// すでに開いているフォルダーは開き直さない（端末を終了しないため）
+pub(crate) fn without_open_folder(mut request: OpenRequest, root: Option<&Path>) -> OpenRequest {
+    if root.is_some() && request.folder.as_deref() == root {
+        request.folder = None;
+    }
+    request
+}
+
 /// コマンドを呼び出したウィンドウの状態。画面から渡された値ではなく、呼び出し元で決まる
 pub(crate) struct Current {
     pub(crate) label: String,
@@ -328,6 +336,18 @@ mod tests {
         assert_eq!(route(&windows(&[("main", Some("/a"))]), &none), None);
         let blank = windows(&[("main", Some("/a")), ("window-2", None)]);
         assert_eq!(route(&blank, &none).as_deref(), Some("window-2"));
+    }
+
+    #[test]
+    fn mw3_the_folder_already_open_in_the_window_is_not_opened_again() {
+        let open = Path::new("/a");
+        let mut request = folder("/a");
+        request.files = file("/a/f").files;
+        let rest = without_open_folder(request, Some(open));
+        assert_eq!(rest, file("/a/f"));
+        assert!(without_open_folder(folder("/a"), Some(open)).is_empty());
+        assert_eq!(without_open_folder(folder("/b"), Some(open)), folder("/b"));
+        assert_eq!(without_open_folder(folder("/a"), None), folder("/a"));
     }
 
     #[test]
