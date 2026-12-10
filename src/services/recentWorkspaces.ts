@@ -1,4 +1,4 @@
-const recentWorkspacesKey = 'sdedit.recentWorkspaces';
+export const recentWorkspacesKey = 'sdedit.recentWorkspaces';
 const MAX_RECENT = 8;
 
 export function readRecentWorkspaces(): string[] {

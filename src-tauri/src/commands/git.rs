@@ -3,14 +3,17 @@ use crate::core::{
     paths::canonicalize,
     trusted_folders,
 };
-use crate::{core::git, Workspace};
+use crate::{
+    core::git,
+    workspaces::{Current, Workspace, Workspaces},
+};
 use std::path::PathBuf;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 fn active_root(workspace: &Workspace) -> Result<PathBuf, String> {
     workspace
-        .0
+        .root
         .lock()
         .map_err(|error| error.to_string())?
         .clone()
@@ -20,9 +23,12 @@ fn active_root(workspace: &Workspace) -> Result<PathBuf, String> {
 const GIT_DISABLED: &str = "Git is disabled until you trust this folder.";
 
 pub(crate) fn trusted_root(workspace: &Workspace) -> Result<PathBuf, String> {
-    let active = workspace.0.lock().map_err(|error| error.to_string())?;
+    let active = workspace.root.lock().map_err(|error| error.to_string())?;
     let root = active.as_ref().ok_or("No workspace is open.")?;
-    let trust = workspace.2.lock().map_err(|error| error.to_string())?;
+    let trust = workspace
+        .git_trust
+        .lock()
+        .map_err(|error| error.to_string())?;
     if trust.as_ref() == Some(root) {
         Ok(root.clone())
     } else {
@@ -33,7 +39,7 @@ pub(crate) fn trusted_root(workspace: &Workspace) -> Result<PathBuf, String> {
 #[tauri::command]
 pub(crate) async fn git_enable(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     lang: State<'_, AppLanguage>,
     root: PathBuf,
 ) -> Result<bool, String> {
@@ -48,20 +54,23 @@ pub(crate) async fn git_enable(
     {
         return Ok(false);
     }
-    let current = workspace.0.lock().map_err(|error| error.to_string())?;
+    let current = workspace.root.lock().map_err(|error| error.to_string())?;
     if current.as_ref() != Some(&root) {
         return Err("The workspace has changed.".into());
     }
-    *workspace.2.lock().map_err(|error| error.to_string())? = Some(root.clone());
+    *workspace
+        .git_trust
+        .lock()
+        .map_err(|error| error.to_string())? = Some(root.clone());
     if let Ok(config_dir) = app.path().app_config_dir() {
         let _ = trusted_folders::add(&config_dir, &root);
     }
-    let _ = app.emit("git:changed", &root);
+    let _ = app.emit_to(workspace.label.as_str(), "git:changed", &root);
     Ok(true)
 }
 
 #[tauri::command]
-pub(crate) fn git_is_enabled(app: tauri::AppHandle, workspace: State<'_, Workspace>) -> bool {
+pub(crate) fn git_is_enabled(app: tauri::AppHandle, workspace: Current) -> bool {
     if trusted_root(&workspace).is_ok() {
         return true;
     }
@@ -73,7 +82,7 @@ pub(crate) fn git_is_enabled(app: tauri::AppHandle, workspace: State<'_, Workspa
         return false;
     };
     if trusted_folders::is_trusted(&config_dir, &root) {
-        if let Ok(mut trust) = workspace.2.lock() {
+        if let Ok(mut trust) = workspace.git_trust.lock() {
             *trust = Some(root);
         }
         return true;
@@ -90,26 +99,29 @@ pub(crate) fn git_list_trusted(app: tauri::AppHandle) -> Result<Vec<PathBuf>, St
 #[tauri::command]
 pub(crate) fn git_revoke_trust(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspaces: State<'_, Workspaces>,
     path: PathBuf,
 ) -> Result<Vec<PathBuf>, String> {
     let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let remaining = trusted_folders::remove(&config_dir, &path)?;
     let target = canonicalize(&path).unwrap_or(path);
-    let mut should_emit = None;
-    if let Ok(mut trust) = workspace.2.lock() {
-        if trust.as_ref() == Some(&target) {
-            should_emit = trust.take();
+    for (label, workspace) in workspaces.all() {
+        let removed = workspace.git_trust.lock().ok().and_then(|mut trust| {
+            if trust.as_ref() == Some(&target) {
+                trust.take()
+            } else {
+                None
+            }
+        });
+        if let Some(root) = removed {
+            let _ = app.emit_to(label.as_str(), "git:changed", &root);
         }
-    }
-    if let Some(root) = should_emit {
-        let _ = app.emit("git:changed", &root);
     }
     Ok(remaining)
 }
 
 #[tauri::command]
-pub(crate) async fn git_status(workspace: State<'_, Workspace>) -> Result<git::GitStatus, String> {
+pub(crate) async fn git_status(workspace: Current) -> Result<git::GitStatus, String> {
     let root = trusted_root(&workspace)?;
     tauri::async_runtime::spawn_blocking(move || git::status(&root))
         .await
@@ -118,7 +130,7 @@ pub(crate) async fn git_status(workspace: State<'_, Workspace>) -> Result<git::G
 
 #[tauri::command]
 pub(crate) async fn git_diff(
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     file_path: PathBuf,
     staged: bool,
     untracked: bool,
@@ -131,7 +143,7 @@ pub(crate) async fn git_diff(
 
 #[tauri::command]
 pub(crate) async fn git_head_content(
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     file_path: PathBuf,
 ) -> Result<Option<String>, String> {
     let root = trusted_root(&workspace)?;
@@ -143,21 +155,22 @@ pub(crate) async fn git_head_content(
 #[tauri::command]
 pub(crate) async fn git_set_staged(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     file_path: PathBuf,
     staged: bool,
 ) -> Result<(), String> {
     let root = trusted_root(&workspace)?;
+    let current = workspace.shared();
+    let label = workspace.label.clone();
     tauri::async_runtime::spawn_blocking(move || {
         {
-            let workspace = app.state::<Workspace>();
-            let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+            let current_root = current.root.lock().map_err(|error| error.to_string())?;
             if current_root.as_ref() != Some(&root) {
                 return Err("The workspace has changed.".into());
             }
         }
         git::set_staged(&root, &file_path, staged)?;
-        let _ = app.emit("git:changed", &root);
+        let _ = app.emit_to(label.as_str(), "git:changed", &root);
         Ok(())
     })
     .await
@@ -167,20 +180,21 @@ pub(crate) async fn git_set_staged(
 #[tauri::command]
 pub(crate) async fn git_set_all_staged(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     staged: bool,
 ) -> Result<(), String> {
     let root = trusted_root(&workspace)?;
+    let current = workspace.shared();
+    let label = workspace.label.clone();
     tauri::async_runtime::spawn_blocking(move || {
         {
-            let workspace = app.state::<Workspace>();
-            let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+            let current_root = current.root.lock().map_err(|error| error.to_string())?;
             if current_root.as_ref() != Some(&root) {
                 return Err("The workspace has changed.".into());
             }
         }
         git::set_all_staged(&root, staged)?;
-        let _ = app.emit("git:changed", &root);
+        let _ = app.emit_to(label.as_str(), "git:changed", &root);
         Ok(())
     })
     .await
@@ -190,20 +204,21 @@ pub(crate) async fn git_set_all_staged(
 #[tauri::command]
 pub(crate) async fn git_commit(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     message: String,
 ) -> Result<(), String> {
     let root = trusted_root(&workspace)?;
+    let current = workspace.shared();
+    let label = workspace.label.clone();
     tauri::async_runtime::spawn_blocking(move || {
         {
-            let workspace = app.state::<Workspace>();
-            let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+            let current_root = current.root.lock().map_err(|error| error.to_string())?;
             if current_root.as_ref() != Some(&root) {
                 return Err("The workspace has changed.".into());
             }
         }
         git::commit(&root, &message)?;
-        let _ = app.emit("git:changed", &root);
+        let _ = app.emit_to(label.as_str(), "git:changed", &root);
         Ok(())
     })
     .await
@@ -213,7 +228,7 @@ pub(crate) async fn git_commit(
 #[tauri::command]
 pub(crate) async fn git_discard(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     lang: State<'_, AppLanguage>,
     file_path: PathBuf,
     untracked: bool,
@@ -237,16 +252,17 @@ pub(crate) async fn git_discard(
     {
         return Ok(false);
     }
+    let current = workspace.shared();
+    let label = workspace.label.clone();
     tauri::async_runtime::spawn_blocking(move || {
         {
-            let workspace = app.state::<Workspace>();
-            let current_root = workspace.0.lock().map_err(|error| error.to_string())?;
+            let current_root = current.root.lock().map_err(|error| error.to_string())?;
             if current_root.as_ref() != Some(&root) {
                 return Err("The workspace has changed.".into());
             }
         }
         git::discard(&root, &file_path, untracked)?;
-        let _ = app.emit("git:changed", &root);
+        let _ = app.emit_to(label.as_str(), "git:changed", &root);
         Ok(true)
     })
     .await
@@ -256,7 +272,7 @@ pub(crate) async fn git_discard(
 #[tauri::command]
 pub(crate) async fn git_pick_comparison_file(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
 ) -> Result<Option<PathBuf>, String> {
     let root = trusted_root(&workspace)?;
     let Some(file) = app
@@ -277,7 +293,7 @@ pub(crate) async fn git_pick_comparison_file(
 
 #[tauri::command]
 pub(crate) async fn git_compare_files(
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     before: PathBuf,
     after: PathBuf,
 ) -> Result<String, String> {

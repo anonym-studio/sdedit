@@ -43,6 +43,8 @@ export type TerminalShortcutHandling = 'never' | 'mac' | 'always' | 'setting';
 // localized by the same IDs in displayLanguage.ts.
 export const paletteCommands = [
   { id: 'open-folder', category: 'file', availability: 'global' },
+  { id: 'new-window', category: 'file', availability: 'global', mac: 'Meta+Shift+KeyN', other: 'Control+Shift+KeyN', terminal: 'mac' },
+  { id: 'open-folder-new-window', category: 'file', availability: 'global' },
   { id: 'settings', category: 'file', availability: 'global' },
   { id: 'restore-closed-tab', category: 'file', availability: 'global' },
   { id: 'toggle-status-bar', category: 'view', availability: 'global' },
@@ -378,6 +380,15 @@ function writeShortcutOverridesV2(overrides: Record<string, string | null>) {
 }
 
 export function getShortcutRevision() { return shortcutRevision; }
+
+// 割り当ては使うたびに読むため、ほかのウィンドウの変更は表示の更新だけを知らせる
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('storage', event => {
+    if (event.key !== SHORTCUTS_KEY && event.key !== SHORTCUTS_KEY_V2) return;
+    shortcutRevision += 1;
+    for (const listener of shortcutListeners) listener();
+  });
+}
 
 export function getEffectiveShortcut(id: AppCommandId, mac: boolean): string | null {
   const overrides = readShortcutOverridesV2(mac);

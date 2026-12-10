@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Desktop events and title bar dragging in the main window.",
-  "windows": ["main"],
+  "description": "Desktop events and title bar dragging in every sdedit window.",
+  "windows": ["main", "window-*"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
 }

@@ -151,6 +151,7 @@ fn describe(root: &Path, git_dirs: &[PathBuf], result: notify::Result<Event>) ->
 
 pub(crate) fn watch_workspace(
     app: tauri::AppHandle,
+    window: String,
     root: &Path,
 ) -> Result<RecommendedWatcher, String> {
     let watched_root = root.to_path_buf();
@@ -164,10 +165,10 @@ pub(crate) fn watch_workspace(
         .spawn(move || {
             while let Some(batch) = collect(&receiver, BATCH_WINDOW) {
                 if let Some(files) = batch.files(&emitted_root) {
-                    let _ = app.emit("fs:changed", files);
+                    let _ = app.emit_to(window.as_str(), "fs:changed", files);
                 }
                 if batch.git {
-                    let _ = app.emit("git:changed", &emitted_root);
+                    let _ = app.emit_to(window.as_str(), "git:changed", &emitted_root);
                 }
             }
         })

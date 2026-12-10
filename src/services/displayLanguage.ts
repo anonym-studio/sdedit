@@ -3,6 +3,8 @@ import { getSettings, subscribeSettings } from './settings';
 
 const english = {
   'open-folder': 'Open Folder…',
+  'new-window': 'New Window',
+  'open-folder-new-window': 'Open Folder in New Window…',
   'new-file': 'New Untitled File',
   settings: 'Settings',
   'quick-open': 'Quick Open…',
@@ -414,6 +416,8 @@ export type DisplayLabelKey = keyof typeof english;
 
 const japanese: Record<DisplayLabelKey, string> = {
   'open-folder': 'フォルダーを開く…',
+  'new-window': '新しいウィンドウ',
+  'open-folder-new-window': 'フォルダーを新しいウィンドウで開く…',
   'new-file': '無題の新規ファイル',
   settings: '設定',
   'quick-open': 'ファイルをすばやく開く…',

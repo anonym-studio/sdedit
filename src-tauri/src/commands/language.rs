@@ -1,15 +1,12 @@
 use crate::{
     core::language_project::{snapshot, LanguageProject},
-    Workspace,
+    workspaces::Current,
 };
-use tauri::State;
 
 #[tauri::command]
-pub(crate) async fn language_project(
-    workspace: State<'_, Workspace>,
-) -> Result<LanguageProject, String> {
+pub(crate) async fn language_project(workspace: Current) -> Result<LanguageProject, String> {
     let root = workspace
-        .0
+        .root
         .lock()
         .map_err(|error| error.to_string())?
         .clone()

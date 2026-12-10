@@ -107,7 +107,9 @@ test('palette command definitions have unique IDs and platform defaults (KB1)', 
   const ids = paletteCommands.map(command => command.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(ids[0], 'open-folder');
-  assert.equal(paletteCommands.filter(command => command.availability === 'global').length, 19);
+  assert.equal(paletteCommands.filter(command => command.availability === 'global').length, 21);
+  assert.equal(getDefaultShortcut('new-window', true), 'Meta+Shift+KeyN');
+  assert.equal(getDefaultShortcut('new-window', false), 'Control+Shift+KeyN');
   assert.equal(getDefaultShortcut('save-as', true), 'Meta+Shift+KeyS');
   assert.equal(getDefaultShortcut('go-to-line', true), 'Control+KeyG');
   assert.equal(getDefaultShortcut('terminal-find', false), null);

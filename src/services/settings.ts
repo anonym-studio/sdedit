@@ -226,6 +226,22 @@ export function saveSettings(value: unknown) {
   for (const listener of listeners) listener();
 }
 
+/** ほかのウィンドウが保存した設定を取り込む。保存し直さない */
+export function applyStoredSettings(raw: string | null) {
+  try {
+    settings = raw ? checkedSettings(JSON.parse(raw)) : defaults;
+  } catch {
+    return;
+  }
+  for (const listener of listeners) listener();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('storage', event => {
+    if (event.key === settingsKey) applyStoredSettings(event.newValue);
+  });
+}
+
 export function updateSettings(patch: Partial<Settings>) {
   saveSettings({ ...settings, ...patch });
 }

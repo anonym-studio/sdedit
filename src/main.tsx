@@ -15,7 +15,7 @@ import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitStatus } from './services/gitService';
-import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
+import { readRecentWorkspaces, recentWorkspacesKey, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceWorksets, type OpenFileTarget, type OpenRequest } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
 import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchPaletteCommandShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
@@ -226,8 +226,12 @@ function App() {
         if (!workspace.current || await workspace.current.confirmClose()) {
           workspace.current?.persistLayout();
           await invoke('exit_workspace');
+        } else {
+          // アプリの終了の途中でやめた場合は、ほかのウィンドウも閉じない
+          await invoke('cancel_window_close');
         }
       } catch (error) {
+        void invoke('cancel_window_close').catch(() => undefined);
         if (!disposed) setError(errorMessage(error));
       } finally {
         closing = false;
@@ -238,6 +242,15 @@ function App() {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
     };
+  }, []);
+
+  // 最近のフォルダーは、ほかのウィンドウの追加も表示する
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === recentWorkspacesKey) setRecentFolders(readRecentWorkspaces());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   useEffect(() => {
@@ -500,6 +513,9 @@ function App() {
       return;
     }
     if (id === 'open-folder') { if (!choosing) void chooseFolder(); }
+    else if (id === 'new-window' || id === 'open-folder-new-window') {
+      void invoke(id.replaceAll('-', '_')).catch(error => setError(errorMessage(error)));
+    }
     else if (id === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
     else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
     else if (id === 'toggle-explorer') { if (root) setSidebar(value => !value); }

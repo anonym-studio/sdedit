@@ -36,6 +36,14 @@ pub fn confirm_exit_workspace(ja: bool) -> &'static str {
     }
 }
 
+pub fn confirm_close_window(ja: bool) -> &'static str {
+    if ja {
+        "実行中の端末を閉じてこのウィンドウを閉じますか？"
+    } else {
+        "Close running terminals and close this window?"
+    }
+}
+
 pub fn confirm_terminal_close(ja: bool) -> &'static str {
     if ja {
         "この実行中の端末を閉じますか？"

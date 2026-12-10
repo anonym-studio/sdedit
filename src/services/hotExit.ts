@@ -9,45 +9,59 @@ export type HotExitDraft = {
 
 export type SaveHotExitResult = 'saved' | 'too_large' | 'evicted' | 'storage_error';
 
-const STORAGE_KEY = 'sdedit.hotExit.v1';
+// 複数のウィンドウが互いの退避を上書きしないように、ファイルごとに別のキーへ保存する
+const LEGACY_KEY = 'sdedit.hotExit.v1';
+const KEY_PREFIX = 'sdedit.hotExit.v2:';
 export const MAX_HOT_EXIT_BYTES = 512 * 1024;
 export const MAX_HOT_EXIT_DRAFTS = 20;
 
-function readStore(): Record<string, HotExitDraft> {
+const draftKey = (filePath: string) => `${KEY_PREFIX}${filePath}`;
+
+function parseDraft(raw: string | null): HotExitDraft | undefined {
+  if (!raw) return undefined;
   try {
-    if (typeof localStorage === 'undefined') return {};
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return parsed as Record<string, HotExitDraft>;
+    const entry = JSON.parse(raw);
+    return typeof entry?.content === 'string' && typeof entry.baseRevision === 'string' ? entry : undefined;
   } catch {
-    return {};
+    return undefined;
   }
 }
 
-function writeStore(store: Record<string, HotExitDraft>): boolean {
+/** `v0.1.4` までの1つのキーを、ファイルごとのキーへ移す。保存できない場合は元を残す */
+function migrate() {
   try {
-    if (typeof localStorage === 'undefined') return false;
-    const keys = Object.keys(store);
-    if (!keys.length) {
-      localStorage.removeItem(STORAGE_KEY);
-      return true;
+    const raw = localStorage.getItem(LEGACY_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    for (const [filePath, entry] of Object.entries(parsed ?? {})) {
+      if (localStorage.getItem(draftKey(filePath)) === null) {
+        localStorage.setItem(draftKey(filePath), JSON.stringify(entry));
+      }
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-    return true;
+    localStorage.removeItem(LEGACY_KEY);
   } catch {
-    // ストレージ容量超過時は既存の保存を壊さず無視する
-    return false;
+    // 読み出しと保存の失敗では、元の退避を残す
   }
+}
+
+function evictOldest(keep: string): boolean {
+  const drafts: { key: string; updatedAt: number }[] = [];
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith(KEY_PREFIX) || key === keep) continue;
+    drafts.push({ key, updatedAt: parseDraft(localStorage.getItem(key))?.updatedAt ?? 0 });
+  }
+  const excess = drafts.length + 1 - MAX_HOT_EXIT_DRAFTS;
+  if (excess <= 0) return false;
+  drafts.sort((a, b) => a.updatedAt - b.updatedAt);
+  for (const { key } of drafts.slice(0, excess)) localStorage.removeItem(key);
+  return true;
 }
 
 export function readHotExitDraft(filePath: string): HotExitDraft | undefined {
-  const entry = readStore()[filePath];
-  if (!entry || typeof entry.content !== 'string' || typeof entry.baseRevision !== 'string') {
-    return undefined;
-  }
-  return entry;
+  if (typeof localStorage === 'undefined') return undefined;
+  migrate();
+  return parseDraft(localStorage.getItem(draftKey(filePath)));
 }
 
 export function saveHotExitDraft(
@@ -57,31 +71,34 @@ export function saveHotExitDraft(
   untitled = false,
 ): SaveHotExitResult {
   if (content.length > MAX_HOT_EXIT_BYTES) return 'too_large';
-  const store = readStore();
-  store[filePath] = untitled
-    ? { content, baseRevision, updatedAt: Date.now(), untitled: true }
-    : { content, baseRevision, updatedAt: Date.now() };
-  const entries = Object.entries(store);
-  if (entries.length > MAX_HOT_EXIT_DRAFTS) {
-    entries.sort((a, b) => (b[1].updatedAt ?? 0) - (a[1].updatedAt ?? 0));
-    const trimmed = Object.fromEntries(entries.slice(0, MAX_HOT_EXIT_DRAFTS));
-    return writeStore(trimmed) ? 'evicted' : 'storage_error';
+  if (typeof localStorage === 'undefined') return 'storage_error';
+  migrate();
+  const entry: HotExitDraft = { content, baseRevision, updatedAt: Date.now() };
+  if (untitled) entry.untitled = true;
+  try {
+    // ストレージ容量超過時は、前の退避が残る
+    localStorage.setItem(draftKey(filePath), JSON.stringify(entry));
+  } catch {
+    return 'storage_error';
   }
-  return writeStore(store) ? 'saved' : 'storage_error';
+  return evictOldest(draftKey(filePath)) ? 'evicted' : 'saved';
 }
 
 export function clearHotExitDraft(filePath: string) {
-  const store = readStore();
-  if (!(filePath in store)) return;
-  delete store[filePath];
-  writeStore(store);
+  if (typeof localStorage === 'undefined') return;
+  migrate();
+  localStorage.removeItem(draftKey(filePath));
 }
 
 export function renameHotExitDraft(oldPath: string, newPath: string) {
-  if (oldPath === newPath) return;
-  const store = readStore();
-  if (!(oldPath in store)) return;
-  store[newPath] = store[oldPath];
-  delete store[oldPath];
-  writeStore(store);
+  if (oldPath === newPath || typeof localStorage === 'undefined') return;
+  migrate();
+  const raw = localStorage.getItem(draftKey(oldPath));
+  if (raw === null) return;
+  try {
+    localStorage.setItem(draftKey(newPath), raw);
+    localStorage.removeItem(draftKey(oldPath));
+  } catch {
+    // 保存できない場合は、元の名前で残す
+  }
 }
