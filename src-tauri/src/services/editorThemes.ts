@@ -1,0 +1,493 @@
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import type { Extension } from '@codemirror/state';
+import { EditorView, highlightWhitespace } from '@codemirror/view';
+import { tags } from '@lezer/highlight';
+import type { CodeTheme, TerminalThemeName } from './settings';
+
+type EditorPalette = {
+  dark: boolean;
+  background: string;
+  foreground: string;
+  gutterBg: string;
+  gutterColor: string;
+  gutterBorder: string;
+  activeLine: string;
+  selection: string;
+  cursor: string;
+  keyword: string;
+  string: string;
+  number: string;
+  type: string;
+  func: string;
+  comment: string;
+  heading: string;
+  link: string;
+  invalid: string;
+  scrollbarThumb: string;
+  scrollbarThumbHover: string;
+  scrollbarThumbActive: string;
+};
+
+export const editorPalettes: Record<CodeTheme, EditorPalette> = {
+  abyss: {
+    dark: true,
+    background: '#18191e',
+    foreground: '#e7e6ef',
+    gutterBg: '#18191e',
+    gutterColor: '#7f7d8f',
+    gutterBorder: '#303139',
+    activeLine: '#252631',
+    selection: '#403952',
+    cursor: '#c5b7ff',
+    keyword: '#c5b7ff',
+    string: '#afd7a8',
+    number: '#f2bf95',
+    type: '#f0d795',
+    func: '#a9c9fa',
+    comment: '#9794a7',
+    heading: '#d4caff',
+    link: '#a9c9fa',
+    invalid: '#ffbcac',
+    scrollbarThumb: '#9794a76b',
+    scrollbarThumbHover: '#9794a7c2',
+    scrollbarThumbActive: '#9794a7eb',
+  },
+  light: {
+    dark: false,
+    background: '#ffffff',
+    foreground: '#232430',
+    gutterBg: '#f6f7fb',
+    gutterColor: '#84869a',
+    gutterBorder: '#e2e4ec',
+    activeLine: '#f0f2f9',
+    selection: '#d5daf5',
+    cursor: '#5243b8',
+    keyword: '#6938c7',
+    string: '#2a7a3e',
+    number: '#b3541e',
+    type: '#8a6200',
+    func: '#1f5ec4',
+    comment: '#7b7f92',
+    heading: '#4a2fb3',
+    link: '#1f5ec4',
+    invalid: '#c43b3b',
+    scrollbarThumb: '#65687b66',
+    scrollbarThumbHover: '#65687bc2',
+    scrollbarThumbActive: '#65687beb',
+  },
+  nord: {
+    dark: true,
+    background: '#242933',
+    foreground: '#e5e9f0',
+    gutterBg: '#242933',
+    gutterColor: '#7b88a1',
+    gutterBorder: '#353d4c',
+    activeLine: '#2e3440',
+    selection: '#434c5e',
+    cursor: '#88c0d0',
+    keyword: '#81a1c1',
+    string: '#a3be8c',
+    number: '#b48ead',
+    type: '#8fbcbb',
+    func: '#88c0d0',
+    comment: '#7b88a1',
+    heading: '#88c0d0',
+    link: '#88c0d0',
+    invalid: '#bf616a',
+    scrollbarThumb: '#7b88a170',
+    scrollbarThumbHover: '#9aa6bdcc',
+    scrollbarThumbActive: '#b8c3d6eb',
+  },
+  monokai: {
+    dark: true,
+    background: '#1e1f1c',
+    foreground: '#f8f8f2',
+    gutterBg: '#1e1f1c',
+    gutterColor: '#75715e',
+    gutterBorder: '#34352f',
+    activeLine: '#2c2d27',
+    selection: '#49483e',
+    cursor: '#f8f8f0',
+    keyword: '#f92672',
+    string: '#e6db74',
+    number: '#ae81ff',
+    type: '#66d9ef',
+    func: '#a6e22e',
+    comment: '#8b8878',
+    heading: '#a6e22e',
+    link: '#66d9ef',
+    invalid: '#fd5ff1',
+    scrollbarThumb: '#8b887870',
+    scrollbarThumbHover: '#a8a493cc',
+    scrollbarThumbActive: '#c5c1afeb',
+  },
+  'solarized-dark': {
+    dark: true,
+    background: '#002b36',
+    foreground: '#93a1a1',
+    gutterBg: '#002b36',
+    gutterColor: '#586e75',
+    gutterBorder: '#073642',
+    activeLine: '#073642',
+    selection: '#144957',
+    cursor: '#2aa198',
+    keyword: '#859900',
+    string: '#2aa198',
+    number: '#d33682',
+    type: '#b58900',
+    func: '#268bd2',
+    comment: '#657b83',
+    heading: '#268bd2',
+    link: '#2aa198',
+    invalid: '#dc322f',
+    scrollbarThumb: '#657b8375',
+    scrollbarThumbHover: '#839496cc',
+    scrollbarThumbActive: '#93a1a1eb',
+  },
+  'catppuccin-frappe': {
+    dark: true,
+    background: '#303446',
+    foreground: '#c6d0f5',
+    gutterBg: '#303446',
+    gutterColor: '#737994',
+    gutterBorder: '#414559',
+    activeLine: '#3a3e52',
+    selection: '#51576d',
+    cursor: '#f2d5cf',
+    keyword: '#ca9ee6',
+    string: '#a6d189',
+    number: '#ef9f76',
+    type: '#e5c890',
+    func: '#8caaee',
+    comment: '#949cbb',
+    heading: '#babbf1',
+    link: '#8caaee',
+    invalid: '#e78284',
+    scrollbarThumb: '#73799470',
+    scrollbarThumbHover: '#737994c2',
+    scrollbarThumbActive: '#737994eb',
+  },
+  'one-dark': {
+    dark: true,
+    background: '#282c34',
+    foreground: '#abb2bf',
+    gutterBg: '#282c34',
+    gutterColor: '#636d83',
+    gutterBorder: '#353b45',
+    activeLine: '#2c313c',
+    selection: '#3e4451',
+    cursor: '#528bff',
+    keyword: '#c678dd',
+    string: '#98c379',
+    number: '#d19a66',
+    type: '#e5c07b',
+    func: '#61afef',
+    comment: '#7f848e',
+    heading: '#e06c75',
+    link: '#61afef',
+    invalid: '#e06c75',
+    scrollbarThumb: '#636d8370',
+    scrollbarThumbHover: '#636d83c2',
+    scrollbarThumbActive: '#636d83eb',
+  },
+  'everforest-dark': {
+    dark: true,
+    background: '#2d353b',
+    foreground: '#d3c6aa',
+    gutterBg: '#2d353b',
+    gutterColor: '#7a8478',
+    gutterBorder: '#3d484d',
+    activeLine: '#343f44',
+    selection: '#543a48',
+    cursor: '#d3c6aa',
+    keyword: '#e67e80',
+    string: '#83c092',
+    number: '#d699b6',
+    type: '#dbbc7f',
+    func: '#a7c080',
+    comment: '#859289',
+    heading: '#e69875',
+    link: '#7fbbb3',
+    invalid: '#e67e80',
+    scrollbarThumb: '#7a847870',
+    scrollbarThumbHover: '#7a8478c2',
+    scrollbarThumbActive: '#7a8478eb',
+  },
+  'gruvbox-material-dark': {
+    dark: true,
+    background: '#282828',
+    foreground: '#d4be98',
+    gutterBg: '#282828',
+    gutterColor: '#7c6f64',
+    gutterBorder: '#3c3836',
+    activeLine: '#32302f',
+    selection: '#45403d',
+    cursor: '#d4be98',
+    keyword: '#ea6962',
+    string: '#89b482',
+    number: '#d3869b',
+    type: '#d8a657',
+    func: '#a9b665',
+    comment: '#928374',
+    heading: '#e78a4e',
+    link: '#7daea3',
+    invalid: '#ea6962',
+    scrollbarThumb: '#7c6f6470',
+    scrollbarThumbHover: '#7c6f64c2',
+    scrollbarThumbActive: '#7c6f64eb',
+  },
+  'solarized-light': {
+    dark: false,
+    background: '#fdf6e3',
+    foreground: '#586e75',
+    gutterBg: '#fdf6e3',
+    gutterColor: '#93a1a1',
+    gutterBorder: '#eee8d5',
+    activeLine: '#f5eedb',
+    selection: '#e0dbc6',
+    cursor: '#268bd2',
+    keyword: '#859900',
+    string: '#2aa198',
+    number: '#d33682',
+    type: '#b58900',
+    func: '#268bd2',
+    comment: '#93a1a1',
+    heading: '#cb4b16',
+    link: '#268bd2',
+    invalid: '#dc322f',
+    scrollbarThumb: '#93a1a170',
+    scrollbarThumbHover: '#93a1a1c2',
+    scrollbarThumbActive: '#93a1a1eb',
+  },
+  'rose-pine-dawn': {
+    dark: false,
+    background: '#faf4ed',
+    foreground: '#464261',
+    gutterBg: '#faf4ed',
+    gutterColor: '#9893a5',
+    gutterBorder: '#f2e9e1',
+    activeLine: '#f4ede8',
+    selection: '#dfdad9',
+    cursor: '#575279',
+    keyword: '#286983',
+    string: '#ea9d34',
+    number: '#d7827e',
+    type: '#56949f',
+    func: '#d7827e',
+    comment: '#9893a5',
+    heading: '#907aa9',
+    link: '#907aa9',
+    invalid: '#b4637a',
+    scrollbarThumb: '#9893a570',
+    scrollbarThumbHover: '#9893a5c2',
+    scrollbarThumbActive: '#9893a5eb',
+  },
+};
+
+export function createEditorAppearance(options: {
+  theme: CodeTheme;
+  fontSize: number;
+  fontFamily: string;
+  wordWrap: boolean;
+  renderWhitespace?: boolean;
+}): Extension {
+  const palette = editorPalettes[options.theme] ?? editorPalettes.abyss;
+  const fontFamily = options.fontFamily || 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
+  const baseTheme = EditorView.theme({
+    '&': {
+      height: '100%',
+      fontSize: `${options.fontSize}px`,
+      color: palette.foreground,
+      backgroundColor: palette.background,
+    },
+    '.cm-content': {
+      fontFamily,
+      lineHeight: '1.55',
+      paddingBlock: '6px',
+    },
+    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: palette.activeLine },
+    // Bracket colors follow the editor scheme, not the UI theme. style.css holds the ones for dark backgrounds.
+    ...(palette.dark ? {} : {
+      '.cm-bracket-0': { color: '#b45309' },
+      '.cm-bracket-1': { color: '#0369a1' },
+      '.cm-bracket-2': { color: '#7e22ce' },
+      '.cm-bracket-3': { color: '#be123c' },
+    }),
+    '.cm-cursor': { borderLeftColor: palette.cursor },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: palette.selection },
+    '.cm-scroller': {
+      overflow: 'auto',
+      fontFamily,
+      '--scrollbar-thumb': palette.scrollbarThumb,
+      '--scrollbar-thumb-hover': palette.scrollbarThumbHover,
+      '--scrollbar-thumb-active': palette.scrollbarThumbActive,
+    },
+    '.cm-gutters': {
+      backgroundColor: palette.gutterBg,
+      color: palette.gutterColor,
+      borderRight: `1px solid ${palette.gutterBorder}`,
+    },
+  }, { dark: palette.dark });
+
+  const highlight = HighlightStyle.define([
+    { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: palette.keyword },
+    { tag: [tags.string, tags.regexp], color: palette.string },
+    { tag: [tags.number, tags.bool, tags.null, tags.atom], color: palette.number },
+    { tag: [tags.typeName, tags.className], color: palette.type },
+    { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: palette.func },
+    { tag: [tags.comment, tags.meta, tags.processingInstruction], color: palette.comment },
+    { tag: tags.heading, color: palette.heading, fontWeight: 'bold' },
+    { tag: tags.link, color: palette.link, textDecoration: 'underline' },
+    { tag: tags.emphasis, fontStyle: 'italic' },
+    { tag: tags.strong, fontWeight: 'bold' },
+    { tag: tags.strikethrough, textDecoration: 'line-through' },
+    { tag: tags.invalid, color: palette.invalid },
+  ]);
+
+  return [
+    baseTheme,
+    syntaxHighlighting(highlight),
+    ...(options.wordWrap ? [EditorView.lineWrapping] : []),
+    ...(options.renderWhitespace ? [highlightWhitespace()] : []),
+  ];
+}
+
+type AnsiColor = 'black' | 'red' | 'green' | 'yellow' | 'blue' | 'magenta' | 'cyan' | 'white';
+type TerminalPalette = Partial<Record<AnsiColor | `bright${Capitalize<AnsiColor>}`, string>> & {
+  background: string;
+  foreground: string;
+  cursor: string;
+  selectionBackground: string;
+  scrollbarSliderBackground: string;
+  scrollbarSliderHoverBackground: string;
+  scrollbarSliderActiveBackground: string;
+  overviewRulerBorder: string;
+};
+
+// Color values of the schemes added in v0.1.4 come from their published palettes (see docs/third_party_themes.md).
+// The themes without the 16 ANSI colors keep the xterm.js defaults.
+export const terminalThemes: Record<TerminalThemeName, TerminalPalette> = {
+  dark: {
+    background: '#18191e',
+    foreground: '#dedee8',
+    cursor: '#c5b7ff',
+    selectionBackground: '#514665',
+    scrollbarSliderBackground: '#a4a2b36b',
+    scrollbarSliderHoverBackground: '#a4a2b3c2',
+    scrollbarSliderActiveBackground: '#a4a2b3eb',
+    overviewRulerBorder: 'transparent',
+  },
+  light: {
+    background: '#f5f5fa',
+    foreground: '#242434',
+    cursor: '#494072',
+    selectionBackground: '#d4c9f2',
+    scrollbarSliderBackground: '#65687b66',
+    scrollbarSliderHoverBackground: '#65687bc2',
+    scrollbarSliderActiveBackground: '#65687beb',
+    overviewRulerBorder: 'transparent',
+  },
+  nord: {
+    background: '#242933',
+    foreground: '#e5e9f0',
+    cursor: '#88c0d0',
+    selectionBackground: '#434c5e',
+    scrollbarSliderBackground: '#7b88a170',
+    scrollbarSliderHoverBackground: '#9aa6bdcc',
+    scrollbarSliderActiveBackground: '#b8c3d6eb',
+    overviewRulerBorder: 'transparent',
+  },
+  monokai: {
+    background: '#1e1f1c',
+    foreground: '#f8f8f2',
+    cursor: '#a6e22e',
+    selectionBackground: '#49483e',
+    scrollbarSliderBackground: '#8b887870',
+    scrollbarSliderHoverBackground: '#a8a493cc',
+    scrollbarSliderActiveBackground: '#c5c1afeb',
+    overviewRulerBorder: 'transparent',
+  },
+  'solarized-dark': {
+    background: '#002b36',
+    foreground: '#93a1a1',
+    cursor: '#2aa198',
+    selectionBackground: '#144957',
+    scrollbarSliderBackground: '#657b8375',
+    scrollbarSliderHoverBackground: '#839496cc',
+    scrollbarSliderActiveBackground: '#93a1a1eb',
+    overviewRulerBorder: 'transparent',
+  },
+  'catppuccin-frappe': {
+    background: '#303446',
+    foreground: '#c6d0f5',
+    cursor: '#f2d5cf',
+    selectionBackground: '#51576d',
+    scrollbarSliderBackground: '#949cbb70',
+    scrollbarSliderHoverBackground: '#949cbbc2',
+    scrollbarSliderActiveBackground: '#949cbbeb',
+    overviewRulerBorder: 'transparent',
+    black: '#51576d', red: '#e78284', green: '#a6d189', yellow: '#e5c890', blue: '#8caaee', magenta: '#f4b8e4', cyan: '#81c8be', white: '#a5adce',
+    brightBlack: '#626880', brightRed: '#e67172', brightGreen: '#8ec772', brightYellow: '#d9ba73', brightBlue: '#7b9ef0', brightMagenta: '#f2a4db', brightCyan: '#5abfb5', brightWhite: '#b5bfe2',
+  },
+  'one-dark': {
+    background: '#282c34',
+    foreground: '#abb2bf',
+    cursor: '#528bff',
+    selectionBackground: '#3e4451',
+    scrollbarSliderBackground: '#7f848e70',
+    scrollbarSliderHoverBackground: '#7f848ec2',
+    scrollbarSliderActiveBackground: '#7f848eeb',
+    overviewRulerBorder: 'transparent',
+    black: '#3f4451', red: '#e06c75', green: '#98c379', yellow: '#e5c07b', blue: '#61afef', magenta: '#c678dd', cyan: '#56b6c2', white: '#abb2bf',
+    brightBlack: '#828997', brightRed: '#e06c75', brightGreen: '#98c379', brightYellow: '#e5c07b', brightBlue: '#61afef', brightMagenta: '#c678dd', brightCyan: '#56b6c2', brightWhite: '#ffffff',
+  },
+  'everforest-dark': {
+    background: '#2d353b',
+    foreground: '#d3c6aa',
+    cursor: '#d3c6aa',
+    selectionBackground: '#543a48',
+    scrollbarSliderBackground: '#85928970',
+    scrollbarSliderHoverBackground: '#859289c2',
+    scrollbarSliderActiveBackground: '#859289eb',
+    overviewRulerBorder: 'transparent',
+    black: '#475258', red: '#e67e80', green: '#a7c080', yellow: '#dbbc7f', blue: '#7fbbb3', magenta: '#d699b6', cyan: '#83c092', white: '#d3c6aa',
+    brightBlack: '#859289', brightRed: '#e67e80', brightGreen: '#a7c080', brightYellow: '#dbbc7f', brightBlue: '#7fbbb3', brightMagenta: '#d699b6', brightCyan: '#83c092', brightWhite: '#e4dac2',
+  },
+  'gruvbox-material-dark': {
+    background: '#282828',
+    foreground: '#d4be98',
+    cursor: '#d4be98',
+    selectionBackground: '#45403d',
+    scrollbarSliderBackground: '#92837470',
+    scrollbarSliderHoverBackground: '#928374c2',
+    scrollbarSliderActiveBackground: '#928374eb',
+    overviewRulerBorder: 'transparent',
+    black: '#45403d', red: '#ea6962', green: '#a9b665', yellow: '#d8a657', blue: '#7daea3', magenta: '#d3869b', cyan: '#89b482', white: '#d4be98',
+    brightBlack: '#928374', brightRed: '#ea6962', brightGreen: '#a9b665', brightYellow: '#d8a657', brightBlue: '#7daea3', brightMagenta: '#d3869b', brightCyan: '#89b482', brightWhite: '#ddc7a1',
+  },
+  'solarized-light': {
+    background: '#fdf6e3',
+    foreground: '#586e75',
+    cursor: '#268bd2',
+    selectionBackground: '#e0dbc6',
+    scrollbarSliderBackground: '#93a1a170',
+    scrollbarSliderHoverBackground: '#93a1a1c2',
+    scrollbarSliderActiveBackground: '#93a1a1eb',
+    overviewRulerBorder: 'transparent',
+    black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900', blue: '#268bd2', magenta: '#d33682', cyan: '#2aa198', white: '#eee8d5',
+    brightBlack: '#002b36', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83', brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
+  },
+  'rose-pine-dawn': {
+    background: '#faf4ed',
+    foreground: '#464261',
+    cursor: '#575279',
+    selectionBackground: '#dfdad9',
+    scrollbarSliderBackground: '#9893a570',
+    scrollbarSliderHoverBackground: '#9893a5c2',
+    scrollbarSliderActiveBackground: '#9893a5eb',
+    overviewRulerBorder: 'transparent',
+    black: '#f2e9e1', red: '#b4637a', green: '#286983', yellow: '#ea9d34', blue: '#56949f', magenta: '#907aa9', cyan: '#d7827e', white: '#464261',
+    brightBlack: '#9893a5', brightRed: '#b4637a', brightGreen: '#286983', brightYellow: '#ea9d34', brightBlue: '#56949f', brightMagenta: '#907aa9', brightCyan: '#d7827e', brightWhite: '#464261',
+  },
+};

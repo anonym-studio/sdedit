@@ -64,3 +64,10 @@ test('MW2: settings saved in another window are applied without writing them bac
   assert.equal(settings.getSettings().fontSize, 19);
   stop();
 });
+
+test('SE1: reopening the previous windows is on unless the setting turns it off', () => {
+  const base = { fontSize: 14, scrollback: 1000 };
+  assert.equal(settings.checkedSettings(base).restoreWindows, true);
+  assert.equal(settings.checkedSettings({ ...base, restoreWindows: false }).restoreWindows, false);
+  assert.throws(() => settings.checkedSettings({ ...base, restoreWindows: 1 }), /restoreWindows/);
+});

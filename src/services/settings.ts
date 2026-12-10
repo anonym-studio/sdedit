@@ -45,6 +45,7 @@ export type Settings = {
   language: 'en' | 'ja';
   terminalPaneShortcuts: boolean;
   terminalControlEnabled: boolean;
+  restoreWindows: boolean;
 };
 
 const defaults: Settings = {
@@ -69,6 +70,7 @@ const defaults: Settings = {
   language: 'en',
   terminalPaneShortcuts: true,
   terminalControlEnabled: true,
+  restoreWindows: true,
 };
 
 function checkFontFamily(value: unknown, label: string): string {
@@ -168,6 +170,10 @@ export function checkedSettings(value: unknown): Settings {
   if (typeof terminalPaneShortcuts !== 'boolean') {
     throw new Error('terminalPaneShortcuts must be true or false.');
   }
+  const restoreWindows = 'restoreWindows' in record ? record.restoreWindows : defaults.restoreWindows;
+  if (typeof restoreWindows !== 'boolean') {
+    throw new Error('restoreWindows must be true or false.');
+  }
   const terminalControlEnabled = 'terminalControlEnabled' in record ? record.terminalControlEnabled : defaults.terminalControlEnabled;
   if (typeof terminalControlEnabled !== 'boolean') {
     throw new Error('terminalControlEnabled must be true or false.');
@@ -194,6 +200,7 @@ export function checkedSettings(value: unknown): Settings {
     language,
     terminalPaneShortcuts,
     terminalControlEnabled,
+    restoreWindows,
   };
 }
 

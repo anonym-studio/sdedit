@@ -174,6 +174,7 @@ function App() {
       if (window.__TAURI__) {
         void invoke('set_display_language', { language: settings.language }).catch(() => undefined);
         void invoke('set_terminal_control_enabled', { enabled: settings.terminalControlEnabled }).catch(() => undefined);
+        void invoke('set_restore_windows', { enabled: settings.restoreWindows }).catch(() => undefined);
       }
     };
     applyTheme();

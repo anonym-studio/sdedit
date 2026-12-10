@@ -84,6 +84,9 @@ fn activate_workspace(
             .map_err(|error| error.to_string())? = Some(control);
     }
     windows::set_title(app, &workspace.label, &root);
+    // 保存で読むロックを先に放す
+    drop((active_root, active_watcher, git_trust));
+    windows::schedule_session_save(app);
     Ok(Some(root))
 }
 
@@ -147,7 +150,13 @@ fn release_external_file(workspace: Current, path: PathBuf) -> Result<(), String
 
 #[tauri::command]
 async fn new_window(app: tauri::AppHandle) -> Result<(), String> {
-    windows::open_window(&app, None)
+    windows::open_window(&app, None).map(|_| ())
+}
+
+#[tauri::command]
+fn set_restore_windows(app: tauri::AppHandle, workspaces: State<'_, Workspaces>, enabled: bool) {
+    workspaces.set_restore(enabled);
+    windows::schedule_session_save(&app);
 }
 
 /// 選んだフォルダーを、このウィンドウを変えずに開く
@@ -830,6 +839,8 @@ fn main() {
     }
     let workspaces = Workspaces::default();
     let first = workspaces.insert(MAIN_WINDOW);
+    // SE1: 指定のない起動だけ、前回のウィンドウを開き直す
+    let reopen = initial.is_empty();
     if !initial.is_empty() {
         if let Ok(mut pending) = first.pending.lock() {
             pending.push(initial);
@@ -844,7 +855,7 @@ fn main() {
         .manage(AppLanguage::default())
         .manage(AppRecentFolders::default())
         .manage(InstanceHandle::default())
-        .setup(|app| {
+        .setup(move |app| {
             watch_terminal_foregrounds(app.handle().clone())?;
             // RL-12、RL-17: 後続起動された sdedit <パス> からの要求を受け付ける
             let handle = app.handle().clone();
@@ -867,22 +878,16 @@ fn main() {
                 app.path().app_config_dir(),
             ) {
                 if let Some(saved) = core::window_state::load_bounds(&config_dir) {
-                    if let Ok(monitors) = window.available_monitors() {
-                        let rects: Vec<_> = monitors
-                            .into_iter()
-                            .map(|monitor| core::window_state::MonitorRect {
-                                x: monitor.position().x,
-                                y: monitor.position().y,
-                                width: monitor.size().width,
-                                height: monitor.size().height,
-                            })
-                            .collect();
-                        if let Some(fitted) = core::window_state::fit_to_monitors(saved, &rects) {
-                            let _ = window
-                                .set_size(tauri::PhysicalSize::new(fitted.width, fitted.height));
-                            let _ = window
-                                .set_position(tauri::PhysicalPosition::new(fitted.x, fitted.y));
-                        }
+                    windows::place(&window, saved);
+                }
+            }
+            if let Ok(config_dir) = app.path().app_config_dir() {
+                let session = core::session::load(&config_dir);
+                app.state::<Workspaces>().set_restore(session.restore);
+                if reopen {
+                    if let Err(error) = windows::restore_session(app.handle(), session.restorable())
+                    {
+                        eprintln!("failed to reopen windows: {error}");
                     }
                 }
             }
@@ -912,6 +917,14 @@ fn main() {
                 api.prevent_close();
                 window.app_handle().state::<Workspaces>().cancel_quit();
                 windows::request_close(window.app_handle(), window.label());
+            }
+            if matches!(
+                event,
+                tauri::WindowEvent::Moved(_)
+                    | tauri::WindowEvent::Resized(_)
+                    | tauri::WindowEvent::Focused(_)
+            ) {
+                windows::schedule_session_save(window.app_handle());
             }
             if let tauri::WindowEvent::Focused(true) = event {
                 let app = window.app_handle();
@@ -951,6 +964,7 @@ fn main() {
             open_workspace,
             open_workspace_path,
             new_window,
+            set_restore_windows,
             open_folder_in_new_window,
             exit_workspace,
             cancel_window_close,

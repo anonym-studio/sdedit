@@ -566,7 +566,7 @@ pub fn dispatch(app: &AppHandle, id: &str) {
     if id == "new-window" {
         let app = app.clone();
         std::thread::spawn(move || {
-            if let Err(error) = crate::windows::open_window(&app, None) {
+            if let Err(error) = crate::windows::open_window(&app, None).map(|_| ()) {
                 eprintln!("failed to open a window: {error}");
             }
         });

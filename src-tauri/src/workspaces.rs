@@ -2,8 +2,12 @@
 
 use crate::commands::pty::OutputFlows;
 use crate::core::{
-    external_files::ExternalFiles, open_request::OpenRequest, pty_manager::PtyManager,
+    external_files::ExternalFiles,
+    open_request::OpenRequest,
+    pty_manager::PtyManager,
+    session::{SavedWindow, Session},
     terminal_control::TerminalControl,
+    window_state::WindowBounds,
 };
 use crate::desktop_menu::MenuState;
 use std::{
@@ -70,6 +74,10 @@ struct Registry {
     windows: Vec<(String, Arc<Workspace>)>,
     next: u32,
     control_disabled: bool,
+    /// 起動時に前回のウィンドウを開き直す設定
+    restore_off: bool,
+    /// 終了を始めたため、保存した一覧を変えない
+    exiting: bool,
     /// アプリの終了の確認中に、閉じることを承諾したウィンドウ
     quit: Option<HashSet<String>>,
 }
@@ -147,6 +155,40 @@ impl Workspaces {
         for (_, workspace) in &registry.windows {
             workspace.terminals.set_enabled(enabled);
         }
+    }
+
+    pub(crate) fn set_restore(&self, restore: bool) {
+        self.registry().restore_off = !restore;
+    }
+
+    /// 次の起動で開き直す一覧。`bounds` はウィンドウの位置と大きさを返す。
+    /// 終了を始めた後は `None`（閉じる途中の状態で上書きしない）
+    pub(crate) fn session(&self, bounds: impl Fn(&str) -> Option<WindowBounds>) -> Option<Session> {
+        let (windows, restore, exiting) = {
+            let registry = self.registry();
+            (
+                registry.windows.clone(),
+                !registry.restore_off,
+                registry.exiting,
+            )
+        };
+        if exiting {
+            return None;
+        }
+        let windows = windows
+            .iter()
+            .filter_map(|(label, workspace)| {
+                Some(SavedWindow {
+                    folder: workspace.intended_root()?,
+                    bounds: bounds(label),
+                })
+            })
+            .collect();
+        Some(Session { restore, windows })
+    }
+
+    pub(crate) fn set_exiting(&self) {
+        self.registry().exiting = true;
     }
 
     /// 同じフォルダーを開いている、ほかのウィンドウ
@@ -398,6 +440,26 @@ mod tests {
         second.shutdown();
         assert!(first.ptys.has_session("one"));
         first.shutdown();
+    }
+
+    #[test]
+    fn se1_the_session_lists_open_folders_until_exit_begins() {
+        let all = Workspaces::default();
+        let first = all.insert(MAIN_WINDOW);
+        all.insert("window-2");
+        let third = all.insert("window-3");
+        *first.root.lock().unwrap() = Some("/a".into());
+        *third.root.lock().unwrap() = Some("/c".into());
+        all.focus("window-3");
+        let session = all.session(|_| None).unwrap();
+        let folders: Vec<_> = session.windows.iter().map(|w| w.folder.clone()).collect();
+        // フォルダーを開いていないウィンドウは含めず、最後に使った順
+        assert_eq!(folders, [PathBuf::from("/c"), PathBuf::from("/a")]);
+        assert!(session.restore);
+        all.set_restore(false);
+        assert!(!all.session(|_| None).unwrap().restore);
+        all.set_exiting();
+        assert_eq!(all.session(|_| None), None);
     }
 
     #[test]
