@@ -23,9 +23,9 @@ COPY = {
     'hero_image': 'img05-ja.webp',
     'features_title': '特徴',
     'cards': [
-        ('タブのレイアウト', 'Explorer 以外の主な画面（エディタ、端末、検索、Git の変更、問題、出力、設定など）はタブです。ドラッグで分割・移動し、ペインを最大化できます。'),
+        ('タブのレイアウト', 'Explorer 以外の主な画面（エディタ、端末、検索、Git の変更、問題、出力、設定など）はタブです。ドラッグで分割・移動し、ペインを最大化できます。別のフォルダーは、別のウィンドウで同時に開けます。'),
         ('タブグループ', '作業ごとにタブと分割配置をまとめ、キー操作で切り替えます。隠れたグループの端末は動き続け、配置は次回に復元します。'),
-        ('ローカルで動くアプリ', 'Tauri v2（Rust と OS の WebView）と CodeMirror 6 で構成します。エディタと端末の機能に外部のサービスは使いません。配布アーカイブは約 6〜9 MB です（v0.1.4）。'),
+        ('ローカルで動くアプリ', 'Tauri v2（Rust と OS の WebView）と CodeMirror 6 で構成します。エディタと端末の機能に外部のサービスは使いません。配布アーカイブは約 7〜9 MB です（v0.1.5）。'),
         ('複数の端末', '端末ごとに実行中・入力待ち・完了・異常・待機の状態と判定の根拠を保持し、待ち時間順の一覧から移動できます。状態は端末の合図と wsctl の通知から判定します。'),
         ('外部編集と未保存内容', '外部で変更されたファイルは、未編集なら再読み込みします。未保存の変更がある場合は上書きせず、比較して選びます。未保存の内容は退避して復元します（上限があります）。'),
         ('wsctl と権限', 'アプリ内の端末から、ファイル表示、ペイン分割、通知、状態の取得、文字列の送信ができます。送信先での実行は、受け側で許可した端末だけです。信頼していないフォルダーでは Git を実行しません。'),
@@ -36,7 +36,7 @@ COPY = {
     'skill_points': [
         '内容: ファイルの表示、入力待ちと完了の通知、分割した端末でのコマンド実行、別の端末のエージェントへの依頼',
         'ルール: Enter の送信は許可された端末だけ、秘密情報を送らない、権限やサンドボックスの設定を緩めない',
-        'インストール: コマンドパレット、Terminal メニュー、設定から。書き込むパスと内容を確認してから適用',
+        'インストール: コマンドパレット、ターミナルメニュー、設定から。書き込むパスと内容を確認してから適用',
         'インストール先: Claude Code 用と共通（.agents）のワークスペース内・利用者全体、Antigravity CLI の利用者全体',
         '各エージェントでの動作は確認していません',
     ],
@@ -127,7 +127,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <p>メニュー、確認ダイアログ、画面、端末の通知が日本語になります。エラーメッセージの一部は英語のままです。</p>'''),
                 ('open-folder', 'フォルダーを開く', '''<p>スタート画面の <strong>フォルダーを開く…</strong>（Open Folder…）で作業フォルダーを選びます。最近開いたフォルダー（最大 8 件）からも再開できます。</p>
 <figure><img src="{assets}/img/img01-ja.webp" alt="「フォルダーを開く」ボタンと最近のフォルダー欄があるスタート画面" loading="lazy"><figcaption>スタート画面</figcaption></figure>
-<p>コマンドラインからフォルダーを指定して起動することもできます。sdedit が起動中の場合は、そのウィンドウでフォルダーを開いて前面に出します。実行中の端末がある場合は、切り替える前に確認します。</p>
+<p>コマンドラインからフォルダーを指定して起動することもできます。macOS と Linux では、sdedit が起動中の場合、そのフォルダーを開いているウィンドウを前面に出すか、<a href="{manual}workspace-layout/#windows">新しいウィンドウ</a>で開きます。フォルダーを開いていないウィンドウがあれば、そこで開きます。Windows では、2 回目の起動は別のアプリになります。</p>
 <pre><code># Linux / Windows（実行ファイルを PATH に置いた場合）
 sdedit /path/to/project
 
@@ -141,6 +141,8 @@ sdedit /path/to/project
 <li>フォルダーがあってファイルがないパスは、新しいファイルとして開き、保存した時に作成します。</li>
 <li>開けない指定は、画面に表示します。</li>
 </ul>
+<h3>ドロップして開く</h3>
+<p>OS のファイルマネージャーから、ファイルやフォルダーをウィンドウの端末以外の場所へドロップすると開きます。端末へのドロップは、パスの入力になります。</p>
 <h3>sdedit コマンドをインストールする（macOS）</h3>
 <p><strong>ターミナル</strong>メニューの <strong>sdedit コマンドをインストール…</strong> で、内容と保存先を確認してから導入します。保存先は <code>~/.local/bin/sdedit</code> か、書き込み権限がある場合の <code>/usr/local/bin/sdedit</code> です。同じ画面から、アプリが導入したコマンドを削除できます。シェルの設定は変更しないため、必要な場合は <code>PATH</code> を自分で追加します。</p>'''),
             ],
@@ -149,9 +151,17 @@ sdedit /path/to/project
             'title': 'ワークスペースとタブ',
             'summary': '画面の構成、ペインの分割と最大化、タブの操作、タブグループ、Explorer、メニュー、レイアウトの復元。',
             'sections': [
-                ('overview', '画面の構成', '''<p>左に Explorer、その右にタブを置くエリアがあります。エディタ、端末、Search、Git Changes、Problems、Output、Terminal Status、Settings はすべてタブです。</p>
+                ('overview', '画面の構成', '''<p>左に Explorer、その右にタブを置くエリアがあります。エディタ、端末、検索、Git の変更、問題、出力、端末の状態、設定はすべてタブです。</p>
 <figure><img src="{assets}/img/img05-ja.webp" alt="エディタの右に、上下に分けた 2 つの端末を並べた画面" loading="lazy"><figcaption>ペインの分割例</figcaption></figure>
 <p>上部のツールバーから、端末の追加、検索、Git の変更、問題、出力、次の端末通知、ペインの分割と最大化、設定を開けます。ツールバーの下の帯は<a href="#tab-groups">タブグループ</a>の切り替えです。コマンドパレット（<kbd>Cmd/Ctrl+Shift+P</kbd>）から操作を検索できます。ボタンの説明には、割り当てたキーを表示します。</p>'''),
+                ('windows', '複数のウィンドウ', '''<p>ウィンドウごとに、別々のフォルダーを開けます。</p>
+<ul>
+<li><strong>ファイル</strong>メニューかコマンドパレットの <strong>新しいウィンドウ</strong>（<kbd>Cmd/Ctrl+Shift+N</kbd>）、<strong>フォルダーを新しいウィンドウで開く…</strong> を使います。</li>
+<li>端末、ファイルの監視、<code>wsctl</code> の操作対象は、ウィンドウごとに分かれます。</li>
+<li>設定、ショートカット、最近開いたフォルダー、未保存内容の退避は、ウィンドウの間で共有します。</li>
+<li>ウィンドウを閉じるときは、そのウィンドウの未保存のファイルと実行中の端末を確認します。</li>
+<li>起動時は、前回開いていたウィンドウを開き直します。コマンドラインでフォルダーやファイルを指定した場合は、指定したものだけを開きます。設定の <strong>起動時に前回のウィンドウを開き直す</strong> でオフにできます。</li>
+</ul>'''),
                 ('panes', 'ペインの分割と移動', '''<ul>
 <li>タブをドラッグして順序を変えるか、ペインの端にドロップして分割します。</li>
 <li>ツールバーの <strong>ペインを分割</strong>、またはタブの右クリックメニューからも分割できます。エディタを分割すると同じファイルを並べて表示し、端末を分割すると新しい端末を開きます。</li>
@@ -178,11 +188,12 @@ sdedit /path/to/project
 <figure><img src="{assets}/img/tab-groups-ja.webp" alt="ツールバーの下の帯に「グループ 1」と「グループ 2」を表示した画面" loading="lazy"><figcaption>タブグループの帯</figcaption></figure>'''),
                 ('explorer', 'Explorer', '''<p><kbd>Cmd/Ctrl+B</kbd> で表示を切り替えます。<kbd>Cmd</kbd> / <kbd>Ctrl</kbd> / <kbd>Shift</kbd> を押しながらクリックすると、複数の項目を選べます。</p>
 <p>右クリックメニューから、新規ファイル・フォルダー、右に分割して開く、そのフォルダーでの端末の起動と検索、複製、名前の変更、削除、OS のファイルマネージャーで表示、絶対パス・相対パスのコピー、すべて折りたたむ、再読み込み、隠しファイルの表示切り替えができます。信頼したフォルダーで変更のある項目は、変更の表示、ステージ、解除、確認のうえでの破棄もできます。</p>
+<p>Explorer にフォーカスがあるときは、<kbd>Cmd/Ctrl+X</kbd> で切り取り、<kbd>Cmd/Ctrl+C</kbd> でコピー、<kbd>Cmd/Ctrl+V</kbd> で貼り付けます。複数を選んだ状態の右クリックメニューから、まとめて削除と複製ができます。</p>
 <p>削除は確認のうえ、項目をごみ箱へ移動します。ごみ箱を使えない環境では、完全に削除してよいかを改めて確認します。</p>
 <p>項目をドラッグして移動します。ファイルの上に落とすと、そのファイルがあるフォルダーへ移動します。切り取った項目は薄く表示し、<kbd>Esc</kbd> で切り取りを取り消せます。</p>
 <p>ファイルを端末へドラッグすると、引用符を付けたパスを入力します。</p>'''),
                 ('menus', 'メニュー', '''<p>OS のメニューバーには、<strong>ファイル</strong>、<strong>編集</strong>、<strong>移動</strong>、<strong>表示</strong>、<strong>ターミナル</strong>、<strong>ウィンドウ</strong>、<strong>ヘルプ</strong>があります（macOS は <strong>sdedit</strong> も）。使えない項目は無効になり、表示の切り替えはチェックで示します。メニューバーのアプリ固有の項目には、キーを表示しません（OS の標準項目と終了を除きます）。</p>
-<p>タブ、Explorer、エディタ、端末の本文、差分、プレビュー、画像、<strong>Git Changes</strong> のファイル一覧、検索結果、Problems、Output、端末の状態一覧、最近開いたフォルダーには、右クリックメニューがあります。タブ、エディタ、端末のメニューでは、割り当てたキーを表示します。</p>'''),
+<p>タブ、Explorer、エディタ、端末の本文、差分、プレビュー、画像、<strong>Git の変更</strong> のファイル一覧、検索結果、問題、出力、端末の状態一覧、最近開いたフォルダーには、右クリックメニューがあります。タブ、エディタ、端末のメニューでは、割り当てたキーを表示します。</p>'''),
                 ('restore', 'レイアウトの保存と復元', '''<p>ウィンドウの位置と大きさ、Explorer の幅に加え、フォルダーごとのタブグループ、その名前とタブ配置、固定の状態、表示中のグループを自動で保存し、次回に復元します。<code>v0.1.2</code> までの配置は、1 つ目のグループに引き継ぎます。</p>
 <p>端末は、前回の作業ディレクトリ、タブ名、色で<strong>新しいシェルを開き直します</strong>（表示していないグループの端末も起動します）。実行していたプロセスと画面の履歴は復元しません。</p>'''),
             ],
@@ -205,6 +216,7 @@ sdedit /path/to/project
 <li><code>.editorconfig</code> の適用。ステータスバーでインデント、改行コード（<code>LF</code> / <code>CRLF</code> / <code>CR</code>）、言語モードを手動で切り替えられます。混在した改行コードは保存時に統一します。</li>
 <li>主な言語（PHP、SCSS / Sass、Vue、Svelte、C#、Swift、Kotlin を含む）の構文ハイライト、括弧の色分け、インデントガイド（設定で切り替え可能）</li>
 <li>Explorer ではドラッグ＆ドロップによる移動や、右クリックメニューからの切り取り・コピー・貼り付けも利用できます（開いているタブも追従します）。</li>
+<li>TypeScript / JavaScript 以外のファイルでは、開いているファイル内の単語を補完の候補にします。</li>
 <li>エディタ上部のツールバー（保存、再読み込み、整形、シンボル操作）は、設定の <strong>エディタのツールバーを表示する</strong> か、コマンドパレットの <strong>エディタのツールバーを切り替え</strong> で隠せます。隠しても Markdown の表示切り替えは残り、<strong>シンボルへ移動</strong> は右クリックメニューから使えます。</li>
 <li>エディタの右クリックメニューには、元に戻す、やり直し、検索、行へ移動、行コメントの切り替え、パスや「パス:行」のコピー、Git の変更の表示などがあります。</li>
 </ul>'''),
@@ -216,7 +228,7 @@ sdedit /path/to/project
 <tr><td>シンボルの名前変更（変更内容を確認してから適用）</td><td><kbd>F2</kbd></td></tr>
 <tr><td>ドキュメントの整形</td><td><kbd>Alt+Shift+F</kbd></td></tr>
 </tbody></table>
-<p><strong>Problems</strong> タブは診断を一覧し、選ぶと該当箇所を開きます。1 MiB を超えるソースファイルと、4 MiB を超える依存パッケージの型定義は解析に読み込まないため、その場合は「一部の結果のみ」と表示します。他の言語の診断や補完（LSP）には未対応です。</p>'''),
+<p><strong>問題</strong> タブは診断を一覧し、選ぶと該当箇所を開きます。1 MiB を超えるソースファイルと、4 MiB を超える依存パッケージの型定義は解析に読み込まないため、その場合は「一部の結果のみ」と表示します。他の言語の診断や補完（LSP）には未対応です。</p>'''),
                 ('search', '検索と置換', '''<p><kbd>Cmd/Ctrl+Shift+F</kbd> でワークスペース全体を検索します。大文字と小文字の区別、単語単位、正規表現、対象・除外ファイルのパターン（例: <code>src/**, *.ts</code>）を指定できます。</p>
 <p>置換する場合は <strong>置換</strong> を有効にし、<strong>置換をプレビュー</strong> で内容を確認してから <strong>置換を適用</strong> します。</p>
 <p><code>.gitignore</code> で除外したファイルと <code>.git</code> は検索しません。1 MiB を超えるファイルとバイナリファイルも対象外で、結果は 500 件までです。</p>'''),
@@ -228,7 +240,7 @@ sdedit /path/to/project
 <li>1 MiB を超える UTF-8 のテキストは、先頭 1 MiB を読み取り専用で表示します。</li>
 </ul>
 <figure><img src="{assets}/img/markdown-preview-ja.webp" alt="左に Markdown のソース、右に表とコードを含むプレビューを並べた画面" loading="lazy"><figcaption>Markdown の分割表示</figcaption></figure>'''),
-                ('conflicts', '外部編集と競合', '''<p>エージェントなどがファイルを書き換えた場合、未保存の変更がなければ、カーソル位置を保って再読み込みします。</p>
+                ('conflicts', '外部編集と競合', '''<p>エージェントなどがファイルを書き換えた場合、未保存の変更がなければ、カーソル位置を保って再読み込みします。ウィンドウに戻ったときも、Explorer と開いているファイルを読み直します。画像のタブと Markdown プレビュー内の画像も、変更を反映します。</p>
 <p>未保存の変更がある場合は上書きせず、次のボタンを表示します。</p>
 <table><thead><tr><th>ボタン</th><th>動作</th></tr></thead><tbody>
 <tr><td>ディスクと比較</td><td>ディスクの内容と編集中の内容を並べて表示します。</td></tr>
@@ -236,7 +248,7 @@ sdedit /path/to/project
 <tr><td>ファイルを置き換え／再作成…</td><td>確認のうえ、編集中の内容で置き換えます。削除されたファイルは作り直します。</td></tr>
 <tr><td>ディスクから再読み込み</td><td>確認のうえ、編集内容を破棄してディスクの内容を読み込みます。</td></tr>
 </tbody></table>'''),
-                ('hot-exit', '未保存内容の保護', '''<p>通常の操作でアプリを終了するときや、フォルダーを切り替えるときは、未保存のファイルを保存・破棄するかを確認します。</p>
+                ('hot-exit', '未保存内容の保護', '''<p>通常の操作でアプリの終了やウィンドウを閉じる操作をするときや、フォルダーを切り替えるときは、未保存のファイルを保存・破棄するかを確認します。</p>
 <p>強制終了や異常終了に備えて、編集中の内容（無題のファイルを含む）を一時的に退避します（Hot Exit）。次に開くと復元し、ディスク側が変わっていれば競合として示します。</p>
 <p><strong>退避されないもの:</strong> 約 512 KiB を超える内容は退避せず、エディタ上に警告を表示します。保持するのは新しい順に 20 ファイルまでです。大切な内容は保存してください。</p>'''),
             ],
@@ -248,11 +260,11 @@ sdedit /path/to/project
                 ('trust', 'フォルダーを信頼する', '''<p>Git の設定には、手元のプログラムを実行できるものがあります。そのため sdedit は、フォルダーを信頼するまで Git コマンドを実行しません。</p>
 <figure><img src="{assets}/img/img03-ja.webp" alt="Explorer の上部に「信頼するまで Git は無効です。」と「信頼…」ボタン、ステータスバーに「Git: 未信頼」を表示した画面" loading="lazy"><figcaption>信頼する前の画面</figcaption></figure>
 <ol><li>内容を確認できるフォルダーであることを確かめます。</li><li>Explorer の <strong>信頼…</strong> か、ステータスバーの <strong>Git: 未信頼</strong> を押します。</li><li>確認ダイアログの内容を読んで承認します。</li></ol>
-<p>信頼は保存されます。<strong>Settings</strong> の <strong>信頼済みフォルダー</strong> で一覧を確認し、取り消せます。信頼したフォルダーでも、<code>core.fsmonitor</code> は無効にして実行します。</p>'''),
+<p>信頼は保存されます。<strong>設定</strong> の <strong>信頼済みフォルダー</strong> で一覧を確認し、取り消せます。信頼したフォルダーでも、<code>core.fsmonitor</code> は無効にして実行します。</p>'''),
                 ('changes', '変更を確認する', '''<p>Explorer は変更したファイルに状態の印を表示します。その上位のフォルダーにも <strong>●</strong> を表示するため、折りたたんだままでも場所がわかります。</p>
-<p><strong>Git Changes</strong> タブはツールバーかステータスバーのブランチ名から開きます。状態バッジ付きのファイル一覧から対象を選び、<strong>作業ツリー</strong>と<strong>ステージ済み</strong>の差分を <strong>Unified</strong>／<strong>左右比較</strong> で切り替え、行内の変更強調や前後の変更箇所への移動ができます。<strong>ファイルを比較</strong> では 2 つのファイルを比べられます。</p>
+<p><strong>Git の変更</strong> タブはツールバーかステータスバーのブランチ名から開きます。状態バッジ付きのファイル一覧から対象を選び、<strong>作業ツリー</strong>と<strong>ステージ済み</strong>の差分を <strong>Unified</strong>／<strong>左右比較</strong> で切り替え、行内の変更強調や前後の変更箇所への移動ができます。<strong>ファイルを比較</strong> では 2 つのファイルを比べられます。</p>
 <p>ファイルの一覧には見出しと件数を表示します。ファイルごとのステージと解除は各行の右端のボタン、すべての項目の操作は見出しの横のボタンで行います。一覧と差分の境目をドラッグすると、一覧の高さを変えられます。</p>
-<figure><img src="{assets}/img/git-changes-ja.webp" alt="ステージのボタンが付いた変更ファイルの一覧と、差分を表示した Git Changes タブ" loading="lazy"><figcaption>Git Changes</figcaption></figure>
+<figure><img src="{assets}/img/git-changes-ja.webp" alt="ステージのボタンが付いた変更ファイルの一覧と、差分を表示した Git の変更 タブ" loading="lazy"><figcaption>Git の変更</figcaption></figure>
 <p>エディタの行番号の横にも追加・変更・削除のマーカーを表示し、マーカーをクリックするとその変更箇所を元に戻せます（<kbd>Cmd/Ctrl+Z</kbd> で取り消し可能）。</p>'''),
                 ('commit', 'ステージ・コミット・破棄', '''<ul>
 <li>ファイル単位の <strong>ステージ</strong>／<strong>ステージ解除</strong> に加え、ワークスペース配下を対象とした <strong>すべてステージ</strong>／<strong>すべて解除</strong> ができます。</li>
@@ -305,7 +317,7 @@ sdedit /path/to/project
 <tr><td>Codex CLI</td><td><code>~/.codex/config.toml</code></td><td><code>notify</code></td></tr>
 </tbody></table>
 <ol>
-<li><strong>Settings</strong> の <strong>エージェント用フック設定テンプレート（wsctl hook）</strong> で対象を選びます。</li>
+<li><strong>設定</strong> の <strong>エージェント用フック設定テンプレート（wsctl hook）</strong> で対象を選びます。</li>
 <li>必要に応じて現在の設定を貼り付け、差分を確認します。JSON は既存イベントのフックを消さずに末尾へ追記し、TOML は先頭テーブルより前に配置します（不正 JSON や既存 <code>notify</code> 競合時はエラーを表示します）。</li>
 <li>内容をコピーし、設定ファイルへ手動で反映します。アプリが設定ファイルを書き換えることはありません。</li>
 </ol>
@@ -331,7 +343,7 @@ sdedit /path/to/project
 <tr><td>エラー</td><td><code>wsctl</code> のエラーメッセージと対処</td></tr>
 </tbody></table>
 <h3>インストール</h3>
-<ol><li>コマンドパレット、Terminal メニュー、Settings のいずれかで <strong>エージェント用スキルをインストール…</strong> を選びます。</li><li>インストール先を選び、書き込むパスと内容（既存のファイルがある場合は差分）を確認します。</li><li>確認ダイアログで承認すると、<code>インストール先/wsctl-terminals/SKILL.md</code> を書き込みます。</li></ol>
+<ol><li>コマンドパレット、ターミナルメニュー、設定のいずれかで <strong>エージェント用スキルをインストール…</strong> を選びます。</li><li>インストール先を選び、書き込むパスと内容（既存のファイルがある場合は差分）を確認します。</li><li>確認ダイアログで承認すると、<code>インストール先/wsctl-terminals/SKILL.md</code> を書き込みます。</li></ol>
 <table><thead><tr><th>対象</th><th>ワークスペース</th><th>利用者全体</th></tr></thead><tbody>
 <tr><td>Claude Code</td><td><code>.claude/skills/</code></td><td><code>~/.claude/skills/</code></td></tr>
 <tr><td>共通（<code>.agents</code>）</td><td><code>.agents/skills/</code>（Codex、Gemini CLI、Antigravity CLI）</td><td><code>~/.agents/skills/</code>（Codex、Gemini CLI）</td></tr>
@@ -350,7 +362,7 @@ sdedit /path/to/project
             'title': 'wsctl コマンドリファレンス',
             'summary': '端末からアプリを操作する CLI の全コマンド、権限、エラー。',
             'sections': [
-                ('basics', '基本', '''<p><code>wsctl</code> はアプリに同梱する制御 CLI です。<strong>sdedit の端末の中で実行します。</strong>端末では自動で <code>PATH</code> に追加され、その端末の ID が環境変数 <code>APP_PANE_ID</code> に入ります。</p>
+                ('basics', '基本', '''<p><code>wsctl</code> はアプリに同梱する制御 CLI です。<strong>sdedit の端末の中で実行します。</strong>操作の対象は、その端末があるウィンドウの端末とフォルダーだけです。端末では自動で <code>PATH</code> に追加され、その端末の ID が環境変数 <code>APP_PANE_ID</code> に入ります。</p>
 <table><thead><tr><th>コマンド</th><th>動作</th></tr></thead><tbody>
 <tr><td><code>wsctl --help</code> / <code>--version</code></td><td>使い方とバージョンを表示します。</td></tr>
 <tr><td><code>wsctl ping</code></td><td>アプリとの接続を確認します。</td></tr>
@@ -387,7 +399,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td><code>list</code>、<code>status</code>、<code>wait</code>、<code>split</code>、<code>send</code></td><td>有効が必要</td><td>sdedit の端末から起動したプロセスのみ</td></tr>
 </tbody></table>
 <p>Windows では、現在のユーザーに限定したローカルの名前付きパイプを使い、接続元プロセスの確認はしません。</p>
-<p>設定の <strong>wsctl による端末間操作（list / split / send）を許可する</strong> を無効にすると、3 つのコマンドをまとめて止められます。<code>split</code> と <code>send</code> の実行は、<strong>Output</strong> タブの <strong>Terminal Control</strong> に記録します。</p>'''),
+<p>設定の <strong>wsctl による端末間操作（list / split / send）を許可する</strong> を無効にすると、3 つのコマンドをまとめて止められます。<code>split</code> と <code>send</code> の実行は、<strong>出力</strong> タブの <strong>Terminal Control</strong> に記録します。</p>'''),
                 ('errors', 'エラーと対処', '''<table><thead><tr><th>メッセージ</th><th>対処</th></tr></thead><tbody>
 <tr><td><code>Run wsctl inside an sdedit terminal.</code></td><td>sdedit の端末で実行します。</td></tr>
 <tr><td><code>Inter-terminal control is disabled in Settings.</code></td><td>設定で端末間操作を有効にします。</td></tr>
@@ -416,6 +428,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td>タブを閉じる</td><td><kbd>Cmd/Ctrl+W</kbd></td><td>使えない</td></tr>
 <tr><td>無題の新規ファイル</td><td><kbd>Cmd/Ctrl+N</kbd></td><td>使えない</td></tr>
 <tr><td>名前を付けて保存</td><td><kbd>Cmd/Ctrl+Shift+S</kbd></td><td>使えない</td></tr>
+<tr><td>新しいウィンドウ</td><td><kbd>Cmd/Ctrl+Shift+N</kbd></td><td>macOS のみ</td></tr>
 </tbody></table>'''),
                 ('panes', 'ペインとタブ', '''<table><thead><tr><th>操作</th><th>キー</th><th>端末内</th></tr></thead><tbody>
 <tr><td>同じペインの次・前のタブ</td><td><kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+Shift+Tab</kbd></td><td>使える</td></tr>
@@ -447,7 +460,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td>端末内を検索（Windows / Linux）</td><td>端末の本文の右クリックメニュー（初期状態のキーはありません）</td></tr>
 <tr><td>URL やファイルパスを開く</td><td><kbd>Cmd/Ctrl</kbd> + クリック</td></tr>
 </tbody></table>'''),
-                ('customize', '割り当てを変える', '''<p><strong>Settings</strong> の <strong>キーボードショートカット</strong> で、一覧にある操作の割り当てを変更・解除・リセットできます。操作名やキーで検索し、分類で絞り込めます。変更はすぐに反映します。</p>
+                ('customize', '割り当てを変える', '''<p><strong>設定</strong> の <strong>キーボードショートカット</strong> で、一覧にある操作の割り当てを変更・解除・リセットできます。操作名やキーで検索し、分類で絞り込めます。変更はすぐに反映します。</p>
 <ul>
 <li>キーのボタンを押してから、新しい組み合わせを入力します（<kbd>Esc</kbd> で取り消し）。使えるのは、<kbd>Cmd</kbd>・<kbd>Ctrl</kbd>・<kbd>Alt</kbd> のいずれかを含む組み合わせと、ファンクションキー（F1〜F12）です。</li>
 <li>ほかの操作に割り当て済みの場合は、移し替えるかを選びます。</li>
@@ -461,7 +474,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
             'title': '設定とトラブルシューティング',
             'summary': '設定項目と初期値、よくある質問、不具合の報告方法。',
             'sections': [
-                ('settings', '設定を変える', '''<p>ツールバー右端の設定ボタン、またはコマンドパレットで <strong>Settings</strong> タブを開きます。<strong>フォーム</strong>と <strong>JSON</strong> を切り替えて編集し、<strong>設定を保存</strong> を押します。設定は検索できます。</p>
+                ('settings', '設定を変える', '''<p>ツールバー右端の設定ボタン、またはコマンドパレットで <strong>設定</strong> タブを開きます。<strong>フォーム</strong>と <strong>JSON</strong> を切り替えて編集し、<strong>設定を保存</strong> を押します。設定は検索できます。</p>
 <p><strong>テーマ（UI、エディタ、端末をまとめて切り替え）</strong> で、3 つの配色を一度に選べます。<strong>UI テーマ</strong>、<strong>エディタのテーマ</strong>、<strong>端末のテーマ</strong> は個別にも変えられます。</p>
 <figure><img src="{assets}/img/settings-ja.webp" alt="テーマ、言語、UI テーマ、エディタの項目が並ぶ設定画面" loading="lazy"><figcaption>設定画面</figcaption></figure>
 <figure><img src="{assets}/img/theme-rose-pine-dawn-ja.webp" alt="Rose Pine Dawn の明るい配色で、エディタと端末を分割した画面" loading="lazy"><figcaption>Rosé Pine Dawn</figcaption></figure>
@@ -488,14 +501,15 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td><code>shellPath</code></td><td>新しい端末のシェル（絶対パス）</td><td>空（システムの既定）</td></tr>
 <tr><td><code>terminalPaneShortcuts</code></td><td>端末内のペイン分割・移動キー</td><td><code>true</code></td></tr>
 <tr><td><code>terminalControlEnabled</code></td><td><code>wsctl</code> の端末間操作</td><td><code>true</code></td></tr>
+<tr><td><code>restoreWindows</code></td><td>起動時に前回のウィンドウを開き直す</td><td><code>true</code></td></tr>
 <tr><td><code>shortcuts</code></td><td>変更したキー割り当て（JSON モードで読み書き）</td><td>変更なし</td></tr>
 </tbody></table>
 <p>追加の配色は <code>nord</code>、<code>monokai</code>、<code>solarized-dark</code>、<code>catppuccin-frappe</code>、<code>one-dark</code>、<code>everforest-dark</code>、<code>gruvbox-material-dark</code>、<code>solarized-light</code>、<code>rose-pine-dawn</code> です。配色の<a href="{repo}/blob/main/docs/third_party_themes.md">出典</a>を公開しています。</p>'''),
                 ('faq', 'よくある質問', '''<h3>Git の情報が表示されない</h3><p><a href="{manual}git-and-trust/#trust">フォルダーを信頼</a>してください。<code>git</code> コマンドが使えるかも確認します。</p>
 <h3>エージェントが待っているのに状態が変わらない</h3><p><a href="{manual}terminals-and-agents/#hooks">フックを設定</a>してください。合図を出さないプログラムの入力待ちは検出できません。</p>
-<h3>OS の通知が出ない</h3><p>通知は、アプリのウィンドウが非アクティブのときに送ります。OS の通知設定で sdedit が許可されているかも確認してください。送信に失敗した場合は、Output タブの System に記録します。</p>
+<h3>OS の通知が出ない</h3><p>通知は、アプリのウィンドウが非アクティブのときに送ります。OS の通知設定で sdedit が許可されているかも確認してください。送信に失敗した場合は、出力タブの System に記録します。</p>
 <h3>Windows / Linux の端末で Ctrl+F が検索にならない</h3><p>端末の本文を右クリックし、<strong>ターミナル内を検索</strong> を選んでください。<a href="{manual}shortcuts/#customize">設定</a>でキーを割り当てることもできます。</p>
-<h3>Problems に「一部の結果のみ」と表示される</h3><p>大きいファイルや、解析に読み込む量の上限を超えた分は含まれません。</p>
+<h3>問題 に「一部の結果のみ」と表示される</h3><p>大きいファイルや、解析に読み込む量の上限を超えた分は含まれません。</p>
 <h3>ファイルを編集できない</h3><p>1 MiB を超えるテキストは読み取り専用です。</p>
 <h3>探している機能がない</h3><p><a href="{manual}limitations/">現在できないこと</a>を確認してください。</p>'''),
                 ('report', '不具合を報告する', '''<ol>
@@ -523,7 +537,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
                 ('language', '言語機能と整形', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
 <tr><td>Less など一部言語の構文ハイライト</td><td>色分けなしのテキストとして編集できます。</td></tr>
 <tr><td>TypeScript / JavaScript 以外の型や意味の診断、定義への移動、参照、名前変更（言語サーバー未対応）</td><td>端末でコンパイラーや検査ツールを実行します。</td></tr>
-<tr><td>TS / JS の複数ファイルにまたがるクイックフィックス、保存時の import 自動整理・一括修正、ファイル名変更時の import 自動更新</td><td>単一ファイル内のクイックフィックスは <kbd>Cmd/Ctrl+.</kbd> で利用できます。それ以外は手動で修正し Problems で確認します。</td></tr>
+<tr><td>TS / JS の複数ファイルにまたがるクイックフィックス、保存時の import 自動整理・一括修正、ファイル名変更時の import 自動更新</td><td>単一ファイル内のクイックフィックスは <kbd>Cmd/Ctrl+.</kbd> で利用できます。それ以外は手動で修正し 問題 で確認します。</td></tr>
 <tr><td>TS / JS 以外の整形と、Prettier、ESLint、<code>rustfmt</code>、<code>gofmt</code> などの呼び出し</td><td>端末で実行します。変更は自動で再読み込みします。</td></tr>
 <tr><td>ワークスペース全体のシンボル検索、パンくず、アウトライン表示</td><td>全文検索を使います。TS / JS はファイル内のシンボル一覧があります。</td></tr>
 <tr><td>JSON / YAML のスキーマによる検証</td><td>代わりの機能はありません。</td></tr>
@@ -537,10 +551,9 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td>行や範囲単位のステージ</td><td>ファイル単位またはワークスペース配下の一括ステージ、または端末を使います。</td></tr>
 </tbody></table>'''),
                 ('files', 'ファイルとワークスペース', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
-<tr><td>Explorer での <kbd>Cmd/Ctrl+X</kbd> / <kbd>Cmd/Ctrl+V</kbd> による移動・貼り付け、OS ファイルマネージャーとのファイル貼り付け、ドラッグ移動時の上書き確認</td><td>右クリックメニューの切り取り・コピー・貼り付けとドラッグ移動を使います（同名衝突時は上書きせずエラーになります）。</td></tr>
-<tr><td>複数の項目をまとめて削除・複製する</td><td>1 項目ずつ操作します（ドラッグ移動・切り取り・コピー・貼り付けは複数選択に対応）。</td></tr>
-<tr><td>OS からファイルやフォルダーをドロップして、追加したり開いたりする</td><td>端末へのドロップはパスの入力になります。フォルダーは「フォルダーを開く」で開きます。</td></tr>
-<tr><td>複数のウィンドウや、複数のフォルダーを同時に開く</td><td>1 つのウィンドウで、フォルダーを切り替えます。</td></tr>
+<tr><td>OS ファイルマネージャーとのファイル貼り付け、ドラッグ移動時の上書き確認</td><td>アプリ内の切り取り・コピー・貼り付けとドラッグ移動を使います（同名衝突時は上書きせずエラーになります）。</td></tr>
+<tr><td>OS からドロップして、ファイルをワークスペースに追加する</td><td>ドロップはファイルやフォルダーを開く操作です。追加は OS のファイルマネージャーで行います。</td></tr>
+<tr><td>1 つのウィンドウで複数のフォルダーを開く</td><td>フォルダーごとに<a href="{manual}workspace-layout/#windows">ウィンドウ</a>を開きます。</td></tr>
 <tr><td>ワークスペースごとの設定</td><td><code>.editorconfig</code> は適用します。</td></tr>
 </tbody></table>'''),
                 ('preview', 'プレビュー', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
@@ -550,7 +563,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 </tbody></table>'''),
                 ('run', '実行とテスト', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
 <tr><td>タスク（npm スクリプトや Make など）の一覧と実行</td><td>端末で実行します。</td></tr>
-<tr><td>コンパイラーなどの出力のエラー行を Problems に反映する</td><td>端末の <code>パス:行:列</code> を <kbd>Cmd/Ctrl</kbd> + クリックで開きます。</td></tr>
+<tr><td>コンパイラーなどの出力のエラー行を 問題 に反映する</td><td>端末の <code>パス:行:列</code> を <kbd>Cmd/Ctrl</kbd> + クリックで開きます。</td></tr>
 <tr><td>テストの一覧と、エディタからの実行</td><td>端末で実行します。</td></tr>
 </tbody></table>'''),
                 ('terminal', '端末とエージェント', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
