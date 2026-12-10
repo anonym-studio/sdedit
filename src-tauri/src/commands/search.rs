@@ -1,12 +1,11 @@
 use crate::{
     core::search::{search, SearchResult},
-    Workspace,
+    workspaces::Current,
 };
-use tauri::State;
 
 #[tauri::command]
 pub(crate) async fn search_text(
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     query: String,
     is_regex: bool,
     case_sensitive: bool,
@@ -16,7 +15,7 @@ pub(crate) async fn search_text(
     replacement: Option<String>,
 ) -> Result<SearchResult, String> {
     let root = workspace
-        .0
+        .root
         .lock()
         .map_err(|error| error.to_string())?
         .clone()

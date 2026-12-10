@@ -6,6 +6,30 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-11
+
+### 追加
+
+- 複数のウィンドウで、別々のフォルダーを開けるようにしました。ファイルメニューとコマンドパレットの「新しいウィンドウ」（`Cmd/Ctrl+Shift+N`）、「フォルダーを新しいウィンドウで開く」を使います。端末、監視、Git の信頼、`wsctl` はウィンドウごとに分かれます（MW）。
+- 起動時に前回のウィンドウを開き直します。設定でオフにできます（SE1）。
+- Explorer で `Cmd/Ctrl+X`・`Cmd/Ctrl+V` による移動と貼り付け、複数選択の削除と複製ができます（SE2）。
+- TypeScript／JavaScript 以外のファイルで、開いているファイル内の単語を補完します（SE3）。
+- ファイルやフォルダーを端末以外の場所へドロップすると開きます（SE4）。
+
+### 変更
+
+- 起動中に `sdedit <フォルダー>` を実行すると、表示中のフォルダーを切り替えず、そのフォルダーのウィンドウか新しいウィンドウで開きます（macOS／Linux）。引数のない2回目の起動も、同じアプリの新しいウィンドウになります。
+- ツールのタブ名（設定、検索、Git の変更など）を表示言語に合わせます（SE5）。
+- 未保存内容の退避を、ファイルごとの保存に変えました。`v0.1.4` の退避は引き継ぎます。
+- ファイルの変更通知をまとめて処理し、大量の書き込みでも画面の負荷が増えないようにしました（FW1）。
+- ウィンドウに戻った時に、Explorer と開いているファイルを読み直します（FW2）。
+
+### 修正
+
+- 画像のタブと Markdown プレビュー内の画像が、画像の変更後も古いままになる不具合を修正（FW4）。
+- Explorer の読み直しで、古い応答が新しい表示を上書きすることがある不具合を修正（FW3）。
+- `node_modules` フォルダー自体の追加と削除が Explorer に反映されない不具合を修正（FW5）。
+
 ## [0.1.4] - 2026-12-05
 
 ### 追加
@@ -131,7 +155,8 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 - 設定画面、テーマ、主な操作のキー割り当て変更、About ダイアログ、エラーログ。
 - MIT License。
 
-[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/anonym-studio/sdedit/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/anonym-studio/sdedit/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/anonym-studio/sdedit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/anonym-studio/sdedit/compare/v0.1.1...v0.1.2

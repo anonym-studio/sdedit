@@ -1,17 +1,14 @@
 use crate::core::paths::canonicalize;
 use crate::{
-    core::pty_manager::{PtyError, PtyEvent, PtyLaunch, PtyManager},
-    Workspace,
+    core::pty_manager::{PtyError, PtyEvent, PtyLaunch},
+    workspaces::Current,
 };
 use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex},
 };
-use tauri::{
-    ipc::{Channel, InvokeResponseBody},
-    State,
-};
+use tauri::ipc::{Channel, InvokeResponseBody};
 
 const OUTPUT_WINDOW: usize = 256 * 1024;
 
@@ -65,7 +62,7 @@ fn output_window_reopens_on_acknowledgement_and_wakes_on_close() {
 fn stalled_output_resumes_without_terminating_pty_when_acknowledged() {
     use std::{sync::mpsc, time::Duration};
 
-    let manager = PtyManager::default();
+    let manager = crate::core::pty_manager::PtyManager::default();
     let flow = Arc::new(OutputFlow {
         pending: Mutex::new(Some(0)),
         changed: Condvar::new(),
@@ -195,12 +192,10 @@ pub async fn pty_create(
     fallback_to_root: Option<bool>,
     launch: Option<sdedit_control::Launch>,
     shell: Option<String>,
-    workspace: State<'_, Workspace>,
-    ptys: State<'_, PtyManager>,
-    flows: State<'_, OutputFlows>,
+    workspace: Current,
 ) -> Result<PathBuf, PtyError> {
     let root = workspace
-        .0
+        .root
         .lock()
         .map_err(|error| PtyError::OperationFailed(error.to_string()))?;
     let root = root
@@ -218,7 +213,7 @@ pub async fn pty_create(
     };
     #[cfg(any(unix, windows))]
     let control = workspace
-        .3
+        .control
         .lock()
         .map_err(|error| PtyError::OperationFailed(error.to_string()))?
         .as_ref()
@@ -230,7 +225,8 @@ pub async fn pty_create(
         changed: Condvar::new(),
     });
     {
-        let mut active = flows
+        let mut active = workspace
+            .flows
             .0
             .lock()
             .map_err(|error| PtyError::OperationFailed(error.to_string()))?;
@@ -242,7 +238,7 @@ pub async fn pty_create(
         active.insert(session_id.clone(), flow.clone());
     }
     let registration = OutputRegistration {
-        flows: flows.inner().clone(),
+        flows: workspace.flows.clone(),
         session_id: session_id.clone(),
         flow,
     };
@@ -251,7 +247,7 @@ pub async fn pty_create(
         (None, Some(shell)) if !shell.is_empty() => PtyLaunch::Shell(shell),
         _ => PtyLaunch::DefaultShell,
     };
-    ptys.create(
+    workspace.ptys.create(
         session_id,
         &cwd,
         cols,
@@ -296,9 +292,9 @@ fn terminal_channel_sends_raw_bytes_and_json_exit() {
 pub async fn pty_write(
     session_id: String,
     data: String,
-    ptys: State<'_, PtyManager>,
+    workspace: Current,
 ) -> Result<(), PtyError> {
-    let ptys = ptys.inner().clone();
+    let ptys = workspace.ptys.clone();
     tauri::async_runtime::spawn_blocking(move || ptys.write(&session_id, &data))
         .await
         .map_err(|error| PtyError::OperationFailed(error.to_string()))?
@@ -309,25 +305,20 @@ pub async fn pty_resize(
     session_id: String,
     cols: u16,
     rows: u16,
-    ptys: State<'_, PtyManager>,
+    workspace: Current,
 ) -> Result<(), PtyError> {
-    ptys.resize(&session_id, cols, rows)
+    workspace.ptys.resize(&session_id, cols, rows)
 }
 
 #[tauri::command]
-pub async fn pty_kill(
-    session_id: String,
-    ptys: State<'_, PtyManager>,
-    flows: State<'_, OutputFlows>,
-    control: State<'_, crate::core::terminal_control::TerminalControl>,
-) -> Result<(), PtyError> {
-    control.remove_session(&session_id);
-    if let Ok(active) = flows.0.lock() {
+pub async fn pty_kill(session_id: String, workspace: Current) -> Result<(), PtyError> {
+    workspace.terminals.remove_session(&session_id);
+    if let Ok(active) = workspace.flows.0.lock() {
         if let Some(flow) = active.get(&session_id) {
             flow.cancel();
         }
     }
-    let ptys = ptys.inner().clone();
+    let ptys = workspace.ptys.clone();
     tauri::async_runtime::spawn_blocking(move || ptys.kill(&session_id))
         .await
         .map_err(|error| PtyError::OperationFailed(error.to_string()))?
@@ -335,30 +326,26 @@ pub async fn pty_kill(
 
 /// AG-05: 受け側端末の Enter 送信許可を Rust 側で再確認した上で CR を書き込む
 #[tauri::command]
-pub fn pty_send_enter(
-    session_id: String,
-    ptys: State<'_, PtyManager>,
-    control: State<'_, crate::core::terminal_control::TerminalControl>,
-) -> Result<(), PtyError> {
-    if !control.is_enabled() || !control.is_enter_allowed(&session_id) {
+pub fn pty_send_enter(session_id: String, workspace: Current) -> Result<(), PtyError> {
+    if !workspace.terminals.is_enabled() || !workspace.terminals.is_enter_allowed(&session_id) {
         return Err(PtyError::OperationFailed(
             "Enter submission is not allowed for this terminal.".into(),
         ));
     }
-    ptys.write(&session_id, "\r")
+    workspace.ptys.write(&session_id, "\r")
 }
 
 #[tauri::command]
 pub fn pty_foreground(
     session_id: String,
-    ptys: State<'_, PtyManager>,
+    workspace: Current,
 ) -> Option<crate::core::pty_manager::Foreground> {
-    ptys.foreground(&session_id)
+    workspace.ptys.foreground(&session_id)
 }
 
 #[tauri::command]
-pub fn pty_ack_output(session_id: String, bytes: usize, flows: State<'_, OutputFlows>) {
-    if let Ok(active) = flows.0.lock() {
+pub fn pty_ack_output(session_id: String, bytes: usize, workspace: Current) {
+    if let Ok(active) = workspace.flows.0.lock() {
         if let Some(flow) = active.get(&session_id) {
             flow.acknowledge(bytes);
         }
@@ -370,12 +357,11 @@ pub async fn pty_metadata(
     session_id: String,
     include_details: Option<bool>,
     reported_cwd: Option<PathBuf>,
-    workspace: State<'_, Workspace>,
-    ptys: State<'_, PtyManager>,
+    workspace: Current,
 ) -> Result<crate::core::pty_metadata::PtyMetadata, PtyError> {
     let root = if cfg!(windows) && reported_cwd.is_some() {
         workspace
-            .0
+            .root
             .lock()
             .map_err(|error| PtyError::OperationFailed(error.to_string()))?
             .clone()
@@ -383,7 +369,7 @@ pub async fn pty_metadata(
         None
     };
     let trusted_root = super::git::trusted_root(&workspace).ok();
-    let ptys = ptys.inner().clone();
+    let ptys = workspace.ptys.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let include_details = include_details.unwrap_or(false);
         let mut metadata = ptys.metadata(&session_id, include_details)?;

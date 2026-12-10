@@ -36,6 +36,14 @@ pub fn confirm_exit_workspace(ja: bool) -> &'static str {
     }
 }
 
+pub fn confirm_close_window(ja: bool) -> &'static str {
+    if ja {
+        "実行中の端末を閉じてこのウィンドウを閉じますか？"
+    } else {
+        "Close running terminals and close this window?"
+    }
+}
+
 pub fn confirm_terminal_close(ja: bool) -> &'static str {
     if ja {
         "この実行中の端末を閉じますか？"
@@ -87,6 +95,12 @@ pub fn confirm_trash(ja: bool, target: &Path, dirty_files: Option<&[String]>) ->
             target.display()
         )
     };
+    message.push_str(&unsaved_warning(ja, dirty_files));
+    message
+}
+
+fn unsaved_warning(ja: bool, dirty_files: Option<&[String]>) -> String {
+    let mut message = String::new();
     if let Some(dirty) = dirty_files.filter(|list| !list.is_empty()) {
         let preview = dirty.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
         let suffix = if dirty.len() > 5 {
@@ -109,6 +123,54 @@ pub fn confirm_trash(ja: bool, target: &Path, dirty_files: Option<&[String]>) ->
         }
     }
     message
+}
+
+/// 対象の一覧。多い場合は先頭だけを表示する
+fn path_list(ja: bool, targets: &[std::path::PathBuf]) -> String {
+    const SHOWN: usize = 8;
+    let mut list: Vec<_> = targets
+        .iter()
+        .take(SHOWN)
+        .map(|target| target.display().to_string())
+        .collect();
+    if targets.len() > SHOWN {
+        let rest = targets.len() - SHOWN;
+        list.push(if ja {
+            format!("ほか {rest} 件")
+        } else {
+            format!("+{rest} more")
+        });
+    }
+    list.join("\n")
+}
+
+pub fn confirm_trash_many(
+    ja: bool,
+    targets: &[std::path::PathBuf],
+    dirty_files: Option<&[String]>,
+) -> String {
+    let count = targets.len();
+    let list = path_list(ja, targets);
+    let mut message = if ja {
+        format!("{count} 件の項目と中身をごみ箱へ移動しますか？\n\n{list}")
+    } else {
+        format!("Move these {count} items and any contents to Trash?\n\n{list}")
+    };
+    message.push_str(&unsaved_warning(ja, dirty_files));
+    message
+}
+
+pub fn confirm_permanent_delete_many(
+    ja: bool,
+    trash_error: &str,
+    targets: &[std::path::PathBuf],
+) -> String {
+    let list = path_list(ja, targets);
+    if ja {
+        format!("ごみ箱へ移動できませんでした（{trash_error}）。\n代わりに完全に削除しますか？\n\n{list}")
+    } else {
+        format!("Could not move to Trash ({trash_error}).\nDelete permanently instead?\n\n{list}")
+    }
 }
 
 pub fn confirm_permanent_delete_fallback(ja: bool, trash_error: &str, target: &Path) -> String {
@@ -253,4 +315,15 @@ mod tests {
         assert!(msg_ja.contains("保存しますか"));
         assert_eq!((save, discard, cancel), ("保存", "破棄", "キャンセル"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn se2_lists_the_items_and_warns_about_unsaved_files() {
+    let targets: Vec<std::path::PathBuf> = (0..10).map(|n| format!("/w/{n}").into()).collect();
+    let dirty = vec!["a.txt".to_owned()];
+    let message = confirm_trash_many(true, &targets, Some(&dirty));
+    assert!(message.starts_with("10 件"));
+    assert!(message.contains("/w/7") && !message.contains("/w/8"));
+    assert!(message.contains("ほか 2 件") && message.contains("a.txt"));
 }

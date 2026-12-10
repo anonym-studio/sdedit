@@ -62,6 +62,7 @@ export function SettingsTab() {
   const [language, setLanguage] = useState(initial.language);
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
   const [terminalControlEnabled, setTerminalControlEnabled] = useState(initial.terminalControlEnabled);
+  const [restoreWindows, setRestoreWindows] = useState(initial.restoreWindows);
   const [json, setJson] = useState(() => JSON.stringify({
     ...initial,
     shortcuts: exportShortcutOverrides(/Mac/.test(navigator.platform)),
@@ -94,7 +95,7 @@ export function SettingsTab() {
 
   const query = filter.trim().toLowerCase();
   const matches = (...terms: string[]) => !query || terms.some(term => term.toLowerCase().includes(query));
-  const showAppearance = matches(labels.appearanceSection, labels.language, labels.uiTheme, labels.showStatusBar, 'language', 'theme', 'status');
+  const showAppearance = matches(labels.appearanceSection, labels.language, labels.uiTheme, labels.showStatusBar, labels.restoreWindows, 'language', 'theme', 'status', 'window');
   const showEditor = matches(
     labels.editorSection, labels.editorTheme, labels.editorFontSize, labels.editorFontFamily,
     labels.editorAutoSave, labels.editorWordWrap, labels.editorRenderWhitespace,
@@ -130,6 +131,7 @@ export function SettingsTab() {
     setLanguage(current.language);
     setTerminalPaneShortcuts(current.terminalPaneShortcuts);
     setTerminalControlEnabled(current.terminalControlEnabled);
+    setRestoreWindows(current.restoreWindows);
     const mac = /Mac/.test(navigator.platform);
     setJson(JSON.stringify({ ...current, shortcuts: exportShortcutOverrides(mac) }, null, 2));
   }
@@ -191,6 +193,7 @@ export function SettingsTab() {
                   language,
                   terminalPaneShortcuts,
                   terminalControlEnabled,
+                  restoreWindows,
                 } satisfies Settings);
               }
               syncFromCurrent();
@@ -263,6 +266,10 @@ export function SettingsTab() {
                 <label className="settings-checkbox">
                   <input type="checkbox" checked={showStatusBar} onChange={event => setShowStatusBar(event.target.checked)} />
                   <span>{labels.showStatusBar}</span>
+                </label>
+                <label className="settings-checkbox">
+                  <input type="checkbox" checked={restoreWindows} onChange={event => setRestoreWindows(event.target.checked)} />
+                  <span>{labels.restoreWindows}</span>
                 </label>
               </fieldset>}
 

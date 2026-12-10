@@ -2,7 +2,7 @@ use serde::Deserialize;
 use std::path::Path;
 use tauri::{
     menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
-    AppHandle, Emitter, Wry,
+    AppHandle, Emitter, Manager, Wry,
 };
 
 pub const MAX_RECENT_FOLDERS: usize = 8;
@@ -133,6 +133,14 @@ pub fn build_menu(
             ws,
         )?)
         .text("open-folder", t("Open Folder…", "フォルダーを開く…"))
+        .text("new-window", t("New Window", "新しいウィンドウ"))
+        .text(
+            "open-folder-new-window",
+            t(
+                "Open Folder in New Window…",
+                "フォルダーを新しいウィンドウで開く…",
+            ),
+        )
         .item(&recent_submenu)
         .item(&item(
             "quick-open",
@@ -485,6 +493,7 @@ pub fn resolve_menu_action(id: &str) -> Option<&str> {
         "about"
         | "settings"
         | "open-folder"
+        | "open-folder-new-window"
         | "new-file"
         | "quick-open"
         | "command-palette"
@@ -551,11 +560,23 @@ pub fn resolve_menu_action(id: &str) -> Option<&str> {
 
 pub fn dispatch(app: &AppHandle, id: &str) {
     if id == "exit" {
-        let _ = app.emit("workspace:close-requested", ());
+        crate::windows::request_quit(app);
+        return;
+    }
+    if id == "new-window" {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = crate::windows::open_window(&app, None).map(|_| ()) {
+                eprintln!("failed to open a window: {error}");
+            }
+        });
         return;
     }
     if let Some(action) = resolve_menu_action(id) {
-        let _ = app.emit("desktop:menu-action", action);
+        let front = app.state::<crate::workspaces::Workspaces>().front();
+        if let Some((label, _)) = front {
+            let _ = app.emit_to(label.as_str(), "desktop:menu-action", action);
+        }
     }
 }
 

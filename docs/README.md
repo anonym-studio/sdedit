@@ -8,7 +8,8 @@
 | --- | --- |
 | [現状](status.md) | 実装済みの機能、未解決の点、未確認の範囲 |
 | [ロードマップ](roadmap.md) | 機能の一覧、ID、フェーズ |
-| [v0.1.4 開発計画](plans/plan_v0.1.4.md) | 次の版の対象、優先度、順序、公開の条件 |
+| [v0.1.5 開発計画](plans/plan_v0.1.5.md) | 次の版の対象、優先度、順序、公開の条件 |
+| [v0.1.6 の改善案](plans/ideas_v0.1.6.md) | その次の版の候補（下書き） |
 
 ## 仕様と設計（`spec/`）
 
@@ -48,6 +49,7 @@
 | 文書 | 内容 |
 | --- | --- |
 | [v0.1.3 開発計画](archive/plan_v0.1.3.md) | `v0.1.3` の開発前の計画 |
+| [v0.1.4 開発計画](archive/plan_v0.1.4.md) | `v0.1.4` の開発前の計画 |
 | [v0.1.2 開発計画](archive/plan_v0.1.2.md) | `v0.1.2` の開発前の計画 |
 | [第1回レビュー](archive/design_review.md)、[第2回](archive/design_review_2.md)、[第3回](archive/design_review_3.md) | 開発初期のレビュー。N 番号と R3 番号の出典 |
 | [Phase 1](archive/phase_1_mvp.md)、[Phase 2](archive/phase_2.md) | 初期の実装計画と状況 |

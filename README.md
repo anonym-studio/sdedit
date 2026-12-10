@@ -99,6 +99,9 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
   ```
 - On macOS, use **Terminal → Install sdedit Command…** to add the command. Review the destination and launcher before installing it. Choose `~/.local/bin/sdedit` for your account or `/usr/local/bin/sdedit` if you have permission to write there. The same dialog removes a launcher installed by the app, including one pointing to an earlier app location; remove it before installing again. Other files are preserved. Add `~/.local/bin` to your `PATH` yourself if needed; sdedit does not change shell settings. The command returns to the terminal immediately.
 - The window position and size, and the tab groups and tab layouts of each folder, are saved and restored. A layout from `v0.1.2` or earlier becomes the first group.
+- **New Window** (`Cmd/Ctrl+Shift+N`) and **Open Folder in New Window** in the File menu open other folders at the same time. Terminals, Git trust, and `wsctl` are separate per window. On macOS and Linux, `sdedit <folder>` against a running app opens that folder's window or a new one (on Windows, a second launch is a separate app).
+- At startup the previous windows are reopened. You can turn this off in Settings.
+- Drop files or folders anywhere except a terminal to open them.
 
 | 1. Start screen | 2. Workspace |
 | :---: | :---: |
@@ -209,8 +212,8 @@ How the skill is picked up depends on the agent. Claude Code loads it automatica
 
 ## Other features
 
-- **Editor and language features**: CodeMirror 6; syntax highlighting for TypeScript, JavaScript, Rust, Python, Go, HTML, CSS, SCSS, Sass, Vue, Svelte, PHP, C#, Swift, Kotlin, JSON, JSONC, YAML, Markdown, Dockerfile, Makefile, C/C++, Java, SQL, XML, Diff, INI, PowerShell, Ruby, and Lua (shebang detection and manual switching); TypeScript / JavaScript diagnostics, completion with auto import, hover, signature help, quick fixes (`Cmd/Ctrl+.`), go to definition (`F12`), references (`Shift+F12`), rename (`F2`), formatting (`Alt+Shift+F`), and the `Problems` panel, using a bundled worker.
-- **Search and Explorer**: workspace search with regular expressions, case, whole word, and glob filters, grouped by file, with replace preview. The Explorer creates, duplicates, renames, drags (dropping on a file moves into its folder), cuts (`Esc` cancels), copies, pastes, moves to Trash (or deletes after confirmation where Trash is unavailable), and reveals items in the OS file manager.
+- **Editor and language features**: CodeMirror 6; syntax highlighting for TypeScript, JavaScript, Rust, Python, Go, HTML, CSS, SCSS, Sass, Vue, Svelte, PHP, C#, Swift, Kotlin, JSON, JSONC, YAML, Markdown, Dockerfile, Makefile, C/C++, Java, SQL, XML, Diff, INI, PowerShell, Ruby, and Lua (shebang detection and manual switching); TypeScript / JavaScript diagnostics, completion with auto import, hover, signature help, quick fixes (`Cmd/Ctrl+.`), go to definition (`F12`), references (`Shift+F12`), rename (`F2`), formatting (`Alt+Shift+F`), and the `Problems` panel, using a completion of words in the open file (other than TS/JS), bundled worker.
+- **Search and Explorer**: workspace search with regular expressions, case, whole word, and glob filters, grouped by file, with replace preview. The Explorer creates, duplicates, renames, drags (dropping on a file moves into its folder), cuts (`Esc` cancels), copies, and pastes (`Cmd/Ctrl+X`, `C`, `V`), duplicates or deletes several items, moves to Trash (or deletes after confirmation where Trash is unavailable), and reveals items in the OS file manager.
 - **Diagnostics**: a React `ErrorBoundary` and a sanitized log of uncaught errors (`sdedit-errors.log`, rotated at 1 MiB), and an About dialog with the version, environment, log path, and open source licenses.
 
 ---
@@ -247,10 +250,10 @@ The main features common in editors that sdedit does not have yet. The list was 
 
 ### Files and workspace
 
-- Explorer cut, copy, and paste work from the context menu. Moving files with `Cmd/Ctrl+X` / `Cmd/Ctrl+V` and pasting files to or from the OS file manager are not supported (`Cmd/Ctrl+C` copies the selected paths).
-- Dragging onto a file with the same name fails instead of overwriting (there is no overwrite confirmation). Several items cannot be deleted or duplicated at once.
-- Files and folders dropped from the OS cannot be added or opened (dropping on a terminal types the path).
-- Multiple windows or multiple folders cannot be opened at once. There are no per-workspace settings.
+- Files cannot be pasted between the Explorer and the OS file manager.
+- Dragging onto a file with the same name fails instead of overwriting (there is no overwrite confirmation).
+- Files dropped from the OS are opened, not copied into the workspace.
+- One window cannot hold several folders. There are no per-workspace settings.
 
 ### Preview
 
@@ -306,6 +309,7 @@ These are the default keys. You can change them in Settings.
 | Split the selected tab (outside the editor) | `Alt+Shift+Arrow` |
 | Focus previous / next pane | `Alt+PageUp` / `Alt+PageDown` |
 | Maximize or restore pane | `Cmd/Ctrl+Shift+M` |
+| New window | `Cmd/Ctrl+Shift+N` |
 | Go to the next terminal notification | `Cmd/Ctrl+Shift+J` |
 | Show or hide the Explorer | `Cmd/Ctrl+B` |
 | Switch to tab group 1–9 | macOS: `Cmd+1`–`9`<br>Windows / Linux: `Ctrl+Alt+1`–`9` |

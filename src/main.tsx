@@ -9,22 +9,23 @@ import { InstallCommandDialog } from './components/workspace/InstallCommandDialo
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
+import { createLatest, fileVersions, throttle } from './services/fileRefresh';
 import { GoToLineDialog } from './components/workspace/GoToLineDialog';
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
 import { StatusBar } from './components/workspace/StatusBar';
 import { gitBadge, gitDirectoryBadges, type GitDirBadge, type GitFile, type GitStatus } from './services/gitService';
-import { readRecentWorkspaces, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
+import { readRecentWorkspaces, recentWorkspacesKey, recordRecentWorkspace, removeRecentWorkspace } from './services/recentWorkspaces';
 import { readWorkspaceWorksets, type OpenFileTarget, type OpenRequest } from './services/workspaceState';
 import { clearEditorConfigCache } from './services/editorConfig';
 import { ariaShortcut, canHandleKey, formatShortcut, getEffectiveShortcut, getShortcutRevision, matchesAppShortcut, matchPaletteCommandShortcut, matchZoomShortcut, paletteCommands, shortcutTooltip, subscribeShortcuts } from './services/keybindingService';
-import { baseName, dropDirectory, joinChildPath, parentPath } from './services/filePaths';
+import { baseName, dropDirectory, joinChildPath, parentPath, explorerKey, topLevelPaths } from './services/filePaths';
 import { getDisplayLanguage, useDisplayLanguage } from './services/displayLanguage';
 import { getSettings, resolveUiTheme, subscribeSettings, terminalSettingLimits, updateSettings } from './services/settings';
 import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBarStore';
 import { getWorkspaceMenuContext, subscribeWorkspaceMenuContext } from './services/menuStateStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
-import { errorMessage, invoke, listen } from './services/tauriBridge';
+import { errorMessage, invoke, listen, getCurrentWebview } from './services/tauriBridge';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
 import appIcon from './assets/app-icon.png';
 import './style.css';
@@ -162,6 +163,7 @@ function App() {
   const workspace = useRef<WorkspaceHandle>(null);
   const [pendingFiles, setPendingFiles] = useState<OpenFileTarget[]>([]);
   const generation = useRef(0);
+  const latestRead = useRef(createLatest()).current;
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -172,6 +174,7 @@ function App() {
       if (window.__TAURI__) {
         void invoke('set_display_language', { language: settings.language }).catch(() => undefined);
         void invoke('set_terminal_control_enabled', { enabled: settings.terminalControlEnabled }).catch(() => undefined);
+        void invoke('set_restore_windows', { enabled: settings.restoreWindows }).catch(() => undefined);
       }
     };
     applyTheme();
@@ -224,8 +227,12 @@ function App() {
         if (!workspace.current || await workspace.current.confirmClose()) {
           workspace.current?.persistLayout();
           await invoke('exit_workspace');
+        } else {
+          // アプリの終了の途中でやめた場合は、ほかのウィンドウも閉じない
+          await invoke('cancel_window_close');
         }
       } catch (error) {
+        void invoke('cancel_window_close').catch(() => undefined);
         if (!disposed) setError(errorMessage(error));
       } finally {
         closing = false;
@@ -236,6 +243,29 @@ function App() {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(() => undefined);
     };
+  }, []);
+
+  // SE4: 端末の外へのドロップは開く。端末へのドロップは、端末がパスを入力する
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    const subscription = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type !== 'drop' || !payload.paths.length) return;
+      // Wry's WKWebView reports AppKit points even though the Tauri payload calls them physical pixels.
+      const scale = /Mac/.test(navigator.platform) ? 1 : devicePixelRatio;
+      const target = document.elementFromPoint(payload.position.x / scale, payload.position.y / scale);
+      if (target?.closest('.terminal-panel')) return;
+      void invoke('open_dropped_paths').catch(error => setError(errorMessage(error)));
+    });
+    return () => { void subscription.then(unlisten => unlisten()).catch(() => undefined); };
+  }, []);
+
+  // 最近のフォルダーは、ほかのウィンドウの追加も表示する
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === recentWorkspacesKey) setRecentFolders(readRecentWorkspaces());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   useEffect(() => {
@@ -300,6 +330,7 @@ function App() {
 
   async function readDirectory(path: string, refresh = false) {
     const requestGeneration = generation.current;
+    const isLatest = latestRead(path);
     if (!refresh) setDirectories(previous => ({ ...previous, [path]: 'loading' }));
     let result: DirectoryState;
     try {
@@ -307,7 +338,7 @@ function App() {
     } catch (error) {
       result = { error: errorMessage(error) };
     }
-    if (requestGeneration === generation.current) {
+    if (requestGeneration === generation.current && isLatest()) {
       setDirectories(previous => ({ ...previous, [path]: result }));
     }
   }
@@ -326,7 +357,8 @@ function App() {
         changedPaths.clear();
         timer = undefined;
         workspace.current?.refreshFiles(affected);
-        setDirectoryUpdates(affected);
+        fileVersions.bump(affected);
+        setDirectoryUpdates(previous => new Set([...previous, ...affected]));
       }, 120);
     });
     void subscription.catch(error => { if (!disposed) setError(errorMessage(error)); });
@@ -350,8 +382,25 @@ function App() {
     for (const path of affected) {
       if (path === root || expanded.has(path)) void readDirectory(path, true);
     }
-    setDirectoryUpdates(new Set());
+    setDirectoryUpdates(previous => new Set([...previous].filter(path => !directoryUpdates.has(path))));
   }, [directoryUpdates, root, expanded]);
+
+  // FW2: 通知を取りこぼしても、ウィンドウに戻った時に追いつく
+  useEffect(() => {
+    if (!root) return;
+    const refresh = throttle(() => {
+      workspace.current?.refreshOpenFiles();
+      fileVersions.bumpAll();
+      setDirectoryUpdates(previous => new Set([...previous, root]));
+    }, 1000);
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [root, workspaceVersion]);
 
   useEffect(() => {
     if (!root) return;
@@ -479,6 +528,9 @@ function App() {
       return;
     }
     if (id === 'open-folder') { if (!choosing) void chooseFolder(); }
+    else if (id === 'new-window' || id === 'open-folder-new-window') {
+      void invoke(id.replaceAll('-', '_')).catch(error => setError(errorMessage(error)));
+    }
     else if (id === 'quick-open') { if (root && !choosing && !createEntry) setQuickOpen(true); }
     else if (id === 'command-palette') { if (!choosing && !createEntry && !quickOpen) setPaletteOpen(true); }
     else if (id === 'toggle-explorer') { if (root) setSidebar(value => !value); }
@@ -586,6 +638,52 @@ function App() {
     }
   }
 
+  // SE2: 複数の項目は、1回の確認でごみ箱へ移す
+  async function removeEntries(paths: string[]) {
+    const targets = topLevelPaths(paths);
+    const currentGeneration = generation.current;
+    const dirtyFiles = targets.flatMap(path => workspace.current?.dirtyFilesUnder(path) ?? []);
+    setError(undefined);
+    try {
+      const result = await invoke<{ removed: string[]; failed: string[] }>('fs_remove_many', { paths: targets, dirtyFiles });
+      if (currentGeneration !== generation.current) return;
+      workspace.current?.refreshFiles(new Set(result.removed));
+      if (result.removed.length) setSelected(new Set());
+      for (const parent of new Set(result.removed.map(parentPath))) void readDirectory(parent, true);
+      if (result.failed.length) setError(result.failed.join('\n'));
+    } catch (error) {
+      if (currentGeneration === generation.current) setError(errorMessage(error));
+    }
+  }
+
+  async function duplicateEntries(paths: string[]) {
+    const currentGeneration = generation.current;
+    const failed: string[] = [];
+    const parents = new Set<string>();
+    setError(undefined);
+    for (const path of topLevelPaths(paths)) {
+      try {
+        await invoke<string>('fs_copy', { path });
+        parents.add(parentPath(path));
+      } catch (error) {
+        failed.push(`${baseName(path)}: ${errorMessage(error)}`);
+      }
+    }
+    if (currentGeneration !== generation.current) return;
+    for (const parent of parents) void readDirectory(parent, true);
+    if (failed.length) setError(failed.join('\n'));
+  }
+
+  /** 貼り付け先。選んだ項目がフォルダーならその中、ファイルなら同じフォルダー */
+  function pasteTarget() {
+    const [first] = selected;
+    if (!root || !first) return root;
+    const entry = Object.values(directories)
+      .flatMap(directory => directory !== 'loading' && 'nodes' in directory ? directory.nodes : [])
+      .find(node => node.path === first);
+    return entry ? dropDirectory(entry) : root;
+  }
+
   // E8: エクスプローラーのドラッグ移動および切り取り後の貼り付け
   async function moveEntries(sources: string[], targetDir: string) {
     const currentGeneration = generation.current;
@@ -683,6 +781,7 @@ function App() {
     const parentRelative = parent === root ? '' : parent.slice(normalizedRoot.length + 1).replaceAll('\\', '/');
     const searchPattern = parentRelative ? `${parentRelative}/**` : '';
     const multiSelected = Boolean(file && selected.has(target) && selected.size > 1);
+    const chosen = multiSelected ? [...selected] : [target];
     const gitEntry = gitTrusted === true && file && !file.isDirectory
       ? gitFiles.get(target) ?? gitFiles.get(relative.replaceAll('\\', '/'))
       : undefined;
@@ -768,7 +867,7 @@ function App() {
       { id: 'new-file', label: `${labels.newFile}…`, disabled: multiSelected, run: () => beginCreate('file', parent) },
       { id: 'new-folder', label: `${labels.newFolder}…`, disabled: multiSelected, run: () => beginCreate('folder', parent) },
       ...(file ? [
-        { id: 'duplicate', label: labels.duplicateItem, disabled: multiSelected, run: () => void invoke<string>('fs_copy', { path: target })
+        { id: 'duplicate', label: labels.duplicateItem, run: () => multiSelected ? void duplicateEntries(chosen) : void invoke<string>('fs_copy', { path: target })
           .then(created => refreshAfterMutation(created))
           .catch(error => setError(errorMessage(error))) },
         { id: 'rename', label: labels.renameItem, disabled: multiSelected, run: () => setCreateEntry({
@@ -781,7 +880,7 @@ function App() {
       { id: 'reveal-in-os', label: revealLabel, disabled: multiSelected, run: () => void invoke('fs_reveal_in_os', { path: target }).catch(error => setError(errorMessage(error))) },
       ...(file ? [
         { type: 'separator' as const, id: 'sep-danger' },
-        { id: 'delete', label: labels.deleteItem, disabled: multiSelected, run: () => void removeEntry(target) },
+        { id: 'delete', label: labels.deleteItem, run: () => void (multiSelected ? removeEntries(chosen) : removeEntry(target)) },
       ] : []),
     ]));
   }
@@ -832,6 +931,18 @@ function App() {
               } catch { /* ignore */ }
             }}
             onKeyDown={event => {
+              const action = explorerKey(event, mac);
+              if (action === 'cut' && selected.size) {
+                event.preventDefault();
+                setClipboard({ mode: 'cut', paths: [...selected] });
+                return;
+              }
+              if (action === 'paste' && clipboard) {
+                event.preventDefault();
+                const target = pasteTarget();
+                if (target) void pasteEntries(target);
+                return;
+              }
               // GU2: Escape cancels a pending cut. It only applies while the focus is in the Explorer.
               if (event.key !== 'Escape' || clipboard?.mode !== 'cut') return;
               event.preventDefault();
@@ -841,6 +952,8 @@ function App() {
               if (!selected.size || window.getSelection()?.toString()) return;
               event.clipboardData.setData('text/plain', quotePaths([...selected]));
               event.preventDefault();
+              // 切り取りの後にコピーした場合は、貼り付けもコピーになる
+              setClipboard({ mode: 'copy', paths: [...selected] });
             }}>
             <div className="explorer-header">
               <h2>{labels.explorer}</h2>

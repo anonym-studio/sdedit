@@ -1,5 +1,8 @@
 use crate::core::i18n::{self, AppLanguage};
-use crate::{core::files, ExternalAccess, Workspace};
+use crate::{
+    core::files,
+    workspaces::{Current, Workspace},
+};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
@@ -7,13 +10,9 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
 /// 読み込みと保存の検証に使うディレクトリ。コマンドラインで指定して許可した
 /// フォルダー外のファイルは、そのファイルの親ディレクトリを使う（CL3）
-fn document_root(
-    workspace: &State<'_, Workspace>,
-    external: &State<'_, ExternalAccess>,
-    path: &Path,
-) -> Result<PathBuf, String> {
+fn document_root(workspace: &Workspace, path: &Path) -> Result<PathBuf, String> {
     let root = workspace
-        .0
+        .root
         .lock()
         .map_err(|error| error.to_string())?
         .clone();
@@ -21,8 +20,8 @@ fn document_root(
         .as_ref()
         .is_some_and(|root| files::resolve(root, path).is_ok());
     if !inside {
-        if let Some(parent) = external
-            .0
+        if let Some(parent) = workspace
+            .external
             .lock()
             .map_err(|error| error.to_string())?
             .root_for(path)
@@ -35,20 +34,18 @@ fn document_root(
 
 #[tauri::command]
 pub(crate) async fn fs_read_file(
-    workspace: State<'_, Workspace>,
-    external: State<'_, ExternalAccess>,
+    workspace: Current,
     path: PathBuf,
 ) -> Result<files::FileContent, String> {
-    files::read(&document_root(&workspace, &external, &path)?, &path)
+    files::read(&document_root(&workspace, &path)?, &path)
 }
 
 #[tauri::command]
 pub(crate) async fn fs_read_image(
-    workspace: State<'_, Workspace>,
-    external: State<'_, ExternalAccess>,
+    workspace: Current,
     path: PathBuf,
 ) -> Result<files::ImageFile, String> {
-    files::read_image(&document_root(&workspace, &external, &path)?, &path)
+    files::read_image(&document_root(&workspace, &path)?, &path)
 }
 
 #[derive(Deserialize)]
@@ -60,14 +57,13 @@ pub(crate) enum ExpectedRevision {
 
 #[tauri::command]
 pub(crate) async fn fs_write_file(
-    workspace: State<'_, Workspace>,
-    external: State<'_, ExternalAccess>,
+    workspace: Current,
     path: PathBuf,
     content: String,
     expected_revision: ExpectedRevision,
 ) -> Result<files::SavedFile, String> {
     files::write(
-        &document_root(&workspace, &external, &path)?,
+        &document_root(&workspace, &path)?,
         &path,
         &content,
         match &expected_revision {
@@ -78,40 +74,34 @@ pub(crate) async fn fs_write_file(
 }
 
 #[tauri::command]
-pub(crate) async fn fs_create_dir(
-    workspace: State<'_, Workspace>,
-    path: PathBuf,
-) -> Result<(), String> {
-    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+pub(crate) async fn fs_create_dir(workspace: Current, path: PathBuf) -> Result<(), String> {
+    let root = workspace.root.lock().map_err(|error| error.to_string())?;
     files::create_directory(root.as_deref().ok_or("No workspace is open.")?, &path)
 }
 
 #[tauri::command]
 pub(crate) async fn fs_rename(
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     from: PathBuf,
     to: PathBuf,
 ) -> Result<(), String> {
-    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    let root = workspace.root.lock().map_err(|error| error.to_string())?;
     files::rename(root.as_deref().ok_or("No workspace is open.")?, &from, &to)
 }
 
 #[tauri::command]
-pub(crate) async fn fs_copy(
-    workspace: State<'_, Workspace>,
-    path: PathBuf,
-) -> Result<PathBuf, String> {
-    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+pub(crate) async fn fs_copy(workspace: Current, path: PathBuf) -> Result<PathBuf, String> {
+    let root = workspace.root.lock().map_err(|error| error.to_string())?;
     files::duplicate(root.as_deref().ok_or("No workspace is open.")?, &path)
 }
 
 #[tauri::command]
 pub(crate) async fn fs_copy_to(
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     source: PathBuf,
     target_dir: PathBuf,
 ) -> Result<PathBuf, String> {
-    let root = workspace.0.lock().map_err(|error| error.to_string())?;
+    let root = workspace.root.lock().map_err(|error| error.to_string())?;
     files::copy_to_dir(
         root.as_deref().ok_or("No workspace is open.")?,
         &source,
@@ -120,12 +110,9 @@ pub(crate) async fn fs_copy_to(
 }
 
 #[tauri::command]
-pub(crate) async fn fs_reveal_in_os(
-    workspace: State<'_, Workspace>,
-    path: PathBuf,
-) -> Result<(), String> {
+pub(crate) async fn fs_reveal_in_os(workspace: Current, path: PathBuf) -> Result<(), String> {
     let root = workspace
-        .0
+        .root
         .lock()
         .map_err(|error| error.to_string())?
         .clone()
@@ -167,13 +154,13 @@ pub(crate) async fn fs_reveal_in_os(
 #[tauri::command]
 pub(crate) async fn fs_remove(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     lang: State<'_, AppLanguage>,
     path: PathBuf,
     dirty_files: Option<Vec<String>>,
 ) -> Result<bool, String> {
     let root = workspace
-        .0
+        .root
         .lock()
         .map_err(|error| error.to_string())?
         .clone()
@@ -190,7 +177,7 @@ pub(crate) async fn fs_remove(
         return Ok(false);
     }
     {
-        let active = workspace.0.lock().map_err(|error| error.to_string())?;
+        let active = workspace.root.lock().map_err(|error| error.to_string())?;
         if active.as_ref() != Some(&root) {
             return Err("The workspace has changed.".into());
         }
@@ -206,7 +193,7 @@ pub(crate) async fn fs_remove(
         {
             return Ok(false);
         }
-        let active = workspace.0.lock().map_err(|error| error.to_string())?;
+        let active = workspace.root.lock().map_err(|error| error.to_string())?;
         if active.as_ref() != Some(&root) {
             return Err("The workspace has changed.".into());
         }
@@ -215,13 +202,98 @@ pub(crate) async fn fs_remove(
     Ok(true)
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct RemoveResult {
+    removed: Vec<PathBuf>,
+    /// 削除できなかった項目と理由
+    failed: Vec<String>,
+}
+
+/// 複数の項目を、1回の確認でごみ箱へ移す（SE2）
+#[tauri::command]
+pub(crate) async fn fs_remove_many(
+    app: tauri::AppHandle,
+    workspace: Current,
+    lang: State<'_, AppLanguage>,
+    paths: Vec<PathBuf>,
+    dirty_files: Option<Vec<String>>,
+) -> Result<RemoveResult, String> {
+    let root = workspace
+        .root
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("No workspace is open.")?;
+    // 1件でもワークスペースの外なら、何も削除しない
+    let targets = paths
+        .iter()
+        .map(|path| files::mutation_target(&root, path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut result = RemoveResult {
+        removed: Vec::new(),
+        failed: Vec::new(),
+    };
+    let confirm = |message: String| {
+        app.dialog()
+            .message(message)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+    };
+    let ja = lang.is_ja();
+    if targets.is_empty()
+        || !confirm(i18n::confirm_trash_many(
+            ja,
+            &targets,
+            dirty_files.as_deref(),
+        ))
+    {
+        return Ok(result);
+    }
+    let unchanged = || -> Result<(), String> {
+        let active = workspace.root.lock().map_err(|error| error.to_string())?;
+        (active.as_ref() == Some(&root))
+            .then_some(())
+            .ok_or_else(|| "The workspace has changed.".into())
+    };
+    unchanged()?;
+    let mut not_trashed = Vec::new();
+    for (path, target) in paths.into_iter().zip(targets) {
+        match files::move_to_trash(&root, &target) {
+            Ok(()) => result.removed.push(path),
+            Err(error) => not_trashed.push((path, target, error)),
+        }
+    }
+    if let Some((_, _, error)) = not_trashed.first() {
+        let list: Vec<_> = not_trashed
+            .iter()
+            .map(|(_, target, _)| target.clone())
+            .collect();
+        if confirm(i18n::confirm_permanent_delete_many(ja, error, &list)) {
+            unchanged()?;
+            for (path, target, _) in not_trashed {
+                match files::remove(&root, &target) {
+                    Ok(()) => result.removed.push(path),
+                    Err(error) => result.failed.push(format!("{}: {error}", target.display())),
+                }
+            }
+        } else {
+            result.failed.extend(
+                not_trashed
+                    .into_iter()
+                    .map(|(_, target, error)| format!("{}: {error}", target.display())),
+            );
+        }
+    }
+    Ok(result)
+}
+
 #[tauri::command]
 pub(crate) async fn fs_find_files(
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     query: String,
 ) -> Result<Vec<files::FileMatch>, String> {
     let root = workspace
-        .0
+        .root
         .lock()
         .map_err(|error| error.to_string())?
         .clone()
@@ -268,7 +340,7 @@ pub(crate) async fn confirm_document_reload(app: tauri::AppHandle, name: String)
 
 #[tauri::command]
 pub(crate) async fn resolve_terminal_file(
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     cwd: PathBuf,
     path: PathBuf,
 ) -> Result<PathBuf, String> {

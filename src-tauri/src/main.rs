@@ -6,25 +6,18 @@ use std::{fs, path::PathBuf, sync::Mutex};
 mod commands;
 mod core;
 mod desktop_menu;
+mod windows;
+mod workspaces;
 
-use core::external_files::ExternalFiles;
 use core::file_watcher::watch_workspace;
 use core::i18n::{self, AppLanguage};
 use core::open_request::{self, OpenRequest};
 
 use commands::{files::*, pty::*};
 use core::pty_manager::Foreground;
-use core::pty_manager::PtyManager;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-
-#[derive(Default)]
-struct Workspace(
-    Mutex<Option<PathBuf>>,
-    Mutex<Option<notify::RecommendedWatcher>>,
-    Mutex<Option<PathBuf>>,
-    #[cfg(any(unix, windows))] Mutex<Option<core::control_server::ControlServer>>,
-);
+use workspaces::{Current, Workspaces, MAIN_WINDOW};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,15 +29,22 @@ struct FileNode {
 
 fn activate_workspace(
     app: &tauri::AppHandle,
-    workspace: &State<'_, Workspace>,
-    ptys: &State<'_, PtyManager>,
+    workspace: &Current,
     lang: &State<'_, AppLanguage>,
     root: PathBuf,
 ) -> Result<Option<PathBuf>, String> {
     if !root.is_dir() {
         return Err("Selected folder does not exist.".into());
     }
-    if ptys.has_sessions()
+    // 同じフォルダーは2つのウィンドウで開かず、既存のウィンドウを前に出す
+    if let Some(other) = app
+        .state::<Workspaces>()
+        .other_window_with(&root, &workspace.label)
+    {
+        windows::focus(app, &other);
+        return Ok(None);
+    }
+    if workspace.ptys.has_sessions()
         && !app
             .dialog()
             .message(i18n::confirm_switch_workspace(lang.is_ja()))
@@ -53,28 +53,40 @@ fn activate_workspace(
     {
         return Ok(None);
     }
-    let watcher = watch_workspace(app.clone(), &root)?;
+    let watcher = watch_workspace(app.clone(), workspace.label.clone(), &root)?;
     #[cfg(any(unix, windows))]
-    let control = start_control(app, &root)?;
-    let mut active_root = workspace.0.lock().map_err(|error| error.to_string())?;
-    let mut active_watcher = workspace.1.lock().map_err(|error| error.to_string())?;
-    let mut git_trust = workspace.2.lock().map_err(|error| error.to_string())?;
+    let control = start_control(app, &workspace.label, &root)?;
+    let mut active_root = workspace.root.lock().map_err(|error| error.to_string())?;
+    let mut active_watcher = workspace
+        .watcher
+        .lock()
+        .map_err(|error| error.to_string())?;
+    let mut git_trust = workspace
+        .git_trust
+        .lock()
+        .map_err(|error| error.to_string())?;
     *git_trust = None;
-    app.state::<ExternalAccess>()
-        .0
+    workspace
+        .external
         .lock()
         .map_err(|error| error.to_string())?
         .revoke_all();
-    app.state::<OutputFlows>().cancel_all();
-    ptys.kill_all();
-    app.state::<core::terminal_control::TerminalControl>()
-        .clear_sessions();
+    workspace.flows.cancel_all();
+    workspace.ptys.kill_all();
+    workspace.terminals.clear_sessions();
     *active_root = Some(root.clone());
     *active_watcher = Some(watcher);
     #[cfg(any(unix, windows))]
     {
-        *workspace.3.lock().map_err(|error| error.to_string())? = Some(control);
+        *workspace
+            .control
+            .lock()
+            .map_err(|error| error.to_string())? = Some(control);
     }
+    windows::set_title(app, &workspace.label, &root);
+    // 保存で読むロックを先に放す
+    drop((active_root, active_watcher, git_trust));
+    windows::schedule_session_save(app);
     Ok(Some(root))
 }
 
@@ -93,48 +105,24 @@ fn app_log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_log_dir().map_err(|error| error.to_string())
 }
 
-/// 開いているフォルダーの外で、読み書きを許可しているファイル（CL3）
-#[derive(Default)]
-pub(crate) struct ExternalAccess(pub(crate) Mutex<ExternalFiles>);
-
-/// コマンドラインで指定され、画面がまだ受け取っていない要求（起動時と、起動中に渡されたもの）
-#[derive(Default)]
-struct PendingOpens(Mutex<Vec<OpenRequest>>);
-
 #[derive(Default)]
 struct InstanceHandle(Mutex<Option<core::instance_lock::InstanceServer>>);
 
 #[derive(Default)]
 struct AppRecentFolders(Mutex<Vec<String>>);
 
-#[derive(Default)]
-struct AppMenuState(Mutex<desktop_menu::MenuState>);
-
-fn rebuild_app_menu(
-    app: &tauri::AppHandle,
-    lang: &AppLanguage,
-    recent: &AppRecentFolders,
-    menu_state: &AppMenuState,
-) -> Result<(), String> {
-    let folders = recent.0.lock().map_err(|error| error.to_string())?.clone();
-    let state = menu_state
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .clone();
-    let menu = desktop_menu::build_menu(app, lang.is_ja(), &folders, &state)
-        .map_err(|error| error.to_string())?;
-    app.set_menu(menu).map_err(|error| error.to_string())?;
-    Ok(())
-}
-
 #[tauri::command]
-fn take_open_requests(
-    pending: State<'_, PendingOpens>,
-    external: State<'_, ExternalAccess>,
-) -> Result<Vec<OpenRequest>, String> {
-    let requests = std::mem::take(&mut *pending.0.lock().map_err(|error| error.to_string())?);
-    let mut external = external.0.lock().map_err(|error| error.to_string())?;
+fn take_open_requests(workspace: Current) -> Result<Vec<OpenRequest>, String> {
+    let requests = std::mem::take(
+        &mut *workspace
+            .pending
+            .lock()
+            .map_err(|error| error.to_string())?,
+    );
+    let mut external = workspace
+        .external
+        .lock()
+        .map_err(|error| error.to_string())?;
     for file in requests.iter().flat_map(|request| &request.files) {
         external.offer(&file.path);
     }
@@ -142,22 +130,70 @@ fn take_open_requests(
 }
 
 #[tauri::command]
-fn allow_external_file(external: State<'_, ExternalAccess>, path: PathBuf) -> Result<(), String> {
-    external
-        .0
+fn allow_external_file(workspace: Current, path: PathBuf) -> Result<(), String> {
+    workspace
+        .external
         .lock()
         .map_err(|error| error.to_string())?
         .allow(&path)
 }
 
 #[tauri::command]
-fn release_external_file(external: State<'_, ExternalAccess>, path: PathBuf) -> Result<(), String> {
-    external
-        .0
+fn release_external_file(workspace: Current, path: PathBuf) -> Result<(), String> {
+    workspace
+        .external
         .lock()
         .map_err(|error| error.to_string())?
         .release(&path);
     Ok(())
+}
+
+#[tauri::command]
+async fn new_window(app: tauri::AppHandle) -> Result<(), String> {
+    windows::open_window(&app, None).map(|_| ())
+}
+
+/// 直前にこのウィンドウへドロップされたパスを開く。パスは画面から受け取らない
+#[tauri::command]
+async fn open_dropped_paths(app: tauri::AppHandle, workspace: Current) -> Result<(), String> {
+    let paths = std::mem::take(
+        &mut *workspace
+            .dropped
+            .lock()
+            .map_err(|error| error.to_string())?,
+    );
+    let request = open_request::from_dropped(paths);
+    if request.is_empty() {
+        return Ok(());
+    }
+    // 含むウィンドウがないファイルは、ドロップしたウィンドウで開く
+    app.state::<Workspaces>().focus(&workspace.label);
+    windows::deliver(&app, request)
+}
+
+#[tauri::command]
+fn set_restore_windows(app: tauri::AppHandle, workspaces: State<'_, Workspaces>, enabled: bool) {
+    workspaces.set_restore(enabled);
+    windows::schedule_session_save(&app);
+}
+
+/// 選んだフォルダーを、このウィンドウを変えずに開く
+#[tauri::command]
+async fn open_folder_in_new_window(app: tauri::AppHandle) -> Result<(), String> {
+    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(());
+    };
+    let root = folder
+        .into_path()
+        .and_then(|path| canonicalize(path).map_err(Into::into))
+        .map_err(|error| error.to_string())?;
+    windows::deliver(
+        &app,
+        OpenRequest {
+            folder: Some(root),
+            ..OpenRequest::default()
+        },
+    )
 }
 
 #[tauri::command]
@@ -260,20 +296,16 @@ async fn reveal_error_log(app: tauri::AppHandle) -> Result<(), String> {
 fn set_display_language(
     app: tauri::AppHandle,
     lang: State<'_, AppLanguage>,
-    recent: State<'_, AppRecentFolders>,
-    menu_state: State<'_, AppMenuState>,
     language: String,
 ) -> Result<(), String> {
     lang.set(&language);
-    rebuild_app_menu(&app, &lang, &recent, &menu_state)
+    windows::rebuild_menu(&app)
 }
 
 #[tauri::command]
 fn set_recent_folders(
     app: tauri::AppHandle,
-    lang: State<'_, AppLanguage>,
     recent: State<'_, AppRecentFolders>,
-    menu_state: State<'_, AppMenuState>,
     folders: Vec<String>,
 ) -> Result<(), String> {
     let trimmed: Vec<String> = folders
@@ -282,61 +314,50 @@ fn set_recent_folders(
         .take(desktop_menu::MAX_RECENT_FOLDERS)
         .collect();
     *recent.0.lock().map_err(|error| error.to_string())? = trimmed;
-    rebuild_app_menu(&app, &lang, &recent, &menu_state)
+    windows::rebuild_menu(&app)
 }
 
 #[tauri::command]
 fn set_menu_state(
     app: tauri::AppHandle,
-    lang: State<'_, AppLanguage>,
-    recent: State<'_, AppRecentFolders>,
-    menu_state: State<'_, AppMenuState>,
+    workspace: Current,
     state: desktop_menu::MenuState,
 ) -> Result<(), String> {
     {
-        let mut guard = menu_state.0.lock().map_err(|error| error.to_string())?;
+        let mut guard = workspace.menu.lock().map_err(|error| error.to_string())?;
         if *guard == state {
             return Ok(());
         }
         *guard = state;
     }
-    rebuild_app_menu(&app, &lang, &recent, &menu_state)
+    // メニューは、最後に使ったウィンドウの状態を表示する
+    let front = app.state::<Workspaces>().front();
+    if front.is_some_and(|(label, _)| label == workspace.label) {
+        windows::rebuild_menu(&app)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
-fn set_terminal_control_enabled(
-    control: State<'_, core::terminal_control::TerminalControl>,
-    enabled: bool,
-) {
-    control.set_enabled(enabled);
+fn set_terminal_control_enabled(workspaces: State<'_, Workspaces>, enabled: bool) {
+    workspaces.set_control_enabled(enabled);
 }
 
 #[tauri::command]
-fn set_terminal_allow_enter(
-    control: State<'_, core::terminal_control::TerminalControl>,
-    session_id: String,
-    allow: bool,
-) {
-    control.set_enter_allowed(&session_id, allow);
+fn set_terminal_allow_enter(workspace: Current, session_id: String, allow: bool) {
+    workspace.terminals.set_enter_allowed(&session_id, allow);
 }
 
 #[tauri::command]
-fn set_terminal_title(
-    control: State<'_, core::terminal_control::TerminalControl>,
-    session_id: String,
-    title: String,
-    is_custom: bool,
-) {
-    control.set_title(&session_id, &title, is_custom);
+fn set_terminal_title(workspace: Current, session_id: String, title: String, is_custom: bool) {
+    workspace
+        .terminals
+        .set_title(&session_id, &title, is_custom);
 }
 
 #[tauri::command]
-fn set_terminal_status(
-    control: State<'_, core::terminal_control::TerminalControl>,
-    session_id: String,
-    state: String,
-) {
-    control.set_status(&session_id, &state);
+fn set_terminal_status(workspace: Current, session_id: String, state: String) {
+    workspace.terminals.set_status(&session_id, &state);
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -355,20 +376,21 @@ fn watch_terminal_foregrounds(app: tauri::AppHandle) -> std::io::Result<()> {
             let mut previous = std::collections::HashMap::new();
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(500));
-                let current: std::collections::HashMap<_, _> = app
-                    .state::<PtyManager>()
-                    .foregrounds()
-                    .into_iter()
-                    .collect();
-                for (session_id, foreground) in &current {
-                    if previous.get(session_id) != Some(foreground) {
-                        let _ = app.emit(
-                            "pty:foreground",
-                            ForegroundEvent {
-                                session_id: session_id.clone(),
-                                foreground: *foreground,
-                            },
-                        );
+                let mut current = std::collections::HashMap::new();
+                for (label, workspace) in app.state::<Workspaces>().all() {
+                    for (session_id, foreground) in workspace.ptys.foregrounds() {
+                        let key = (label.clone(), session_id);
+                        if previous.get(&key) != Some(&foreground) {
+                            let _ = app.emit_to(
+                                label.as_str(),
+                                "pty:foreground",
+                                ForegroundEvent {
+                                    session_id: key.1.clone(),
+                                    foreground,
+                                },
+                            );
+                        }
+                        current.insert(key, foreground);
                     }
                 }
                 previous = current;
@@ -380,8 +402,7 @@ fn watch_terminal_foregrounds(app: tauri::AppHandle) -> std::io::Result<()> {
 #[tauri::command]
 async fn open_workspace(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
-    ptys: State<'_, PtyManager>,
+    workspace: Current,
     lang: State<'_, AppLanguage>,
 ) -> Result<Option<PathBuf>, String> {
     let Some(folder) = app.dialog().file().blocking_pick_folder() else {
@@ -391,31 +412,32 @@ async fn open_workspace(
         .into_path()
         .and_then(|path| canonicalize(path).map_err(Into::into))
         .map_err(|error| error.to_string())?;
-    activate_workspace(&app, &workspace, &ptys, &lang, root)
+    activate_workspace(&app, &workspace, &lang, root)
 }
 
 #[tauri::command]
 async fn open_workspace_path(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
-    ptys: State<'_, PtyManager>,
+    workspace: Current,
     lang: State<'_, AppLanguage>,
     path: PathBuf,
 ) -> Result<Option<PathBuf>, String> {
     let root = canonicalize(path).map_err(|error| error.to_string())?;
-    activate_workspace(&app, &workspace, &ptys, &lang, root)
+    activate_workspace(&app, &workspace, &lang, root)
 }
 
 #[cfg(any(unix, windows))]
 fn emit_control_audit(
     app: &tauri::AppHandle,
+    label: &str,
     action: &str,
     sender: Option<&str>,
     target: Option<&str>,
     enter: bool,
     outcome: &str,
 ) {
-    let _ = app.emit(
+    let _ = app.emit_to(
+        label,
         "control:audit-log",
         serde_json::json!({
             "action": action,
@@ -429,16 +451,15 @@ fn emit_control_audit(
 
 #[cfg(any(unix, windows))]
 fn verify_control_origin(
-    app: &tauri::AppHandle,
+    workspace: &workspaces::Workspace,
     peer_pid: Option<u32>,
 ) -> Result<Option<String>, String> {
-    let control = app.state::<core::terminal_control::TerminalControl>();
-    if !control.is_enabled() {
+    if !workspace.terminals.is_enabled() {
         return Err("Inter-terminal control is disabled in Settings.".into());
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        let sessions = app.state::<PtyManager>().active_session_pids();
+        let sessions = workspace.ptys.active_session_pids();
         let sender = core::terminal_control::resolve_sender_session(peer_pid, &sessions)
             .ok_or_else(|| {
                 "Only processes running inside an sdedit terminal may run this command.".to_owned()
@@ -452,17 +473,22 @@ fn verify_control_origin(
     }
 }
 
+/// 制御ソケットは1つのウィンドウに対応し、そのウィンドウの端末だけを扱う
 #[cfg(any(unix, windows))]
 fn start_control(
     app: &tauri::AppHandle,
+    label: &str,
     root: &std::path::Path,
 ) -> Result<core::control_server::ControlServer, String> {
     use sdedit_control::{Request, Response};
     let app = app.clone();
+    let label = label.to_owned();
     let root = root.to_path_buf();
     core::control_server::ControlServer::start(move |request, peer_pid| {
-        let workspace = app.state::<Workspace>();
-        let Ok(current) = workspace.0.lock() else {
+        let Some(workspace) = app.state::<Workspaces>().get(&label) else {
+            return Response::err("The window has been closed.");
+        };
+        let Ok(current) = workspace.root.lock() else {
             return Response::err("Failed to lock workspace state.");
         };
         if current.as_ref() != Some(&root) {
@@ -472,13 +498,11 @@ fn start_control(
         match request {
             Request::Ping => Response::ok(),
             Request::List => {
-                if let Err(error) = verify_control_origin(&app, peer_pid) {
+                if let Err(error) = verify_control_origin(&workspace, peer_pid) {
                     return Response::err(error);
                 }
-                let active = app.state::<PtyManager>().active_session_ids();
-                let terminals = app
-                    .state::<core::terminal_control::TerminalControl>()
-                    .list_terminals(&active);
+                let active = workspace.ptys.active_session_ids();
+                let terminals = workspace.terminals.list_terminals(&active);
                 Response {
                     error: None,
                     pane: None,
@@ -487,7 +511,7 @@ fn start_control(
                 }
             }
             Request::Status { pane } => {
-                let sender = match verify_control_origin(&app, peer_pid) {
+                let sender = match verify_control_origin(&workspace, peer_pid) {
                     Ok(sender) => sender,
                     Err(error) => return Response::err(error),
                 };
@@ -495,10 +519,8 @@ fn start_control(
                     Some(id) => id,
                     None => return Response::err("Specify a pane ID."),
                 };
-                let active = app.state::<PtyManager>().active_session_ids();
-                match app
-                    .state::<core::terminal_control::TerminalControl>()
-                    .get_status(&active, &target_id)
+                let active = workspace.ptys.active_session_ids();
+                match workspace.terminals.get_status(&active, &target_id)
                 {
                     Ok(summary) => Response {
                         error: None,
@@ -515,16 +537,16 @@ fn start_control(
                 cwd,
                 launch,
             } => {
-                let sender = match verify_control_origin(&app, peer_pid) {
+                let sender = match verify_control_origin(&workspace, peer_pid) {
                     Ok(sender) => sender,
                     Err(error) => {
-                        emit_control_audit(&app, "split", None, Some(&pane), false, &format!("denied: {error}"));
+                        emit_control_audit(&app, &label, "split", None, Some(&pane), false, &format!("denied: {error}"));
                         return Response::err(error);
                     }
                 };
-                if !app.state::<PtyManager>().has_session(&pane) {
+                if !workspace.ptys.has_session(&pane) {
                     let msg = "Terminal session has ended or does not exist.";
-                    emit_control_audit(&app, "split", sender.as_deref(), Some(&pane), false, msg);
+                    emit_control_audit(&app, &label, "split", sender.as_deref(), Some(&pane), false, msg);
                     return Response::err(msg);
                 }
                 let cwd = match canonicalize(cwd) {
@@ -533,11 +555,12 @@ fn start_control(
                 };
                 if !cwd.starts_with(&root) || !cwd.is_dir() {
                     let msg = "Select a working directory inside the workspace.";
-                    emit_control_audit(&app, "split", sender.as_deref(), Some(&pane), false, msg);
+                    emit_control_audit(&app, &label, "split", sender.as_deref(), Some(&pane), false, msg);
                     return Response::err(msg);
                 }
                 let new_pane = core::terminal_control::generate_session_id();
-                match app.emit(
+                match app.emit_to(
+                    label.as_str(),
                     "control:action",
                     serde_json::json!({
                         "action": "split",
@@ -550,7 +573,7 @@ fn start_control(
                     }),
                 ) {
                     Ok(()) => {
-                        emit_control_audit(&app, "split", sender.as_deref(), Some(&new_pane), false, "ok");
+                        emit_control_audit(&app, &label, "split", sender.as_deref(), Some(&new_pane), false, "ok");
                         Response {
                             error: None,
                             pane: Some(new_pane),
@@ -566,7 +589,7 @@ fn start_control(
                 kind,
                 message,
             } => {
-                if !app.state::<PtyManager>().has_session(&pane) {
+                if !workspace.ptys.has_session(&pane) {
                     return Response::err("Terminal session has ended or does not exist.");
                 }
                 let message: String = message
@@ -574,7 +597,8 @@ fn start_control(
                     .filter(|char| !char.is_control())
                     .take(300)
                     .collect();
-                match app.emit(
+                match app.emit_to(
+                    label.as_str(),
                     "control:terminal-notify",
                     serde_json::json!({
                         "pane": pane, "kind": kind, "message": message,
@@ -590,48 +614,49 @@ fn start_control(
                 text,
                 enter,
             } => {
-                let sender = match verify_control_origin(&app, peer_pid) {
+                let sender = match verify_control_origin(&workspace, peer_pid) {
                     Ok(sender) => sender,
                     Err(error) => {
-                        emit_control_audit(&app, "send", None, pane.as_deref().or(to.as_deref()), enter, &format!("denied: {error}"));
+                        emit_control_audit(&app, &label, "send", None, pane.as_deref().or(to.as_deref()), enter, &format!("denied: {error}"));
                         return Response::err(error);
                     }
                 };
                 if text.is_empty() || text.chars().any(char::is_control) {
                     let msg = "Send expects nonempty, single-line printable text.";
-                    emit_control_audit(&app, "send", sender.as_deref(), pane.as_deref().or(to.as_deref()), enter, msg);
+                    emit_control_audit(&app, &label, "send", sender.as_deref(), pane.as_deref().or(to.as_deref()), enter, msg);
                     return Response::err(msg);
                 }
-                let active = app.state::<PtyManager>().active_session_ids();
-                let control = app.state::<core::terminal_control::TerminalControl>();
+                let active = workspace.ptys.active_session_ids();
+                let control = &workspace.terminals;
                 let target_pane = match (pane, to) {
                     (Some(id), None) => id,
                     (None, Some(title)) => match control.resolve_by_title(&active, &title) {
                         Ok(id) => id,
                         Err(error) => {
-                            emit_control_audit(&app, "send", sender.as_deref(), Some(&title), enter, &error);
+                            emit_control_audit(&app, &label, "send", sender.as_deref(), Some(&title), enter, &error);
                             return Response::err(error);
                         }
                     },
                     _ => return Response::err("Specify either a pane ID or --to TITLE."),
                 };
-                if !app.state::<PtyManager>().has_session(&target_pane) {
+                if !workspace.ptys.has_session(&target_pane) {
                     let msg = "Terminal session has ended or does not exist.";
-                    emit_control_audit(&app, "send", sender.as_deref(), Some(&target_pane), enter, msg);
+                    emit_control_audit(&app, &label, "send", sender.as_deref(), Some(&target_pane), enter, msg);
                     return Response::err(msg);
                 }
                 if enter && !control.is_enter_allowed(&target_pane) {
                     let msg = "Enter submission is not allowed for the target terminal. Enable it from the terminal's context menu.";
-                    emit_control_audit(&app, "send", sender.as_deref(), Some(&target_pane), true, "denied: enter not allowed");
+                    emit_control_audit(&app, &label, "send", sender.as_deref(), Some(&target_pane), true, "denied: enter not allowed");
                     return Response::err(msg);
                 }
-                match app.emit(
+                match app.emit_to(
+                    label.as_str(),
                     "control:terminal-send",
                     serde_json::json!({ "pane": target_pane, "text": text, "enter": enter }),
                 ) {
                     Ok(()) => {
                         control.accept_send(&target_pane, enter);
-                        emit_control_audit(&app, "send", sender.as_deref(), Some(&target_pane), enter, "ok");
+                        emit_control_audit(&app, &label, "send", sender.as_deref(), Some(&target_pane), enter, "ok");
                         Response::ok()
                     }
                     Err(error) => Response::err(error.to_string()),
@@ -645,7 +670,7 @@ fn start_control(
             } => {
                 if pane
                     .as_ref()
-                    .is_some_and(|id| !app.state::<PtyManager>().has_session(id))
+                    .is_some_and(|id| !workspace.ptys.has_session(id))
                 {
                     return Response::err("Terminal session has ended or does not exist.");
                 }
@@ -662,7 +687,8 @@ fn start_control(
                 if line == Some(0) || column == Some(0) {
                     return Response::err("Line and column start at 1.");
                 }
-                match app.emit(
+                match app.emit_to(
+                    label.as_str(),
                     "control:action",
                     serde_json::json!({
                         "action": "open", "root": root, "path": path, "pane": pane,
@@ -682,7 +708,7 @@ fn start_control(
 async fn fs_read_dir(
     path: PathBuf,
     show_hidden: bool,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
 ) -> Result<Vec<FileNode>, String> {
     let path = workspace_path(&workspace, path)?;
     let mut nodes = Vec::new();
@@ -713,9 +739,9 @@ async fn fs_read_dir(
     Ok(nodes)
 }
 
-fn workspace_path(workspace: &Workspace, path: PathBuf) -> Result<PathBuf, String> {
+fn workspace_path(workspace: &workspaces::Workspace, path: PathBuf) -> Result<PathBuf, String> {
     let root = workspace
-        .0
+        .root
         .lock()
         .map_err(|error| error.to_string())?
         .clone();
@@ -726,22 +752,37 @@ fn workspace_path(workspace: &Workspace, path: PathBuf) -> Result<PathBuf, Strin
     Ok(path)
 }
 
+/// このウィンドウを閉じる。最後のウィンドウか、終了の確認中の場合はアプリを終了する
 #[tauri::command]
 async fn exit_workspace(
     app: tauri::AppHandle,
-    ptys: State<'_, PtyManager>,
+    workspace: Current,
     lang: State<'_, AppLanguage>,
 ) -> Result<(), String> {
-    if !ptys.has_sessions()
+    let last = app.state::<Workspaces>().count() <= 1;
+    let message = if last {
+        i18n::confirm_exit_workspace(lang.is_ja())
+    } else {
+        i18n::confirm_close_window(lang.is_ja())
+    };
+    if !workspace.ptys.has_sessions()
         || app
             .dialog()
-            .message(i18n::confirm_exit_workspace(lang.is_ja()))
+            .message(message)
             .buttons(MessageDialogButtons::OkCancel)
             .blocking_show()
     {
-        app.exit(0);
+        windows::close_accepted(&app, &workspace.label)
+    } else {
+        app.state::<Workspaces>().cancel_quit();
+        Ok(())
     }
-    Ok(())
+}
+
+/// 画面の確認で閉じるのをやめた
+#[tauri::command]
+fn cancel_window_close(workspaces: State<'_, Workspaces>) {
+    workspaces.cancel_quit();
 }
 
 #[tauri::command]
@@ -757,11 +798,11 @@ async fn normalize_terminal_drop_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 #[tauri::command]
 async fn confirm_terminal_close(
     app: tauri::AppHandle,
-    ptys: State<'_, PtyManager>,
+    workspace: Current,
     lang: State<'_, AppLanguage>,
     session_id: String,
 ) -> Result<bool, String> {
-    Ok(!ptys.has_session(&session_id)
+    Ok(!workspace.ptys.has_session(&session_id)
         || app
             .dialog()
             .message(i18n::confirm_terminal_close(lang.is_ja()))
@@ -810,68 +851,61 @@ fn main() {
     // RL-12、RL-17: コマンドラインでパスが指定された場合は、起動中のアプリへ渡すか、起動後に開く
     let cwd = std::env::current_dir().unwrap_or_default();
     let initial = open_request::parse_args(std::env::args_os().skip(1), &cwd);
-    if !initial.is_empty() && core::instance_lock::try_forward_to_existing(&initial) {
+    // 起動中のアプリがあれば指定を渡して終了する。指定がなければ新しいウィンドウになる
+    if core::instance_lock::try_forward_to_existing(&initial) {
         return;
     }
-    let initial: Vec<_> = Some(initial)
-        .filter(|request| !request.is_empty())
-        .into_iter()
-        .collect();
+    let workspaces = Workspaces::default();
+    let first = workspaces.insert(MAIN_WINDOW);
+    // SE1: 指定のない起動だけ、前回のウィンドウを開き直す
+    let reopen = initial.is_empty();
+    if !initial.is_empty() {
+        if let Ok(mut pending) = first.pending.lock() {
+            pending.push(initial);
+        }
+    }
     tauri::Builder::default()
         .menu(desktop_menu::build)
         .on_menu_event(|app, event| desktop_menu::dispatch(app, event.id().as_ref()))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .manage(Workspace::default())
+        .manage(workspaces)
         .manage(AppLanguage::default())
         .manage(AppRecentFolders::default())
-        .manage(AppMenuState::default())
-        .manage(PendingOpens(Mutex::new(initial)))
-        .manage(ExternalAccess::default())
         .manage(InstanceHandle::default())
-        .manage(PtyManager::default())
-        .manage(core::terminal_control::TerminalControl::default())
-        .manage(OutputFlows::default())
-        .setup(|app| {
+        .setup(move |app| {
             watch_terminal_foregrounds(app.handle().clone())?;
             // RL-12、RL-17: 後続起動された sdedit <パス> からの要求を受け付ける
             let handle = app.handle().clone();
             if let Ok(server) = core::instance_lock::InstanceServer::start(move |request| {
-                if let Some(window) = handle.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-                if let Ok(mut pending) = handle.state::<PendingOpens>().0.lock() {
-                    pending.push(request);
-                }
-                let _ = handle.emit("workspace:open-external", ());
+                let app = handle.clone();
+                // ウィンドウの作成を伴うため、メインスレッドの外で処理する
+                std::thread::spawn(move || {
+                    if let Err(error) = windows::deliver(&app, request) {
+                        eprintln!("failed to open the request: {error}");
+                    }
+                });
             }) {
                 if let Ok(mut guard) = app.state::<InstanceHandle>().0.lock() {
                     *guard = Some(server);
                 }
             }
             // RL-13: 前回のウィンドウ位置・サイズを現在のモニター範囲内に収まる場合のみ復元する
-            if let (Some(window), Ok(config_dir)) =
-                (app.get_webview_window("main"), app.path().app_config_dir())
-            {
+            if let (Some(window), Ok(config_dir)) = (
+                app.get_webview_window(MAIN_WINDOW),
+                app.path().app_config_dir(),
+            ) {
                 if let Some(saved) = core::window_state::load_bounds(&config_dir) {
-                    if let Ok(monitors) = window.available_monitors() {
-                        let rects: Vec<_> = monitors
-                            .into_iter()
-                            .map(|monitor| core::window_state::MonitorRect {
-                                x: monitor.position().x,
-                                y: monitor.position().y,
-                                width: monitor.size().width,
-                                height: monitor.size().height,
-                            })
-                            .collect();
-                        if let Some(fitted) = core::window_state::fit_to_monitors(saved, &rects) {
-                            let _ = window
-                                .set_size(tauri::PhysicalSize::new(fitted.width, fitted.height));
-                            let _ = window
-                                .set_position(tauri::PhysicalPosition::new(fitted.x, fitted.y));
-                        }
+                    windows::place(&window, saved);
+                }
+            }
+            if let Ok(config_dir) = app.path().app_config_dir() {
+                let session = core::session::load(&config_dir);
+                app.state::<Workspaces>().set_restore(session.restore);
+                if reopen {
+                    if let Err(error) = windows::restore_session(app.handle(), session.restorable())
+                    {
+                        eprintln!("failed to reopen windows: {error}");
                     }
                 }
             }
@@ -899,7 +933,38 @@ fn main() {
                     }
                 }
                 api.prevent_close();
-                let _ = window.emit("workspace:close-requested", ());
+                window.app_handle().state::<Workspaces>().cancel_quit();
+                windows::request_close(window.app_handle(), window.label());
+            }
+            if matches!(
+                event,
+                tauri::WindowEvent::Moved(_)
+                    | tauri::WindowEvent::Resized(_)
+                    | tauri::WindowEvent::Focused(_)
+            ) {
+                windows::schedule_session_save(window.app_handle());
+            }
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let workspaces = window.app_handle().state::<Workspaces>();
+                if let Some(workspace) = workspaces.get(window.label()) {
+                    if let Ok(mut dropped) = workspace.dropped.lock() {
+                        dropped.clone_from(paths);
+                    }
+                }
+            }
+            if let tauri::WindowEvent::Focused(true) = event {
+                let app = window.app_handle();
+                app.state::<Workspaces>().focus(window.label());
+                let _ = windows::rebuild_menu(app);
+            }
+            if let tauri::WindowEvent::Destroyed = event {
+                if let Some(workspace) = window
+                    .app_handle()
+                    .state::<Workspaces>()
+                    .remove(window.label())
+                {
+                    workspace.shutdown();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -924,7 +989,12 @@ fn main() {
             release_external_file,
             open_workspace,
             open_workspace_path,
+            new_window,
+            set_restore_windows,
+            open_dropped_paths,
+            open_folder_in_new_window,
             exit_workspace,
+            cancel_window_close,
             fs_read_dir,
             fs_read_file,
             fs_read_image,
@@ -936,6 +1006,7 @@ fn main() {
             fs_copy_to,
             fs_reveal_in_os,
             fs_remove,
+            fs_remove_many,
             fs_find_files,
             commands::search::search_text,
             commands::skills::agent_skill_status,
@@ -978,19 +1049,19 @@ fn main() {
         .run(|app, event| match event {
             tauri::RunEvent::ExitRequested {
                 code: None, api, ..
-            } if app.get_webview_window("main").is_some() => {
+            } if app.state::<Workspaces>().count() > 0 => {
                 api.prevent_exit();
-                let _ = app.emit("workspace:close-requested", ());
+                windows::request_quit(app);
             }
             tauri::RunEvent::Exit => {
-                app.state::<OutputFlows>().cancel_all();
-                app.state::<PtyManager>().kill_all();
+                let open = app.state::<Workspaces>().all();
+                std::thread::scope(|scope| {
+                    for (_, workspace) in &open {
+                        scope.spawn(|| workspace.shutdown());
+                    }
+                });
                 if let Ok(mut instance) = app.state::<InstanceHandle>().0.lock() {
                     instance.take();
-                }
-                #[cfg(any(unix, windows))]
-                if let Ok(mut control) = app.state::<Workspace>().3.lock() {
-                    control.take();
                 }
             }
             _ => {}

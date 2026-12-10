@@ -145,12 +145,14 @@ mod imp {
             .get("path")
             .and_then(|path| path.as_str())
             .map(PathBuf::from);
+        let complete = value.get("files").is_some();
         let mut request: OpenRequest = serde_json::from_value(value).ok()?;
         request.folder = request.folder.or(legacy);
         if request.folder.as_ref().is_some_and(|path| !path.is_dir()) {
             return None;
         }
-        (!request.is_empty()).then_some(request)
+        // 指定のない起動（新しいウィンドウの要求）は、完全な形の空の指定だけを受け付ける
+        (complete || !request.is_empty()).then_some(request)
     }
 }
 
@@ -239,6 +241,15 @@ mod tests {
         };
         assert!(imp::try_forward_at(&sock, &request));
         assert_eq!(received(&rx), request);
+    }
+
+    #[test]
+    fn mw3_forwards_a_launch_without_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("open.sock");
+        let (_server, rx) = server(&sock);
+        assert!(imp::try_forward_at(&sock, &OpenRequest::default()));
+        assert_eq!(received(&rx), OpenRequest::default());
     }
 
     #[test]

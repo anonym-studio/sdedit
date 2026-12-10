@@ -3,14 +3,14 @@ use crate::{
         agent_skills::{self, SkillInstallState, SkillTargetInfo},
         i18n::{self, AppLanguage},
     },
-    Workspace,
+    workspaces::{Current, Workspace},
 };
 use std::path::PathBuf;
 use tauri::{Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 fn current_workspace_root(workspace: &Workspace) -> Option<PathBuf> {
-    workspace.0.lock().ok().and_then(|guard| guard.clone())
+    workspace.root.lock().ok().and_then(|guard| guard.clone())
 }
 
 fn current_home_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -20,7 +20,7 @@ fn current_home_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 pub(crate) fn agent_skill_status(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
 ) -> Vec<SkillTargetInfo> {
     let ws = current_workspace_root(&workspace);
     let home = current_home_dir(&app);
@@ -30,7 +30,7 @@ pub(crate) fn agent_skill_status(
 #[tauri::command]
 pub(crate) async fn agent_skill_install(
     app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
+    workspace: Current,
     lang: State<'_, AppLanguage>,
     target_id: String,
 ) -> Result<Option<SkillTargetInfo>, String> {
