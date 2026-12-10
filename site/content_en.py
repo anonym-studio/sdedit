@@ -23,9 +23,9 @@ COPY = {
     'hero_image': 'img05.webp',
     'features_title': 'Features',
     'cards': [
-        ('Tabbed layout', 'The main views other than the Explorer (editors, terminals, search, Git changes, problems, output, settings, and more) are tabs. Drag to split or move tabs, and maximize a pane.'),
+        ('Tabbed layout', 'The main views other than the Explorer (editors, terminals, search, Git changes, problems, output, settings, and more) are tabs. Drag to split or move tabs, and maximize a pane. Other folders can be open in separate windows.'),
         ('Tab groups', 'Group tabs and split layouts by task and switch with the keyboard. Terminals in hidden groups keep running, and layouts are restored.'),
-        ('Runs locally', 'Built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 6–9 MB (v0.1.4).'),
+        ('Runs locally', 'Built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 7–9 MB (v0.1.5).'),
         ('Multiple terminals', 'Each terminal keeps a state (running, waiting, completed, error, or idle) with its reason, listed by waiting time. States come from terminal signals and wsctl notifications.'),
         ('External edits and unsaved work', 'A file changed outside reloads if unedited. With unsaved changes it is not overwritten; you compare and choose. Unsaved content is backed up and restored, within limits.'),
         ('wsctl and permissions', 'From a terminal in the app: open files, split panes, notify, read states, and send text. Running sent text requires permission on the receiving terminal. Git does not run in untrusted folders.'),
@@ -127,7 +127,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>'''),
 <p>Menus, confirmation dialogs, the interface, and terminal notifications switch to Japanese. Some error messages remain in English.</p>'''),
                 ('open-folder', 'Open a folder', '''<p>Choose <strong>Open Folder…</strong> on the start screen, or reopen one of up to eight recent folders.</p>
 <figure><img src="{assets}/img/img01.webp" alt="Start screen with the Open Folder button and recent folders" loading="lazy"><figcaption>Start screen</figcaption></figure>
-<p>You can also pass a folder on the command line. If sdedit is already running, that window opens the folder and comes to the front. It asks before closing running terminals.</p>
+<p>You can also pass a folder on the command line. On macOS and Linux, if sdedit is already running, the window showing that folder comes to the front, or the folder opens in a <a href="{manual}workspace-layout/#windows">new window</a>. A window with no folder is used first. On Windows, a second launch starts a separate app.</p>
 <pre><code># Linux / Windows (with the executable on PATH)
 sdedit /path/to/project
 
@@ -141,6 +141,8 @@ sdedit /path/to/project
 <li>A path to a missing file in an existing folder opens as a new file, created when you save.</li>
 <li>Arguments that cannot be opened are reported on screen.</li>
 </ul>
+<h3>Open by dropping</h3>
+<p>Drop files or a folder from your file manager anywhere in a window other than a terminal to open them. Dropping on a terminal types the path.</p>
 <h3>Install the sdedit command (macOS)</h3>
 <p>Use <strong>Terminal → Install sdedit Command…</strong> and review the content and destination before installing: <code>~/.local/bin/sdedit</code>, or <code>/usr/local/bin/sdedit</code> if you have permission to write there. The same dialog removes a command installed by the app. Shell settings are not changed, so add the directory to <code>PATH</code> yourself if needed.</p>'''),
             ],
@@ -152,6 +154,14 @@ sdedit /path/to/project
                 ('overview', 'Screen layout', '''<p>Explorer is on the left and the tab area is beside it. Editors, terminals, Search, Git Changes, Problems, Output, Terminal Status, and Settings are all tabs.</p>
 <figure><img src="{assets}/img/img05.webp" alt="An editor beside two terminals stacked vertically" loading="lazy"><figcaption>A split layout</figcaption></figure>
 <p>The toolbar adds terminals, opens search, Git changes, problems, and output, jumps to the next terminal notification, splits and maximizes panes, and opens settings. The bar below the toolbar switches <a href="#tab-groups">tab groups</a>. Search commands in the command palette (<kbd>Cmd/Ctrl+Shift+P</kbd>). Button tooltips show assigned keys.</p>'''),
+                ('windows', 'Multiple windows', '''<p>Each window can have its own folder open.</p>
+<ul>
+<li>Use <strong>New Window</strong> (<kbd>Cmd/Ctrl+Shift+N</kbd>) or <strong>Open Folder in New Window…</strong> in the <strong>File</strong> menu or the command palette.</li>
+<li>Terminals, file watching, and what <code>wsctl</code> can reach are separate for each window.</li>
+<li>Settings, shortcuts, recent folders, and backups of unsaved work are shared between windows.</li>
+<li>Closing a window asks about its unsaved files and running terminals.</li>
+<li>Startup reopens the previous windows. If you pass folders or files on the command line, only those open. Turn this off with <strong>Reopen the previous windows at startup</strong> in Settings.</li>
+</ul>'''),
                 ('panes', 'Split and move panes', '''<ul>
 <li>Drag a tab to reorder it, or drop it at a pane edge to split.</li>
 <li>You can also use <strong>Split Pane</strong> in the toolbar or a tab’s context menu. Splitting an editor shows the same file twice; splitting a terminal opens a new one.</li>
@@ -178,6 +188,7 @@ sdedit /path/to/project
 <figure><img src="{assets}/img/tab-groups.webp" alt="The bar below the toolbar showing Group 1 and Group 2" loading="lazy"><figcaption>The tab group bar</figcaption></figure>'''),
                 ('explorer', 'Explorer', '''<p>Toggle it with <kbd>Cmd/Ctrl+B</kbd>. Hold <kbd>Cmd</kbd>, <kbd>Ctrl</kbd>, or <kbd>Shift</kbd> while clicking to select several items.</p>
 <p>The context menu creates files and folders, opens a file to the side, opens a terminal or searches in a folder, duplicates, renames, deletes, reveals items in your file manager, copies absolute or relative paths, collapses all folders, refreshes, and shows or hides hidden files. In trusted folders, changed items can also be shown, staged, unstaged, or discarded after confirmation.</p>
+<p>While Explorer has focus, <kbd>Cmd/Ctrl+X</kbd> cuts, <kbd>Cmd/Ctrl+C</kbd> copies, and <kbd>Cmd/Ctrl+V</kbd> pastes. With several items selected, the context menu deletes or duplicates them together.</p>
 <p>Delete asks for confirmation and moves the item to the trash. Where no trash is available, it asks again before deleting permanently.</p>
 <p>Drag items to move them. Dropping onto a file moves them into that file’s folder. Cut items are dimmed, and <kbd>Esc</kbd> cancels the cut.</p>
 <p>Drag files onto a terminal to type their quoted paths.</p>'''),
@@ -205,6 +216,7 @@ sdedit /path/to/project
 <li><code>.editorconfig</code> is applied. The status bar switches indentation, line ending (<code>LF</code> / <code>CRLF</code> / <code>CR</code>), and language mode by hand. Mixed line endings are normalized on save.</li>
 <li>Syntax highlighting for common languages (including PHP, SCSS / Sass, Vue, Svelte, C#, Swift, and Kotlin), colored bracket pairs, and toggleable indent guides</li>
 <li>Explorer supports drag-and-drop move as well as cut, copy, and paste from the context menu (open tabs follow moved paths).</li>
+<li>In files other than TypeScript / JavaScript, completion suggests words from the open file.</li>
 <li>The row above the editor (save, reload, format, and symbol actions) can be hidden with the <strong>Show the editor toolbar</strong> setting or <strong>Toggle Editor Toolbar</strong> in the command palette. The Markdown view switch stays, and <strong>Go to Symbol</strong> moves to the context menu.</li>
 <li>The editor context menu includes undo, redo, find, go to line, toggle line comment, copying a path or “path:line”, and showing Git changes.</li>
 </ul>'''),
@@ -228,7 +240,7 @@ sdedit /path/to/project
 <li>UTF-8 text over 1 MiB shows the first 1 MiB, read-only.</li>
 </ul>
 <figure><img src="{assets}/img/markdown-preview.webp" alt="Markdown source on the left and its preview with a table and code on the right" loading="lazy"><figcaption>Markdown split view</figcaption></figure>'''),
-                ('conflicts', 'External edits and conflicts', '''<p>When an agent rewrites a file and you have no unsaved changes, it reloads and keeps the cursor position.</p>
+                ('conflicts', 'External edits and conflicts', '''<p>When an agent rewrites a file and you have no unsaved changes, it reloads and keeps the cursor position. Returning to the window also rereads Explorer and open files. Image tabs and images in the Markdown preview reflect changes too.</p>
 <p>With unsaved changes, nothing is overwritten. These buttons appear:</p>
 <table><thead><tr><th>Button</th><th>What it does</th></tr></thead><tbody>
 <tr><td>Compare with Disk</td><td>Shows the file on disk next to your edits.</td></tr>
@@ -236,7 +248,7 @@ sdedit /path/to/project
 <tr><td>Replace or Re-create File…</td><td>After confirmation, writes your edits over the file, or re-creates a deleted file.</td></tr>
 <tr><td>Reload from Disk</td><td>After confirmation, discards your edits and loads the file.</td></tr>
 </tbody></table>'''),
-                ('hot-exit', 'Protecting unsaved work', '''<p>When you quit normally or switch folders, sdedit asks whether to save or discard unsaved files.</p>
+                ('hot-exit', 'Protecting unsaved work', '''<p>When you quit normally, close a window, or switch folders, sdedit asks whether to save or discard unsaved files.</p>
 <p>In case of a forced quit or crash, edits (including untitled files) are backed up temporarily (Hot Exit). They return the next time you open the workspace, and a conflict is shown if a file changed on disk.</p>
 <p><strong>Not backed up:</strong> content over about 512 KiB is skipped with a warning in the editor. Only the 20 most recent files are kept. Save anything important.</p>'''),
             ],
@@ -350,7 +362,7 @@ sdedit /path/to/project
             'title': 'wsctl command reference',
             'summary': 'Every command of the terminal control CLI, its permissions, and its errors.',
             'sections': [
-                ('basics', 'Basics', '''<p><code>wsctl</code> is the control CLI bundled with the app. <strong>Run it inside an sdedit terminal.</strong> Those terminals have it on <code>PATH</code> and hold their ID in <code>APP_PANE_ID</code>.</p>
+                ('basics', 'Basics', '''<p><code>wsctl</code> is the control CLI bundled with the app. <strong>Run it inside an sdedit terminal.</strong> It reaches only the terminals and folder of the window that terminal is in. Those terminals have it on <code>PATH</code> and hold their ID in <code>APP_PANE_ID</code>.</p>
 <table><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>wsctl --help</code> / <code>--version</code></td><td>Prints usage or version.</td></tr>
 <tr><td><code>wsctl ping</code></td><td>Checks the connection to the app.</td></tr>
@@ -416,6 +428,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Close tab</td><td><kbd>Cmd/Ctrl+W</kbd></td><td>No</td></tr>
 <tr><td>New untitled file</td><td><kbd>Cmd/Ctrl+N</kbd></td><td>No</td></tr>
 <tr><td>Save as</td><td><kbd>Cmd/Ctrl+Shift+S</kbd></td><td>No</td></tr>
+<tr><td>New window</td><td><kbd>Cmd/Ctrl+Shift+N</kbd></td><td>macOS only</td></tr>
 </tbody></table>'''),
                 ('panes', 'Panes and tabs', '''<table><thead><tr><th>Action</th><th>Key</th><th>In terminal</th></tr></thead><tbody>
 <tr><td>Next or previous tab in the pane</td><td><kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+Shift+Tab</kbd></td><td>Yes</td></tr>
@@ -488,6 +501,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td><code>shellPath</code></td><td>Shell for new terminals (absolute path)</td><td>Empty (system default)</td></tr>
 <tr><td><code>terminalPaneShortcuts</code></td><td>Pane split and navigation keys inside terminals</td><td><code>true</code></td></tr>
 <tr><td><code>terminalControlEnabled</code></td><td>Terminal control through <code>wsctl</code></td><td><code>true</code></td></tr>
+<tr><td><code>restoreWindows</code></td><td>Reopen the previous windows at startup</td><td><code>true</code></td></tr>
 <tr><td><code>shortcuts</code></td><td>Changed key assignments (read and written in JSON mode)</td><td>None</td></tr>
 </tbody></table>
 <p>The additional schemes are <code>nord</code>, <code>monokai</code>, <code>solarized-dark</code>, <code>catppuccin-frappe</code>, <code>one-dark</code>, <code>everforest-dark</code>, <code>gruvbox-material-dark</code>, <code>solarized-light</code>, and <code>rose-pine-dawn</code>. Their <a href="{repo}/blob/main/docs/third_party_themes.md">sources</a> are listed.</p>'''),
@@ -537,10 +551,9 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Stage lines or ranges</td><td>Stage per file or all workspace changes, or use a terminal.</td></tr>
 </tbody></table>'''),
                 ('files', 'Files and workspaces', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
-<tr><td><kbd>Cmd/Ctrl+X</kbd> / <kbd>Cmd/Ctrl+V</kbd> file move/paste in Explorer, pasting files with the OS file manager, or overwrite prompts on drag-move conflicts</td><td>Use Cut / Copy / Paste in the context menu or drag-and-drop (name collisions return an error instead of overwriting).</td></tr>
-<tr><td>Delete or duplicate several items at once</td><td>Work on one item at a time (drag move and cut/copy/paste support multiple selections).</td></tr>
-<tr><td>Add or open files and folders by dropping them from the OS</td><td>Dropping on a terminal types the path. Use Open Folder for folders.</td></tr>
-<tr><td>Several windows, or several folders open at once</td><td>Switch folders in the single window.</td></tr>
+<tr><td>Pasting files with the OS file manager, or overwrite prompts on drag-move conflicts</td><td>Use cut, copy, paste, or drag-and-drop inside the app (name collisions return an error instead of overwriting).</td></tr>
+<tr><td>Add files to the workspace by dropping them from the OS</td><td>Dropping opens the files or folder. Add files with your file manager.</td></tr>
+<tr><td>Several folders in one window</td><td>Open a <a href="{manual}workspace-layout/#windows">window</a> for each folder.</td></tr>
 <tr><td>Per-workspace settings</td><td><code>.editorconfig</code> is applied.</td></tr>
 </tbody></table>'''),
                 ('preview', 'Preview', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
