@@ -2,10 +2,10 @@
 
 use super::{branch, command_with_programs, git, run, stdout};
 use serde::Serialize;
-use std::{path::Path, time::Duration};
+use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
 
-/// 大きなリポジトリの切り替えを、途中で打ち切らないための時間
-const SWITCH_TIMEOUT: Duration = Duration::from_secs(120);
+/// 大きなリポジトリや、LFS のファイルの取得を、途中で打ち切らないための時間
+const SWITCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -85,9 +85,13 @@ pub(crate) fn switch(root: &Path, name: &str) -> Result<(), String> {
 }
 
 fn switch_with(root: &Path, args: &[&str]) -> Result<(), String> {
+    switch_within(root, args, SWITCH_TIMEOUT)
+}
+
+fn switch_within(root: &Path, args: &[&str], timeout: Duration) -> Result<(), String> {
     let mut command = command_with_programs(root);
     command.args(["switch", "--quiet"]).args(args);
-    stdout(run(command, SWITCH_TIMEOUT, None)?).map(|_| ())
+    stdout(run(command, timeout, Some(&AtomicBool::new(false)))?).map(|_| ())
 }
 
 #[cfg(test)]
@@ -141,5 +145,23 @@ mod tests {
         assert_eq!(status.commit, short_head(&root));
         assert!(status.commit.unwrap().len() >= 4);
         assert_eq!(list(&root).unwrap().current, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_switch_that_takes_too_long_leaves_the_repository_usable() {
+        let (_directory, root) = repository();
+        commit_file(&root, ".gitattributes", "*.big filter=slow\n", "first");
+        create(&root, "topic").unwrap();
+        commit_file(&root, "a.big", "large\n", "second");
+        switch(&root, "main").unwrap();
+        // 終わらないフィルター（大きな LFS のファイルの代わり）
+        stdout(git(&root, ["config", "filter.slow.smudge", "sleep 30"]).unwrap()).unwrap();
+        let error = switch_within(&root, &["topic"], Duration::from_millis(500)).unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        assert!(!root.join(".git/index.lock").exists());
+        stdout(git(&root, ["config", "--unset", "filter.slow.smudge"]).unwrap()).unwrap();
+        switch(&root, "topic").unwrap();
+        assert_eq!(fs::read_to_string(root.join("a.big")).unwrap(), "large\n");
     }
 }

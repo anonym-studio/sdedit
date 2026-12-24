@@ -51,6 +51,15 @@ test('AI3: selections and output keep their code fences closed', () => {
   assert.equal(message.formatProblems([{ relativePath: 'a.rs', line: 1, column: 2, severity: 'error', message: 'x\ny' }]), 'a.rs:1:2 error: x\n  y\n');
 });
 
+test('AI2: a comment on a line of a CRLF diff still matches the line', () => {
+  const store = new CommentStore('/work/crlf');
+  store.add({ relativePath: 'a.rs', line: 1, text: 'foo\r', body: 'x' });
+  const [comment] = store.getSnapshot();
+  assert.equal(commentMoved(comment, 'foo\nbar'), false);
+  assert.equal(commentMoved(comment, 'bar'), true);
+  store.remove(comment.id);
+});
+
 test('AI2: comments are stored per folder and survive a restart', () => {
   const store = new CommentStore('/work/a');
   store.add({ relativePath: 'b.rs', line: 9, text: 'x', body: 'later' });

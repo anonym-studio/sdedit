@@ -110,6 +110,17 @@ test('LS3: diagnostics follow the server and disappear when it stops', () => {
   assert.deepEqual(hub.problems(), []);
 });
 
+test('LS3: hints are not shown as warnings, and information stays out of Problems', () => {
+  backend();
+  const hub = new LanguageServerHub(root);
+  const service = hub.forFile('a.rs');
+  service.setStatus(ready([]));
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  service.setDiagnostics(`${root}/a.rs`, [undefined, 1, 2, 3, 4].map(severity => ({ range, severity, message: `s${severity}` })));
+  assert.deepEqual(service.diagnosticsFor(`${root}/a.rs`, 'x').map(({ severity }) => severity), ['error', 'error', 'warning', 'info']);
+  assert.deepEqual(hub.problems().map(({ message }) => message), ['sundefined', 's1', 's2']);
+});
+
 test('LS3: hover text separates code from prose', () => {
   assert.deepEqual(hoverText({ kind: 'markdown', value: '```rust\nfn a()\n```\n\n---\n\nDoes a.' }), { text: 'fn a()', documentation: 'Does a.' });
   assert.deepEqual(hoverText('plain'), { text: 'plain', documentation: '' });

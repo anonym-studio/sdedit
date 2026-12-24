@@ -8,8 +8,9 @@ export type Blame = { commits: BlameCommit[]; lines: number[] };
 export function blameLines(blame: Blame, disk: string, current: string): (BlameCommit | null | undefined)[] {
   const result: (BlameCommit | null | undefined)[] = [];
   let base = 0;
+  // 上限を超えると「差分なし」になり、別の行のコミットを示してしまうため、上限を設けない
   const copy = (end: number) => { while (result.length < end) result.push(blame.commits[blame.lines[base++]]); };
-  for (const hunk of computeGutterHunks(disk, current)) {
+  for (const hunk of computeGutterHunks(disk, current, Infinity)) {
     copy(hunk.curFrom);
     while (result.length < hunk.curTo) result.push(null);
     base += hunk.baseLines.length;

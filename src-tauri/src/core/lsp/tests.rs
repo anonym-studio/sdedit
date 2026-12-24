@@ -376,7 +376,8 @@ fn ls2_tells_the_server_about_files_changed_on_disk() {
     assert_eq!(changes[0]["params"]["changes"][0]["type"], 3);
     assert_eq!(changes[0]["params"]["changes"][1]["type"], 2);
     assert_eq!(changes[0]["params"]["changes"].as_array().unwrap().len(), 2);
-    // 個別のパスが分からない場合は、対象のファイルをまとめて伝える
+    // 個別のパスが分からない場合は、変わったファイルを調べて伝える
+    fs::write(fixture.root.join("late.rs"), "x").unwrap();
     fixture
         .servers
         .files_changed(std::slice::from_ref(&fixture.root), false, true);
@@ -535,6 +536,7 @@ fn ls2_reports_files_in_moved_folders_and_files_removed_before_a_rescan() {
     assert_eq!(moved, [(http.join("x.rs"), 1), (net.join("x.rs"), 3)]);
 
     fs::remove_file(fixture.root.join("old.rs")).unwrap();
+    fs::write(http.join("x.rs"), "changed").unwrap();
     fixture
         .servers
         .files_changed(std::slice::from_ref(&fixture.root), false, true);
@@ -544,5 +546,64 @@ fn ls2_reports_files_in_moved_folders_and_files_removed_before_a_rescan() {
         rescanned,
         [(fixture.root.join("old.rs"), 3), (http.join("x.rs"), 2)]
     );
+    fixture.servers.shutdown();
+}
+
+#[test]
+fn ls2_build_output_does_not_start_another_check() {
+    let fixture = Fixture::new(IDLE_STOP);
+    // cargo の `target` には、`.gitignore` がなくても目印のファイルがある
+    let (ignored, tagged) = (fixture.root.join("gen"), fixture.root.join("target/out"));
+    fs::create_dir_all(&ignored).unwrap();
+    fs::create_dir_all(&tagged).unwrap();
+    fs::write(fixture.root.join(".gitignore"), "gen/\n").unwrap();
+    fs::write(fixture.root.join("target/CACHEDIR.TAG"), "x").unwrap();
+    fs::write(fixture.root.join("lib.rs"), "x").unwrap();
+    fixture.ready("ok");
+    let checks = || fixture.received("rust-analyzer/runFlycheck").len();
+    wait_until("first check", || checks() == 1);
+    let outputs = [ignored.join("a.rs"), tagged.join("b.rs")];
+    for output in &outputs {
+        fs::write(output, "x").unwrap();
+    }
+    fixture.servers.files_changed(&outputs, false, false);
+    // 生成したコードを読み直せるように、変更は伝える
+    wait_until("changes", || {
+        fixture.received("workspace/didChangeWatchedFiles").len() == 1
+    });
+    // ビルドで多くのファイルが変わり、まとめて通知された場合
+    fixture
+        .servers
+        .files_changed(std::slice::from_ref(&fixture.root), false, true);
+    fs::remove_file(&outputs[1]).unwrap();
+    fixture.servers.files_changed(&outputs[1..], false, false);
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(checks(), 1);
+
+    fs::write(fixture.root.join("lib.rs"), "changed").unwrap();
+    fixture
+        .servers
+        .files_changed(&[fixture.root.join("lib.rs")], false, false);
+    wait_until("second check", || checks() == 2);
+    fixture.servers.shutdown();
+}
+
+#[test]
+fn ls2_keeps_a_ready_notice_that_arrives_while_files_are_listed() {
+    let fixture = Fixture::new(IDLE_STOP);
+    for index in 0..3_000 {
+        fs::write(fixture.root.join(format!("f{index}.txt")), "").unwrap();
+    }
+    let program = Fixture::program(fixture.program.parent().unwrap(), "MOCK_QUICK=1");
+    fixture.use_program(&program);
+    fixture.trust(&program);
+    fixture.servers.open(fixture.root.join("a.rs"), "ok".into());
+    wait_until("check", || {
+        !fixture.received("rust-analyzer/runFlycheck").is_empty()
+    });
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(fixture.state(), State::Ready);
+    assert!(!fixture.servers.statuses()[0].1.features.is_empty());
+    assert_eq!(fixture.received("textDocument/didOpen").len(), 1);
     fixture.servers.shutdown();
 }

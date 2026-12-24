@@ -13,13 +13,13 @@ use client::{Client, Incoming};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     ffi::OsString,
     path::{Path, PathBuf},
     process::Command,
     sync::{Arc, Mutex, MutexGuard, Weak},
     thread,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 const START_TIMEOUT: Duration = Duration::from_secs(60);
@@ -107,13 +107,16 @@ struct Document {
     content: String,
 }
 
+/// 変更を見分けるための、更新日時と大きさ
+type Stamp = Option<(SystemTime, u64)>;
+
 #[derive(Default)]
 struct Slot {
     documents: BTreeMap<PathBuf, Document>,
     client: Option<Arc<Client>>,
     status: Status,
     /// 監視の通知では分からない削除を伝えるために覚えておく、ディスク上の対象のファイル
-    files: BTreeSet<PathBuf>,
+    files: BTreeMap<PathBuf, Stamp>,
     /// 起動のたびに変わる。前のサーバーからの通知を区別する
     epoch: u64,
     /// タブがすべて閉じてからの、終了の予約
@@ -574,11 +577,6 @@ impl LanguageServers {
         }
         let result = client.request("initialize", initialize(language, root), START_TIMEOUT)?;
         let capabilities = &result["capabilities"];
-        client.notify("initialized", json!({}));
-        client.notify(
-            "workspace/didChangeConfiguration",
-            json!({"settings": language.configuration("")}),
-        );
         let features = Query::ALL
             .into_iter()
             .map(Query::feature)
@@ -595,11 +593,17 @@ impl LanguageServers {
             .collect();
         let files = sources(root, |_| true)
             .into_iter()
-            .filter(|path| language.watches(path))
+            .filter(|(path, _)| language.watches(path))
             .collect();
+        // 準備の完了がすぐに届いても、状態を整えてから受け取るように、ロックを持ったまま始める
         let mut inner = self.lock();
         if let Some(slot) = inner.slots.get_mut(&language) {
             if slot.epoch == epoch && slot.client.is_some() {
+                client.notify("initialized", json!({}));
+                client.notify(
+                    "workspace/didChangeConfiguration",
+                    json!({"settings": language.configuration("")}),
+                );
                 slot.files = files;
                 slot.status = Status {
                     state: if language == Language::Rust {
@@ -702,7 +706,8 @@ impl LanguageServers {
     }
 
     /// 監視の通知を、起動しているサーバーに伝える。`rescan` は、個別のパスが分からない場合。
-    /// フォルダーの移動では、中のファイルは個別に通知されないため、ここで調べる
+    /// フォルダーの移動では、中のファイルは個別に通知されないため、ここで調べる。
+    /// ビルドの生成物の変更は伝えるが、検査は始めない（検査が生成物を書き、繰り返しになるため）
     pub(crate) fn files_changed(&self, paths: &[PathBuf], created: bool, rescan: bool) {
         let (root, running) = {
             let inner = self.lock();
@@ -718,21 +723,22 @@ impl LanguageServers {
         if running.is_empty() {
             return;
         }
+        // 変更されたもののうち、`.gitignore` の対象やビルドの生成物ではないファイル
         let found = if rescan {
             sources(&root, |_| true)
         } else {
-            let folders: Vec<_> = paths
+            let targets: Vec<_> = paths
                 .iter()
-                .filter(|path| **path != root && path.is_dir())
+                .filter(|path| **path != root && path.exists())
                 .cloned()
                 .collect();
-            if folders.is_empty() {
-                Vec::new()
+            if targets.is_empty() {
+                BTreeMap::new()
             } else {
                 sources(&root, move |path| {
-                    folders
+                    targets
                         .iter()
-                        .any(|folder| folder.starts_with(path) || path.starts_with(folder))
+                        .any(|target| target.starts_with(path) || path.starts_with(target))
                 })
             }
         };
@@ -750,7 +756,7 @@ impl LanguageServers {
             if rescan {
                 changes.extend(
                     slot.files
-                        .iter()
+                        .keys()
                         .filter(|path| !path.exists())
                         .map(|path| (path.clone(), 3)),
                 );
@@ -767,25 +773,31 @@ impl LanguageServers {
                     } else if !exists {
                         changes.extend(
                             slot.files
-                                .iter()
+                                .keys()
                                 .filter(|file| file.starts_with(path))
                                 .map(|file| (file.clone(), 3)),
                         );
                     }
                 }
             }
-            for path in found.iter().filter(|path| language.watches(path)) {
-                if !slot.files.contains(path) {
-                    changes.entry(path.clone()).or_insert(1);
-                } else if rescan {
-                    changes.entry(path.clone()).or_insert(2);
+            for (path, stamp) in found.iter().filter(|(path, _)| language.watches(path)) {
+                match slot.files.get(path) {
+                    None => {
+                        changes.entry(path.clone()).or_insert(1);
+                    }
+                    Some(known) if rescan && known != stamp => {
+                        changes.entry(path.clone()).or_insert(2);
+                    }
+                    Some(_) => {}
                 }
             }
+            let mut check = false;
             for (path, kind) in &changes {
                 if *kind == 3 {
-                    slot.files.remove(path);
-                } else {
-                    slot.files.insert(path.clone());
+                    check |= slot.files.remove(path).is_some();
+                } else if let Some(stamp) = found.get(path) {
+                    slot.files.insert(path.clone(), *stamp);
+                    check = true;
                 }
             }
             let (Some(client), false) = (slot.running(), changes.is_empty()) else {
@@ -800,7 +812,7 @@ impl LanguageServers {
                 json!({"changes": changes}),
             );
             drop(inner);
-            if language == Language::Rust {
+            if check && language == Language::Rust {
                 self.schedule_check(self.check_delay);
             }
         }
@@ -895,16 +907,32 @@ impl Inner {
     }
 }
 
-/// `.gitignore` の対象を除いた、言語サーバーが見るファイル。`enter` が偽のフォルダーには入らない
-fn sources(root: &Path, enter: impl Fn(&Path) -> bool + Send + Sync + 'static) -> Vec<PathBuf> {
+/// 言語サーバーが見るファイル。`.gitignore` の対象と、キャッシュの目印（cargo の `target` など）が
+/// あるフォルダーは除く。`enter` が偽のものには入らない
+fn sources(
+    root: &Path,
+    enter: impl Fn(&Path) -> bool + Send + Sync + 'static,
+) -> BTreeMap<PathBuf, Stamp> {
     super::files::workspace_walk(root)
-        .filter_entry(move |entry| entry.file_name() != ".git" && enter(entry.path()))
+        .filter_entry(move |entry| {
+            entry.file_name() != ".git"
+                && enter(entry.path())
+                && !(entry.file_type().is_some_and(|kind| kind.is_dir())
+                    && entry.path().join("CACHEDIR.TAG").exists())
+        })
         .build()
         .flatten()
         .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
         .map(ignore::DirEntry::into_path)
         .filter(|path| Language::ALL.iter().any(|language| language.watches(path)))
         .take(FILE_LIMIT)
+        .map(|path| {
+            let stamp = path
+                .metadata()
+                .ok()
+                .and_then(|data| Some((data.modified().ok()?, data.len())));
+            (path, stamp)
+        })
         .collect()
 }
 

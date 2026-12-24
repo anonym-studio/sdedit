@@ -154,7 +154,7 @@ type SavedWorkspaceV2 = {
 | `git_compare_files` | `{ before, after }` | `string` | 選んだ2ファイルの保存済み内容を Unified Diff で返す |
 | `git_branches` | `{}` | `{ current, commit, names: string[], upstream, track }` | ローカルブランチを最近コミットした順に返す。`track` は最後に fetch した時点の上流との差（`ahead 1, behind 2` の形）（GB1） |
 | `git_create_branch` | `{ name }` | `void` | 現在の HEAD からブランチを作成して切り替える。名前は `git check-ref-format` で検証する（GB1） |
-| `git_switch_branch` | `{ name }` | `boolean` | 一覧にあるローカルブランチへ切り替える。未コミットの変更（未追跡を含む）がある場合はネイティブダイアログで確認し、取り消し時は `false`。変更が上書きされる場合は Git のエラーを返し、何も変えない（GB1） |
+| `git_switch_branch` | `{ name }` | `boolean` | 一覧にあるローカルブランチへ切り替える。未コミットの変更（未追跡を含む）がある場合はネイティブダイアログで確認し、取り消し時は `false`。変更が上書きされる場合は Git のエラーを返し、何も変えない。時間制限は30分（GB1） |
 | `git_sync` | `{ operation: 'fetch' \| 'pull' \| 'push' }` | `string \| null` | Git の出力を返す。`pull` は `--ff-only`、`push` は現在のブランチを同じ名前へ送り、強制しない。上流がない場合と、ローカルのブランチを追跡している場合は、確認のうえ設定し、取り消し時は `null`。時間制限は120秒。同じウィンドウで同時に1つだけ実行し、フォルダーを切り替えると中止する。出力とエラーの URL の認証部分は伏せる（GS1） |
 | `git_cancel_sync` | `{}` | `void` | 実行中の `git_sync` を、起動した ssh などと一緒に終了する（GS1） |
 | `git_log` | `{ filePath: string \| null, skip }` | `{ commits: GitCommit[], hasMore }` | 新しい順に最大200件。`filePath` を渡すと、名前の変更をたどったファイルの履歴を返す。リポジトリの一部を開いている場合は、その中の変更だけを対象にする（GH1） |
@@ -190,7 +190,7 @@ type SavedWorkspaceV2 = {
 | `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | バックエンドが最初の変更から約150 ms の分を重複なしでまとめて送り、UI も約120 ms 単位で集約する。監視エラー、再走査要求、500件を超える変更では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する。`.git` と `node_modules` の配下は送らない（`node_modules` 自体の作成・削除・名前の変更は送る）。`git:changed` も同じ単位でまとめる |
 | `git:changed` | `string` | アプリのステージ操作、または `.git` 状態ファイル（`HEAD` / `index` / `refs` 等、リンク済み Worktree を含む）の変更を検知したワークスペースのルートパス |
 | `lsp:status` | `{ root, language, ... }` | 言語サーバーの状態の変化（`stopped`、`disabled`、`unavailable`、`untrusted`、`starting`、`preparing`、`ready`、`failed`）、実行ファイルの場所、対応する機能（LS2） |
-| `lsp:diagnostics` | `{ root, language, ... }` | ファイルごとの診断。位置は UTF-16 の0始まり（LS3） |
+| `lsp:diagnostics` | `{ root, language, ... }` | ファイルごとの診断。画面では、ヒント（4）を示さず、情報（3）はエディタだけに示す。位置は UTF-16 の0始まり（LS3） |
 | `lsp:log` | `{ root, language, ... }` | 起動した場所、標準エラーなど。Output に表示する（LS2） |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知および状態更新を要求する |
 | `pty:foreground` | `{ sessionId, shell, group }` | 前面のプロセスが変化した時に送る。バックエンドが約0.5秒ごとに調べ、表示中かどうかに依存しない（macOS／Linux、AG-15） |

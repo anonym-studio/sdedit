@@ -44,8 +44,9 @@ export class CommentStore {
     for (const listener of this.listeners) listener();
   }
 
+  /** 差分の行には CRLF の `\r` が残るため、エディタの内容に合わせて除く */
   add(comment: Pick<AgentComment, 'relativePath' | 'line' | 'text' | 'body'>) {
-    this.update([...this.comments, { ...comment, id: crypto.randomUUID(), sent: false }]
+    this.update([...this.comments, { ...comment, text: comment.text.replace(/\r$/, ''), id: crypto.randomUUID(), sent: false }]
       .sort((a, b) => a.relativePath.localeCompare(b.relativePath) || a.line - b.line));
   }
 

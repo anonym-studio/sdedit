@@ -33,6 +33,7 @@ function receive({ id, method, params, result }) {
       } } });
       break;
     case 'initialized':
+      if (process.env.MOCK_QUICK) { send({ method: 'experimental/serverStatus', params: { quiescent: true, health: 'ok' } }); break; }
       send({ id: ++asked, method: 'workspace/configuration', params: { items: [{ section: 'rust-analyzer' }, { section: 'other' }] } });
       send({ id: ++asked, method: 'unknown/request' });
       send({ method: 'experimental/serverStatus', params: { quiescent: false, health: 'ok' } });

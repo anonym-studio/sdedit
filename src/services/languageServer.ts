@@ -249,13 +249,13 @@ export class ServerLanguageService implements EditorLanguageService {
     void invoke('lsp_sync', { path, content }).catch(() => { entry.sent = undefined; });
   }
 
-  /** 表示中の内容に合わせた診断 */
+  /** 表示中の内容に合わせた診断。ヒント（4。使われないコードなど）は、警告と紛れるため示さない */
   diagnosticsFor(path: string, content: string): TypeDiagnostic[] {
     const positions = new TextPositions(content);
-    return (this.diagnostics.get(path) ?? []).map(({ range, severity, message }) => {
+    return (this.diagnostics.get(path) ?? []).filter(({ severity }) => severity !== 4).map(({ range, severity, message }) => {
       const from = positions.offset(range.start);
       return {
-        from, to: Math.max(from, positions.offset(range.end)), severity: severity === 1 || severity === undefined ? 'error' : 'warning', message,
+        from, to: Math.max(from, positions.offset(range.end)), severity: severity === 1 || severity === undefined ? 'error' : severity === 2 ? 'warning' : 'info', message,
       };
     });
   }
@@ -264,11 +264,12 @@ export class ServerLanguageService implements EditorLanguageService {
     return { diagnostics: this.diagnosticsFor(document.path, content), symbols: [], limited: false };
   }
 
+  /** エラーと警告だけを一覧にする */
   problems(): ProjectProblem[] {
     return [...this.diagnostics].flatMap(([path, diagnostics]) => {
       const relativePath = this.relativePath(path);
       if (relativePath === undefined) return [];
-      return diagnostics.map(({ range, severity, message }): ProjectProblem => ({
+      return diagnostics.filter(({ severity }) => (severity ?? 1) <= 2).map(({ range, severity, message }): ProjectProblem => ({
         relativePath, line: range.start.line + 1, column: range.start.character + 1,
         severity: severity === 1 || severity === undefined ? 'error' : 'warning', message, language: serverLanguageNames[this.language],
       }));

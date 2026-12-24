@@ -44,6 +44,15 @@ test('GC1: incomplete markers and headings are left alone', () => {
   assert.equal(findConflicts('<<<<<<< a\n<<<<<<< b\n=======\n>>>>>>> c'.split('\n'))[0].start, 1);
 });
 
+test('GH2: a buffer that grows over the limit still separates unsaved lines', () => {
+  const lines = Array.from({ length: 3995 }, (_, index) => `l${index}`);
+  const blame = { commits: lines.map(hash => ({ hash })), lines: lines.map((_, index) => index) };
+  const shown = blameLines(blame, lines.join('\n'), [...Array(10).fill('new'), ...lines].join('\n'));
+  assert.equal(shown[0], null);
+  assert.equal(shown[10].hash, 'l0');
+  assert.equal(shown.at(-1).hash, 'l3994');
+});
+
 test('GH2: unsaved edits are not attributed to a commit', () => {
   const [a, b] = ['a', 'b'].map(hash => ({ hash }));
   const blame = { commits: [a, b], lines: [0, 1, 0, 1] };

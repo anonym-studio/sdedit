@@ -1,14 +1,14 @@
 export type ProjectFile = { path: string; content: string };
 export type LanguageProject = { files: ProjectFile[]; truncated: boolean };
 export type SymbolLocation = { name: string; line: number; column: number };
-export type TypeDiagnostic = { from: number; to: number; severity: 'error' | 'warning'; message: string };
+export type TypeDiagnostic = { from: number; to: number; severity: 'error' | 'warning' | 'info'; message: string };
 export type LanguageResult = { diagnostics: TypeDiagnostic[]; symbols: SymbolLocation[]; limited: boolean };
 /** `external` は開いているフォルダーの外の場所で、`relativePath` は絶対パスになる */
 export type SourceLocation = { relativePath: string; line: number; column: number; external?: boolean };
 export type LanguageEdit = { from: number; to: number; insert: string };
 export type WorkspaceEditFile = { relativePath: string; expected: string; edits: LanguageEdit[] };
 export type RenamePlan = { files: WorkspaceEditFile[]; error?: string };
-export type ProjectProblem = SourceLocation & Pick<TypeDiagnostic, 'severity' | 'message'> & { language?: string };
+export type ProjectProblem = SourceLocation & { severity: 'error' | 'warning'; message: string } & { language?: string };
 export type ProjectProblems = { problems: ProjectProblem[]; limited: boolean };
 export type CompletionEntry = {
   name: string;
