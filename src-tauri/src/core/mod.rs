@@ -14,6 +14,7 @@ pub mod git;
 pub mod i18n;
 pub mod instance_lock;
 pub mod language_project;
+pub mod lsp;
 pub mod open_request;
 pub mod paths;
 pub mod pty_manager;

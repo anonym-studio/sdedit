@@ -6,6 +6,7 @@ const toolTabLabels = {
   diff: 'tabDiff',
   problems: 'tabProblems',
   output: 'tabOutput',
+  comments: 'tabComments',
 } as const;
 
 export function toolTabTitle(

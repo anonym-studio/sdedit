@@ -12,6 +12,8 @@ use std::{
 pub struct ExternalFiles {
     offered: HashSet<PathBuf>,
     granted: HashSet<PathBuf>,
+    /// 言語サーバーが示した定義の場所。読み込みだけを許可する（LS3）
+    readable: HashSet<PathBuf>,
 }
 
 impl ExternalFiles {
@@ -31,13 +33,30 @@ impl ExternalFiles {
         }
     }
 
+    pub fn allow_reading(&mut self, path: &Path) {
+        if let Ok(path) = canonicalize(path) {
+            self.readable.insert(path);
+        }
+    }
+
+    /// 読み込みだけを許可したファイルの、検証に使う親ディレクトリ
+    pub fn readable_root_for(&self, path: &Path) -> Option<PathBuf> {
+        let target = canonicalize(path).ok()?;
+        self.readable
+            .contains(&target)
+            .then(|| target.parent().map(Path::to_path_buf))
+            .flatten()
+    }
+
     pub fn release(&mut self, path: &Path) {
+        self.readable.remove(path);
         self.granted.remove(path);
     }
 
     /// フォルダーを切り替えると、開いていたタブは閉じるため、許可を取り消す
     pub fn revoke_all(&mut self) {
         self.granted.clear();
+        self.readable.clear();
     }
 
     /// 許可したファイルであれば、読み書きの検証に使う親ディレクトリを返す
@@ -97,6 +116,18 @@ mod tests {
         external.release(&named);
         assert!(external.root_for(&named).is_none());
         assert!(external.allow(&named).is_err());
+    }
+
+    #[test]
+    fn ls3_reads_but_does_not_save_a_definition_outside_the_folder() {
+        let (_dir, path) = fixture();
+        let mut external = ExternalFiles::default();
+        assert_eq!(external.readable_root_for(&path), None);
+        external.allow_reading(&path);
+        assert_eq!(external.readable_root_for(&path).as_deref(), path.parent());
+        assert_eq!(external.root_for(&path), None);
+        external.release(&path);
+        assert_eq!(external.readable_root_for(&path), None);
     }
 
     #[test]

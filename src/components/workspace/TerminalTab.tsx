@@ -5,7 +5,7 @@ import { terminalThemes } from '../../services/editorThemes';
 import { findTerminalMatches, stepMatchIndex } from '../../services/terminalSearch';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './ContextMenu';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -18,6 +18,8 @@ import type { Attention, TerminalAttention } from '../../services/terminalAttent
 import { advanceActivity, ignoresBell, initialActivity, type TerminalActivity, type TerminalActivityEvent, type TerminalForeground, type TerminalLifecycleState, type TerminalStatusStore } from '../../services/terminalStatus';
 import { workspacePathContains, type TerminalColor } from '../../services/workspaceState';
 import type { WorksetVisibility } from '../../services/worksetModel';
+import { formatTerminalOutput, registerTerminalInput, requestSend } from '../../services/agentMessage';
+import { portAddress } from '../../services/terminalPorts';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
 export type TerminalLaunch = { program: string; args: string[] };
@@ -38,7 +40,10 @@ const noSubscription = () => () => {};
 
 export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; root?: string; initialSessionId?: string; customTitle?: string; terminalColor?: TerminalColor; launch?: TerminalLaunch; attention?: TerminalAttention; statuses?: TerminalStatusStore; output?: WorkspaceOutput; fallbackToRoot?: boolean; persistLayout?: () => void; openSource?: (source: { path: string; relativePath: string; line: number; column: number }) => void; worksetVisibility?: WorksetVisibility; startupDelayMs?: number; splitSelf?: (direction: 'right' | 'below') => void; closeSelf?: () => void }>) {
   const labels = useDisplayLanguage();
+  const [copiedPort, setCopiedPort] = useState<number>();
+  const copiedTimer = useRef<number | undefined>(undefined);
   const [context, setContext] = useState<ContextMenuState>();
+  const sendSelectionRef = useRef<() => void>(() => undefined);
   const contextActions = useRef<() => ContextMenuState['items']>(() => []);
   const host = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -168,6 +173,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
     allowEnterRef.current = false;
     setAllowEnter(false);
     api.updateParameters({ sessionId, initialSessionId: undefined });
+    let unregisterInput: (() => void) | undefined;
     const events = new Channel<PtyEvent>();
     let decoder: TerminalOutputDecoder | undefined;
     let captureToken: object | undefined;
@@ -338,6 +344,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (decoder) log(decoder.decode(bytes));
       } else {
         exited = true;
+        unregisterInput?.();
         toggleAllowEnter(false);
         startupInput.length = 0;
         const message = '[Process exited' + (event.exitCode === null ? '' : ' with code ' + event.exitCode) + ']';
@@ -362,6 +369,12 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       }).then(startedCwd => {
         if (disposed) return;
         ready = true;
+        // すぐに終了した場合は、起動の応答より先に終了が届く
+        if (!exited) unregisterInput = registerTerminalInput(sessionId, {
+          panelId: api.id,
+          bracketedPaste: () => terminal.modes.bracketedPasteMode,
+          paste: text => terminal.paste(text),
+        });
         // 購読より前の通知を取りこぼさないように、現在の前面を一度取得する
         void invoke<TerminalForeground | null>('pty_foreground', { sessionId })
           .then(foreground => { if (foreground) reportForeground(foreground); })
@@ -413,6 +426,12 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       terminal.paste(text);
     }
 
+    // AI3: 出力の選択範囲を、確認の画面へ渡す
+    function sendSelection() {
+      if (terminal.hasSelection()) requestSend({ text: formatTerminalOutput(api.title || 'Terminal', terminal.getSelection()), fromTerminal: true });
+    }
+    sendSelectionRef.current = sendSelection;
+
     contextActions.current = () => {
       const colorOptions: Array<[TerminalColor, string]> = [
         ['default', labels.colorDefault],
@@ -438,6 +457,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         { type: 'separator', id: 'sep-edit' },
         { id: 'copy-selection', label: labels.copySelection, disabled: !terminal.hasSelection(),
           run: () => void copyText(terminal.getSelection()).catch(error => setError(errorMessage(error))) },
+        { id: 'send-to-terminal', label: `${labels.sendToTerminal}…`, disabled: !terminal.hasSelection(), run: sendSelection },
         { id: 'paste', label: labels.paste, disabled: !ready || exited,
           run: () => void navigator.clipboard.readText().then(text => paste(text)).catch(error => setError(errorMessage(error))) },
         { id: 'select-all', label: labels.selectAll, run: () => terminal.selectAll() },
@@ -665,6 +685,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
 
     return () => {
       disposed = true;
+      unregisterInput?.();
       if (startupTimer !== undefined) window.clearTimeout(startupTimer);
       unsubscribeWorkset?.();
       unsubscribeSettings();
@@ -703,6 +724,9 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
           setRenameDraft(customTitleRef.current);
           setRenameOpen(true);
           requestAnimationFrame(() => renameInputRef.current?.focus());
+          break;
+        case 'send-to-terminal':
+          sendSelectionRef.current();
           break;
         case 'clear-scrollback':
           terminalRef.current?.clear();
@@ -833,7 +857,18 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         )}
         {details?.gitBranch && <span title={`Git branch: ${details.gitBranch}`}>{details.gitBranch}</span>}
         {details?.gitWorktree && <span title={`Git worktree: ${details.gitWorktree}`}>{details.gitWorktree}</span>}
-        {details?.ports?.map(port => <span title={`Listening TCP port: ${port}`} key={port}>:{port}</span>)}
+        {Boolean(details?.ports?.length) && <span className="terminal-ports">
+          {labels.listeningPorts}: {details!.ports!.map((port, index) => <Fragment key={port}>
+            {index > 0 && ', '}
+            <button type="button" title={labels.copyPortAddress.replace('{address}', portAddress(port))}
+              onClick={() => void copyText(portAddress(port)).then(() => {
+                setCopiedPort(port);
+                window.clearTimeout(copiedTimer.current);
+                copiedTimer.current = window.setTimeout(setCopiedPort, 1500, undefined);
+              }, error => setError(errorMessage(error)))}>{port}</button>
+          </Fragment>)}
+          {copiedPort !== undefined && <span role="status">{labels.copiedAddress.replace('{address}', portAddress(copiedPort))}</span>}
+        </span>}
       </div>}
     <div className="terminal-host" ref={host} tabIndex={-1}
       onContextMenu={event => setContext(menuAt(event, contextActions.current()))}>

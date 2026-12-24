@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleAlert, TriangleAlert } from 'lucide-react';
 import type { IDockviewPanelProps } from 'dockview-react';
-import type { ProjectProblems, SourceLocation } from '../../services/languageProtocol';
-import type { WorkspaceLanguageService } from '../../services/languageService';
+import type { ProjectProblem, ProjectProblems, SourceLocation } from '../../services/languageProtocol';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { formatProblems, requestSend } from '../../services/agentMessage';
 import { errorMessage } from '../../services/tauriBridge';
 import { ContextMenu, copyText, menuAt, selectElementContents, type ContextMenuState } from './ContextMenu';
 
+/** TS／JS の解析と、言語サーバーの診断をまとめたもの */
+export type ProblemSource = {
+  subscribe(listener: () => void): () => void;
+  getRevision(): number;
+  problems(): Promise<ProjectProblems>;
+  absolutePath(relative: string): string;
+};
+
 type Props = {
-  service: WorkspaceLanguageService;
+  service: ProblemSource;
   openSource(source: SourceLocation & { path: string }): void;
   openSourceToSide?(source: SourceLocation & { path: string }): void;
 };
@@ -22,6 +30,7 @@ export function ProblemsTab({ api, params }: IDockviewPanelProps<Props>) {
   const [error, setError] = useState<string>();
   const [filter, setFilter] = useState('all');
   const [context, setContext] = useState<ContextMenuState>();
+  const focused = useRef<ProjectProblem>(undefined);
   const listRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
@@ -42,6 +51,17 @@ export function ProblemsTab({ api, params }: IDockviewPanelProps<Props>) {
     }, 220);
     return () => { current = false; window.clearTimeout(timer); };
   }, [revision, service, visible]);
+
+  // 最後に選んだ行を送る。選んでいない場合は、表示中のすべて
+  useEffect(() => {
+    const onPanelAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ panelId?: string; action?: string }>).detail;
+      if (detail?.panelId !== api.id || detail.action !== 'send-to-terminal' || !problems?.length) return;
+      requestSend({ text: formatProblems(focused.current && problems.includes(focused.current) ? [focused.current] : problems) });
+    };
+    window.addEventListener('sdedit:panel-action', onPanelAction);
+    return () => window.removeEventListener('sdedit:panel-action', onPanelAction);
+  });
 
   const problems = result?.problems.filter(problem => filter === 'all' || problem.severity === filter);
   return <section className="search-panel problems-panel" aria-label={labels.problems}>
@@ -74,12 +94,14 @@ export function ProblemsTab({ api, params }: IDockviewPanelProps<Props>) {
       {problems?.map((problem, index) => <li key={index}>
         <button
           onClick={() => openSource({ ...problem, path: service.absolutePath(problem.relativePath) })}
+          onFocus={() => { focused.current = problem; }}
           onContextMenu={event => {
             const target = { ...problem, path: service.absolutePath(problem.relativePath) };
             setContext(menuAt(event, [
               { id: 'open-problem', label: labels.openFileItem, run: () => openSource(target) },
               ...(openSourceToSide ? [{ id: 'open-problem-side', label: labels.openToSide, run: () => openSourceToSide(target) }] : []),
               { type: 'separator', id: 'sep-copy' },
+              { id: 'send-to-terminal', label: `${labels.sendToTerminal}…`, run: () => requestSend({ text: formatProblems([problem]) }) },
               { id: 'copy-path-line', label: labels.copyPathWithLine, run: () => void copyText(`${problem.relativePath}:${problem.line}`).catch(err => setError(errorMessage(err))) },
               { id: 'copy-content', label: labels.copyContent, run: () => void copyText(problem.message).catch(err => setError(errorMessage(err))) },
             ]));
@@ -89,7 +111,7 @@ export function ProblemsTab({ api, params }: IDockviewPanelProps<Props>) {
             ? <CircleAlert aria-label={labels.problemsErrors} />
             : <TriangleAlert aria-label={labels.problemsWarnings} />}
           <strong>{problem.relativePath}:{problem.line}:{problem.column}</strong>
-          <span>{problem.message}</span>
+          <span>{problem.language && `${problem.language}: `}{problem.message}</span>
         </button>
       </li>)}
     </ol>

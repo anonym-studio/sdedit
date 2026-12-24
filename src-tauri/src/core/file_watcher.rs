@@ -1,11 +1,12 @@
 use super::paths::canonicalize;
+use crate::workspaces::Workspaces;
 use notify::{event::ModifyKind, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 /// 最初の変更から、まとめて送るまでの時間（FW1）
 const BATCH_WINDOW: Duration = Duration::from_millis(150);
@@ -165,6 +166,14 @@ pub(crate) fn watch_workspace(
         .spawn(move || {
             while let Some(batch) = collect(&receiver, BATCH_WINDOW) {
                 if let Some(files) = batch.files(&emitted_root) {
+                    // 言語サーバーに、ディスクの変更を伝える（LS2）
+                    if let Some(workspace) = app.state::<Workspaces>().get(&window) {
+                        workspace.languages.files_changed(
+                            &files.paths,
+                            files.kind == "create",
+                            files.kind == "rescan",
+                        );
+                    }
                     let _ = app.emit_to(window.as_str(), "fs:changed", files);
                 }
                 if batch.git {

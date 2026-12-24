@@ -95,6 +95,11 @@ export class EditorDocument {
     return this.untitled;
   }
 
+  /** 読み込みまたは保存をした、ディスクの内容の版 */
+  get diskRevision() {
+    return this.revision;
+  }
+
   get path() {
     return this.currentPath;
   }
@@ -140,7 +145,7 @@ export class EditorDocument {
 
   canApply(expected: string) {
     const status = this.snapshot;
-    return status.loaded && !status.saving && !status.diskChanged && status.content === expected;
+    return status.loaded && !status.readOnly && !status.saving && !status.diskChanged && status.content === expected;
   }
 
   async matchesDisk() {

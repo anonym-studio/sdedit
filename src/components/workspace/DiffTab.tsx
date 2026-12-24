@@ -3,14 +3,16 @@ import { ChevronDown, ChevronUp, GitBranch, RefreshCw } from 'lucide-react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
-import { parseSideBySideDiff, type InlineSpan } from '../../services/diffModel';
+import { diffLines, parseSideBySideDiff, type InlineSpan } from '../../services/diffModel';
 
-import { gitBadge, type GitStatus } from '../../services/gitService';
+import { gitBadge, isConflict, type GitStatus } from '../../services/gitService';
 import { ContextMenu, copyText, menuAt, selectElementContents, type ContextMenuState } from './ContextMenu';
+import { requestComment } from './AgentDialogs';
+import { HistoryView, type HistoryTarget } from './HistoryView';
 import { DiffListResize } from './DiffListResize';
 import { listHeightKey, parseListHeight } from '../../services/diffListSize';
 
-type Layer = 'worktree' | 'index' | 'compare';
+type Layer = 'worktree' | 'index' | 'compare' | 'history';
 type ViewStyle = 'unified' | 'split';
 type SourceLocation = { path: string; relativePath: string; line: number; column: number };
 
@@ -21,30 +23,18 @@ function renderInlineSpans(text: string, spans?: InlineSpan[]) {
   );
 }
 
-function diffLines(patch: string) {
-  let line: number | undefined;
-  let remaining = 0;
-  return patch.split('\n').map(text => {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(text);
-    if (hunk) {
-      line = Number(hunk[1]);
-      remaining = hunk[2] === undefined ? 1 : Number(hunk[2]);
-      return { text, kind: 'hunk' };
-    }
-    if (line !== undefined && text.startsWith('-')) return { text, kind: 'removed' };
-    if (line !== undefined && remaining > 0 && (text.startsWith('+') || text.startsWith(' '))) {
-      remaining -= 1;
-      return { text, line: line++, kind: text.startsWith('+') ? 'added' : 'context' };
-    }
-    return { text, kind: 'header' };
-  });
-}
-
-export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; openSource: (location: SourceLocation) => void }>) {
+export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; openSource: (location: SourceLocation) => void; history?: HistoryTarget }>) {
   const labels = useDisplayLanguage();
   const [visible, setVisible] = useState(() => api.isVisible);
   const [version, setVersion] = useState(0);
-  const [layer, setLayer] = useState<Layer>('worktree');
+  const [layer, setLayer] = useState<Layer>(params.history ? 'history' : 'worktree');
+  const [historyTarget, setHistoryTarget] = useState(params.history);
+  // GH1: エディタや Explorer から、ファイルやコミットを指定して開く
+  useEffect(() => {
+    if (!params.history) return;
+    setHistoryTarget(params.history);
+    setLayer('history');
+  }, [params.history?.seq]);
   const [viewStyle, setViewStyle] = useState<ViewStyle>('unified');
   const [activeHunk, setActiveHunk] = useState(0);
   const diffContainerRef = useRef<HTMLDivElement>(null);
@@ -65,7 +55,8 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
   const pendingRefresh = useRef(false);
   const statusInFlight = useRef(false);
   const patchTargetKey = useRef<string>('');
-  const files = layer === 'compare' ? undefined : status?.files.filter(file => layer === 'worktree' ? file.worktree !== ' ' : file.index !== ' ' && file.index !== '?');
+  const files = layer === 'compare' || layer === 'history' ? undefined
+    : status?.files.filter(file => layer === 'worktree' ? file.worktree !== ' ' || isConflict(file) : file.index !== ' ' && file.index !== '?' && !isConflict(file));
   const file = files?.find(candidate => candidate.path === selected) ?? files?.[0];
   const source = layer === 'compare'
     ? (after && { path: after, relativePath: after, worktree: ' ' })
@@ -270,6 +261,17 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     setActiveHunk(0);
   }, [patch, viewStyle]);
 
+  // AI2: 差分の行へのコメント。削除した行は、今のファイルに行番号がないため対象外
+  const commentItem = (target: EventTarget) => {
+    const row = target instanceof Element ? target.closest<HTMLElement>('[data-source-line]') : null;
+    const line = Number(row?.dataset.sourceLine);
+    const relativePath = source ? source.relativePath.startsWith(root) ? source.relativePath.slice(root.length + 1) : source.relativePath : '';
+    return [{
+      id: 'add-comment', label: `${labels['add-comment']}…`, disabled: !row || !line || !source,
+      run: () => requestComment({ relativePath: relativePath.replaceAll('\\', '/'), line, text: row?.dataset.sourceText ?? '' }),
+    }, { type: 'separator' as const, id: 'sep-comment' }];
+  };
+
   function jumpToHunk(delta: number) {
     if (hunkTotal === 0) return;
     const next = (activeHunk + delta + hunkTotal) % hunkTotal;
@@ -288,12 +290,12 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
 
   return <section className="diff-panel" aria-label={labels.diff}>
     <div className="diff-toolbar">
-      <span className="diff-branch"><GitBranch aria-hidden="true" />{status?.branch ?? (status ? 'Detached HEAD' : labels.diff)}</span>
+      <span className="diff-branch"><GitBranch aria-hidden="true" />{status?.branch ?? (status ? labels.detachedHead.replace('{commit}', status.commit ?? '—') : labels.diff)}</span>
       <div className="diff-layers" role="group" aria-label={labels.diff}>
         <button type="button" aria-pressed={viewStyle === 'unified'} onClick={() => setViewStyle('unified')}>{labels.unifiedDiff}</button>
         <button type="button" aria-pressed={viewStyle === 'split'} onClick={() => setViewStyle('split')}>{labels.sideBySideDiff}</button>
       </div>
-      {hunkTotal > 0 && (
+      {hunkTotal > 0 && layer !== 'history' && (
         <div className="diff-hunk-nav">
           <button type="button" className="icon-button" title={labels.previousChange} aria-label={labels.previousChange} onClick={() => jumpToHunk(-1)}>
             <ChevronUp aria-hidden="true" />
@@ -309,12 +311,14 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
       </button>
     </div>
     {mutationError && <p className="notice" role="alert">{mutationError}</p>}
+    {status?.operation && <p className="notice" role="status">{labels.gitOperation.replace('{operation}', status.operation)}</p>}
     {commitNotice && <p className="notice" role="status">{commitNotice}</p>}
     <div className="diff-toolbar">
       <div className="diff-layers" role="group" aria-label={labels.diff}>
         <button aria-pressed={layer === 'worktree'} onClick={() => setLayer('worktree')}>{labels.workingTree}</button>
         <button aria-pressed={layer === 'index'} onClick={() => setLayer('index')}>{labels.staged}</button>
         <button aria-pressed={layer === 'compare'} onClick={() => setLayer('compare')}>{labels.compareFiles}</button>
+        <button aria-pressed={layer === 'history'} onClick={() => setLayer('history')}>{labels.history}</button>
       </div>
       {layer === 'compare' && <>
         <button className="button-secondary" title={before} disabled={busy} onClick={() => void pickComparisonFile('before')}>
@@ -330,6 +334,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
         </button>
       )}
     </div>
+    {layer === 'history' && gitTrusted && <HistoryView root={root} target={historyTarget} showAll={() => setHistoryTarget(undefined)} />}
     {layer !== 'compare' && Boolean(files?.length) && <>
       <div className="diff-list-header">
         <h2>{layer === 'worktree' ? labels.workingTree : labels.staged} <span>({files?.length})</span></h2>
@@ -374,6 +379,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
                 }}
               >
                 <span className="git-badge" data-status={badge.mark} title={badge.label}>{badge.mark}</span>
+                {isConflict(entry) && <span className="diff-conflict">{labels.conflict}</span>}
                 <span className="diff-file-path" title={entry.relativePath}>{entry.relativePath}</span>
               </button>
               <button type="button" className="button-secondary diff-file-action" disabled={busy}
@@ -404,7 +410,10 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
     {layer !== 'compare' && statusError && <p className="notice" role="alert">{statusError}</p>}
     {layer !== 'compare' && !status && !statusError && <p className="notice" role="status">{labels.loadingGitStatus}</p>}
     {layer === 'compare' && !canCompare && <p className="notice">{labels.chooseTwoFiles}</p>}
-    {(file || canCompare || (layer !== 'compare' && status)) && <>
+    {(file || canCompare || (layer !== 'compare' && layer !== 'history' && status)) && <>
+      {file && isConflict(file) && file.worktree !== 'D' && <p className="notice">{labels.conflictHint}{' '}
+        <button className="button-secondary" onClick={() => params.openSource({ path: file.path, relativePath: file.relativePath, line: 1, column: 1 })}>{labels.openFileItem}</button>
+      </p>}
       {patchError && <p className="notice" role="alert">{patchError}</p>}
       {!file && layer !== 'compare' && <p className="notice">{labels.noChanges}</p>}
       {(file || canCompare) && !patchError && patch === undefined && <p className="notice" role="status">{labels.loadingDiff}</p>}
@@ -416,6 +425,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
         onContextMenu={event => {
           const selectedText = window.getSelection()?.toString() ?? '';
           setContext(menuAt(event, [
+            ...commentItem(event.target),
             { id: 'copy', label: labels.copy, disabled: !selectedText, run: () => void copyText(selectedText).catch(err => setMutationError(errorMessage(err))) },
             { id: 'select-all', label: labels.selectAll, run: () => selectElementContents(diffContainerRef.current) },
           ]));
@@ -426,7 +436,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
           return unifiedLines.map(({ text, line, kind }, index) => {
             if (kind === 'hunk') hunkIdx += 1;
             return (
-              <div key={index} data-kind={kind} data-hunk-index={kind === 'hunk' ? hunkIdx : undefined}>
+              <div key={index} data-kind={kind} data-source-line={source.worktree === 'D' ? undefined : line} data-source-text={text.slice(1)} data-hunk-index={kind === 'hunk' ? hunkIdx : undefined}>
                 {line !== undefined && source.worktree !== 'D'
                   ? <button title={`Open source at line ${line}`} aria-label={`Open source at line ${line}`}
                       onClick={() => params.openSource({ path: source.path, relativePath: source.relativePath, line, column: 1 })}>{line}</button>
@@ -444,6 +454,7 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
         onContextMenu={event => {
           const selectedText = window.getSelection()?.toString() ?? '';
           setContext(menuAt(event, [
+            ...commentItem(event.target),
             { id: 'copy', label: labels.copy, disabled: !selectedText, run: () => void copyText(selectedText).catch(err => setMutationError(errorMessage(err))) },
             { id: 'select-all', label: labels.selectAll, run: () => selectElementContents(diffContainerRef.current) },
           ]));
@@ -460,7 +471,8 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
                 <span className="diff-line-number">{row.left.line ?? ''}</span>
                 <code>{renderInlineSpans(row.left.text, row.left.spans)}</code>
               </div>
-              <div className="diff-sbs-cell" data-kind={row.right.kind}>
+              <div className="diff-sbs-cell" data-kind={row.right.kind}
+                data-source-line={source.worktree === 'D' ? undefined : row.right.line} data-source-text={row.right.text}>
                 {row.right.line !== undefined && source.worktree !== 'D'
                   ? <button title={`Open source at line ${row.right.line}`} aria-label={`Open source at line ${row.right.line}`}
                       onClick={() => params.openSource({ path: source.path, relativePath: source.relativePath, line: row.right.line!, column: 1 })}>{row.right.line}</button>

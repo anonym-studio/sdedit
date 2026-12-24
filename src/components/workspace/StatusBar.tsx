@@ -1,8 +1,10 @@
-import { GitBranch, WrapText } from 'lucide-react';
+import { Braces, GitBranch, WrapText } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { ariaShortcut, getShortcutRevision, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
 import { languageOptions } from '../../services/editorLanguage';
+import { activeServerStatus, getServerVersion, serverLanguage, serverLanguageNames, subscribeServers } from '../../services/languageServer';
+import { invoke } from '../../services/tauriBridge';
 import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
 import {
   cycleActiveEditorIndent,
@@ -33,7 +35,20 @@ export function StatusBar({
   const settings = useSyncExternalStore(subscribeSettings, getSettings);
   const { editor } = useSyncExternalStore(subscribeStatusBar, getStatusBarSnapshot);
 
+  useSyncExternalStore(subscribeServers, getServerVersion);
+
   if (!settings.showStatusBar) return null;
+
+  const language = editor && serverLanguage(editor.path);
+  const server = editor && activeServerStatus(editor.path);
+  const serverLabel = language && server && `${serverLanguageNames[language]}: ${labels[`server-${server.state}`]}`;
+  const serverTitle = language && server && [
+    server.state === 'untrusted' ? labels.languageServerAllow
+      : server.state === 'unavailable' ? labels[`server-install-${language}`]
+        : server.state === 'disabled' ? undefined : labels.languageServerRestart,
+    server.program && `${labels.languageServerProgram}: ${server.program}`,
+    server.message,
+  ].filter(Boolean).join('\n');
 
   const indentLabel = editor
     ? editor.indent.kind === 'tabs'
@@ -57,13 +72,19 @@ export function StatusBar({
             <span>{labels.gitUntrusted}</span>
           </button>
         ) : (
-          <button type="button" className="status-item" onClick={onOpenGit} title={shortcutTooltip(labels.diff, 'diff', mac)} aria-keyshortcuts={ariaShortcut('diff', mac)}>
+          <button type="button" className="status-item" onClick={onOpenGit} title={shortcutTooltip(labels['git-branches'], 'git-branches', mac)} aria-keyshortcuts={ariaShortcut('git-branches', mac)}>
             <GitBranch aria-hidden="true" />
             <span>{gitBranch ?? 'Git'}</span>
           </button>
         ))}
       </div>
       <div className="status-bar-right">
+        {serverLabel && server.state !== 'stopped' && <button type="button" className="status-item" title={serverTitle}
+          disabled={server.state === 'disabled'}
+          onClick={() => void invoke(server.state === 'untrusted' ? 'lsp_enable' : 'lsp_restart', { language }).catch(() => undefined)}>
+          <Braces aria-hidden="true" />
+          <span>{serverLabel}</span>
+        </button>}
         {editor && <>
           <button type="button" className="status-item" onClick={onOpenGoToLine} title={shortcutTooltip(labels['go-to-line'], 'go-to-line', mac)} aria-keyshortcuts={ariaShortcut('go-to-line', mac)}>
             {cursorLabel}

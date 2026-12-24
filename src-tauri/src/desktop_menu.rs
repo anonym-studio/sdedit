@@ -323,8 +323,14 @@ pub fn build_menu(
         .text("zoom-reset", t("Reset Zoom", "拡大率をリセット"))
         .separator()
         .item(&item("diff", t("Git Changes", "Git の変更"), ws)?)
+        .item(&item(
+            "git-branches",
+            t("Git Branches and Sync", "Git のブランチと同期"),
+            ws,
+        )?)
         .item(&item("problems", t("Problems", "問題"), ws)?)
         .item(&item("output", t("Output", "出力"), ws)?)
+        .item(&item("comments", t("Comments", "コメント"), ws)?)
         .separator()
         .item(&tab_groups);
     #[cfg(target_os = "macos")]
@@ -522,8 +528,10 @@ pub fn resolve_menu_action(id: &str) -> Option<&str> {
         | "zoom-out"
         | "zoom-reset"
         | "diff"
+        | "git-branches"
         | "problems"
         | "output"
+        | "comments"
         | "workset-new"
         | "workset-rename"
         | "workset-prev"

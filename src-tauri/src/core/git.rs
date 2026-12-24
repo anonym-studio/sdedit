@@ -1,15 +1,31 @@
-use crate::core::paths::canonicalize;
+use crate::core::{paths::canonicalize, pty_manager::program_search_path};
 use serde::Serialize;
 use std::{
     ffi::OsStr,
     io::Read,
     path::{Component, Path, PathBuf},
     process::{Command, Output, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
     thread,
     time::{Duration, Instant},
 };
 
+pub(crate) mod branches;
+pub(crate) mod conflicts;
+pub(crate) mod history;
+#[cfg(windows)]
+mod job;
+pub(crate) mod remote;
+
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Git の終了後、残ったプロセスが持ち続ける出力を待つ時間
+const LEFTOVER_WAIT: Duration = Duration::from_secs(1);
+/// 中止と時間切れで、Git が片付けるのを待つ時間
+#[cfg(unix)]
+const CLEANUP_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,71 +39,195 @@ pub(crate) struct GitFileStatus {
 #[derive(Serialize)]
 pub(crate) struct GitStatus {
     branch: Option<String>,
+    /// ブランチにいない場合（デタッチ状態）の、短いコミット名
+    commit: Option<String>,
+    /// 途中の操作。`merge`、`rebase`、`cherry-pick`、`revert`
+    operation: Option<&'static str>,
     files: Vec<GitFileStatus>,
 }
 
 fn git(root: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output, String> {
-    let mut child = Command::new("git")
+    let mut command = command(root);
+    command.args(args);
+    run(command, GIT_TIMEOUT, None)
+}
+
+fn command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
+        .args(["-c", "core.fsmonitor=false"]);
+    command
+}
+
+/// 利用者の設定したプログラム（ssh、フィルター、フックなど）を、ログインシェルと同じ場所から探す。
+/// Finder から起動したアプリの `PATH` には、Homebrew などの場所が含まれない
+fn command_with_programs(root: &Path) -> Command {
+    let mut command = command(root);
+    if let Some(path) = program_search_path() {
+        command.env("PATH", path);
+    }
+    command
+}
+
+/// `cancel` を渡すと、別のスレッドから中止できる。その場合は、中止と時間切れの時に、
+/// Git に片付けさせてから、Git が起動した ssh なども一緒に終了する
+fn run(
+    mut command: Command,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> Result<Output, String> {
+    #[cfg(unix)]
+    if cancel.is_some() {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Could not run Git: {error}"))?;
+    #[cfg(windows)]
+    let job = cancel.and_then(|_| job::Job::containing(&child));
 
-    let mut child_stdout = child.stdout.take();
-    let mut child_stderr = child.stderr.take();
-    let stdout_thread = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(ref mut pipe) = child_stdout {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let stderr_thread = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(ref mut pipe) = child_stderr {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        buf
-    });
+    let stdout_reader = Reader::start(child.stdout.take());
+    let stderr_reader = Reader::start(child.stderr.take());
 
-    let deadline = Instant::now() + GIT_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => {
-                if Instant::now() >= deadline {
+                let cancelled = cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed));
+                if cancelled || Instant::now() >= deadline {
+                    #[cfg(unix)]
+                    if cancel.is_some() {
+                        end_group(&child);
+                    }
+                    #[cfg(windows)]
+                    if let Some(job) = &job {
+                        job.terminate();
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = stdout_thread.join();
-                    let _ = stderr_thread.join();
-                    return Err("Git command timed out.".into());
+                    // 残った子プロセスが出力を持ち続けても待たないように、読み取りのスレッドは待たない
+                    return Err(if cancelled {
+                        "Cancelled.".into()
+                    } else {
+                        "Git command timed out.".into()
+                    });
                 }
                 thread::sleep(Duration::from_millis(15));
             }
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_thread.join();
-                let _ = stderr_thread.join();
                 return Err(format!("Could not wait for Git: {error}"));
             }
         }
     };
 
-    let stdout = stdout_thread.join().unwrap_or_default();
-    let stderr = stderr_thread.join().unwrap_or_default();
+    // Git が起動して残ったプロセス（ssh の接続の共有など）が出力を持ち続けても、待ち続けない
+    let mut received = 0;
+    let mut quiet_since = Instant::now();
+    while !(stdout_reader.finished() && stderr_reader.finished()) {
+        let length = stdout_reader.length() + stderr_reader.length();
+        if length != received {
+            received = length;
+            quiet_since = Instant::now();
+        } else if quiet_since.elapsed() >= LEFTOVER_WAIT {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
     Ok(Output {
         status,
-        stdout,
-        stderr,
+        stdout: stdout_reader.take(),
+        stderr: stderr_reader.take(),
     })
+}
+
+/// 出力を別のスレッドで読む。終わりを待たずに、届いた分を取り出せる
+struct Reader {
+    buffer: Arc<Mutex<Vec<u8>>>,
+    thread: thread::JoinHandle<()>,
+}
+
+impl Reader {
+    fn start(pipe: Option<impl Read + Send + 'static>) -> Self {
+        let buffer = Arc::<Mutex<Vec<u8>>>::default();
+        let shared = buffer.clone();
+        let thread = thread::spawn(move || {
+            let Some(mut pipe) = pipe else { return };
+            let mut chunk = vec![0; 64 * 1024];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => return,
+                    Ok(length) => lock(&shared).extend_from_slice(&chunk[..length]),
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => return,
+                }
+            }
+        });
+        Self { buffer, thread }
+    }
+
+    fn finished(&self) -> bool {
+        self.thread.is_finished()
+    }
+
+    fn length(&self) -> usize {
+        lock(&self.buffer).len()
+    }
+
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut lock(&self.buffer))
+    }
+}
+
+fn lock(buffer: &Mutex<Vec<u8>>) -> MutexGuard<'_, Vec<u8>> {
+    buffer
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Git にロックファイルなどを片付けさせてから、残ったプロセスも終了する。
+/// 番号が再利用されないように、`child` の終了は確認するだけで、回収は呼び出し元で行う
+#[cfg(unix)]
+fn end_group(child: &std::process::Child) {
+    let Ok(pid) = i32::try_from(child.id()) else {
+        return;
+    };
+    // SAFETY: 起動時に作ったプロセスグループへ信号を送るだけで、メモリには触れない
+    unsafe {
+        libc::kill(-pid, libc::SIGTERM);
+    }
+    let deadline = Instant::now() + CLEANUP_WAIT;
+    while Instant::now() < deadline {
+        // SAFETY: `info` は、この呼び出しの間だけ書き込まれる
+        let ended = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            let result = libc::waitid(
+                libc::P_PID,
+                child.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            );
+            result != 0 || info.si_pid() == pid
+        };
+        if ended {
+            break;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    // SAFETY: 上と同じ。`child` を回収していないため、番号は再利用されていない
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
+    }
 }
 
 fn stdout(output: Output) -> Result<Vec<u8>, String> {
@@ -98,11 +238,13 @@ fn stdout(output: Output) -> Result<Vec<u8>, String> {
     }
 }
 
+/// `--short` は、同じ名前のタグがあると `heads/` を付けるため、使わない
 fn branch(root: &Path) -> Option<String> {
-    let bytes = stdout(git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()?).ok()?;
-    String::from_utf8(bytes)
-        .ok()
-        .map(|name| name.trim_end_matches(['\r', '\n']).to_owned())
+    let bytes = stdout(git(root, ["symbolic-ref", "--quiet", "HEAD"]).ok()?).ok()?;
+    String::from_utf8(bytes).ok().map(|name| {
+        let name = name.trim_end_matches(['\r', '\n']);
+        name.strip_prefix("refs/heads/").unwrap_or(name).to_owned()
+    })
 }
 
 pub(crate) fn worktree(root: &Path) -> (Option<String>, Option<String>) {
@@ -143,9 +285,25 @@ pub(crate) fn worktree(root: &Path) -> (Option<String>, Option<String>) {
 }
 
 pub(crate) fn status(root: &Path) -> Result<GitStatus, String> {
-    let prefix = stdout(git(root, ["rev-parse", "--show-prefix"])?)?;
-    let prefix = prefix.strip_suffix(b"\n").unwrap_or(&prefix);
+    let location = stdout(git(
+        root,
+        ["rev-parse", "--absolute-git-dir", "--show-prefix"],
+    )?)?;
+    let location = location.strip_suffix(b"\n").unwrap_or(&location);
+    let split = location
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .unwrap_or(location.len());
+    let prefix = location.get(split + 1..).unwrap_or_default();
+    let operation = std::str::from_utf8(&location[..split])
+        .ok()
+        .and_then(|directory| conflicts::operation(Path::new(directory)));
     let branch = branch(root);
+    let commit = if branch.is_none() {
+        branches::short_head(root)
+    } else {
+        None
+    };
     let records = stdout(git(
         root,
         [
@@ -180,7 +338,12 @@ pub(crate) fn status(root: &Path) -> Result<GitStatus, String> {
             worktree: *worktree as char,
         });
     }
-    Ok(GitStatus { branch, files })
+    Ok(GitStatus {
+        branch,
+        commit,
+        operation,
+        files,
+    })
 }
 
 fn workspace_file<'a>(root: &Path, file: &'a Path) -> Result<&'a Path, String> {
@@ -416,9 +579,53 @@ pub(crate) fn compare(root: &Path, before: &Path, after: &Path) -> Result<String
 }
 
 #[cfg(test)]
+mod test_support {
+    use super::{canonicalize, commit, git, set_staged, stdout, Path, PathBuf};
+
+    /// 一時フォルダーの中の、空のリポジトリ
+    pub(super) fn repository() -> (tempfile::TempDir, PathBuf) {
+        let directory = tempfile::tempdir().unwrap();
+        let root = canonicalize(directory.path()).unwrap().join("work");
+        std::fs::create_dir(&root).unwrap();
+        stdout(git(&root, ["init", "-q", "-b", "main"]).unwrap()).unwrap();
+        for (key, value) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.invalid"),
+            ("commit.gpgsign", "false"),
+            ("core.autocrlf", "false"),
+        ] {
+            stdout(git(&root, ["config", key, value]).unwrap()).unwrap();
+        }
+        (directory, root)
+    }
+
+    pub(super) fn commit_file(root: &Path, name: &str, content: &str, message: &str) {
+        std::fs::write(root.join(name), content).unwrap();
+        set_staged(root, &root.join(name), true).unwrap();
+        commit(root, message).unwrap();
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_process_left_behind_does_not_hold_up_a_finished_command() {
+        for cancel in [None, Some(AtomicBool::new(false))] {
+            let mut command = Command::new("sh");
+            // ssh の接続の共有（ControlPersist）のように、標準エラーを持ち続ける
+            command.args(["-c", "sleep 5 >/dev/null & echo done; echo note >&2"]);
+            let started = Instant::now();
+            let output = run(command, GIT_TIMEOUT, cancel.as_ref()).unwrap();
+            assert!(started.elapsed() < Duration::from_secs(3));
+            assert!(output.status.success());
+            assert_eq!(output.stdout, b"done\n");
+            assert_eq!(output.stderr, b"note\n");
+        }
+    }
 
     #[test]
     fn git_command_disables_filesystem_monitor_even_if_configured() {

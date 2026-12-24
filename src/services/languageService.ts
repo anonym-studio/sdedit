@@ -5,9 +5,26 @@ import {
 } from './languageProtocol';
 import type { EditorDocument } from './editorDocument';
 
+/** エディタから使う、言語の機能。同梱の TS／JS の解析と、言語サーバー（LS3、LS4）が実装する */
+export interface EditorLanguageService {
+  getRevision(): number;
+  /** 診断を取り直す必要がある場合に変わる */
+  getAnalysisRevision(): number;
+  subscribe(listener: () => void): () => void;
+  changed(): void;
+  supports(action: LanguageAction): boolean;
+  /** この文字列の直後で、文字の入力を待たずに補完を出す */
+  completesAfter(text: string): boolean;
+  analyze(document: EditorDocument, content: string): Promise<LanguageActions['analyze']['output']>;
+  absolutePath(relative: string): string;
+  request<Action extends LanguageAction>(
+    document: EditorDocument | undefined, content: string, action: Action, input: LanguageActions[Action]['input'],
+  ): Promise<LanguageActions[Action]['output']>;
+}
+
 const DEFAULT_WORKER_IDLE_MS = 60_000;
 
-export class WorkspaceLanguageService {
+export class WorkspaceLanguageService implements EditorLanguageService {
   private worker?: Worker;
   private project?: Promise<LanguageProject>;
   private sent?: LanguageProject;
@@ -34,6 +51,9 @@ export class WorkspaceLanguageService {
   }
 
   getRevision = () => this.revision;
+  getAnalysisRevision = () => this.revision;
+  supports = () => true;
+  completesAfter = (text: string) => text.endsWith('.');
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

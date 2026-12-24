@@ -37,3 +37,18 @@ test('SE5: tool tab names follow the display language', () => {
   assert.equal(toolTabTitle('editor', getDisplayLanguage()), undefined);
   assert.equal(toolTabTitle('terminal', getDisplayLanguage()), undefined);
 });
+
+test('LS4: without a server, Python keeps the completions of its language', async () => {
+  const { python } = await import('@codemirror/lang-python');
+  const { languageCompletions } = await import('../src/services/wordCompletion.ts');
+  const complete = async (doc, pos = doc.length) => {
+    const state = EditorState.create({ doc, extensions: [python(), wordCompletion('app.py')] });
+    const result = await languageCompletions(new CompletionContext(state, pos, false));
+    return result && { from: result.from, labels: result.options.map(option => option.label) };
+  };
+  const { from, labels } = await complete('printed = 1\ndef area(width):\n    pri');
+  assert.equal(from, 33);
+  for (const label of ['print', 'isinstance', 'printed', 'width']) assert.ok(labels.includes(label), label);
+  assert.equal(new Set(labels).size, labels.length);
+  assert.equal(await complete('x = 1 '), null);
+});

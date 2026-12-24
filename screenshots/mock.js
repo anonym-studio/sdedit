@@ -12,6 +12,8 @@
   const diff = ['diff --git a/src/counter.ts b/src/counter.ts', '--- a/src/counter.ts', '+++ b/src/counter.ts', '@@ -4,8 +4,8 @@',
     ' export function countWords(note: Note): number {', '-  return note.body.split(\' \').length', '+  return note.body.split(/\\s+/).filter(Boolean).length', ' }', ' ',
     ' export function summary(notes: Note[]): string {', '-  let total = 0', '-  for (const note of notes) total += countWords(note)', '+  const total = notes.reduce((sum, note) => sum + countWords(note), 0)', '   return `${notes.length} notes, ${total} words`', ' }', ''].join('\n');
+  const commits = [['Limit the number of notes', '9f2c41d'], ['Count words separated by any space', '51be07a'], ['Add the counter', '0c83e5b']]
+    .map(([subject, shortHash], index) => ({ hash: shortHash.padEnd(40, '0'), shortHash, subject, author: 'Sample Author', date: `2025-11-${30 - index}T10:00:00+09:00`, relativePath: null }));
   const counter = `${japanese ? '// メモの単語数を数える見本' : '// Sample: count the words in a note'}
 export type Note = { title: string; body: string }
 
@@ -103,9 +105,21 @@ export const limit: number = 'ten'
         case 'pty_metadata': return { cwd: root, process: 'zsh', gitBranch: 'main', gitWorktree: null, ports: [] };
         case 'fs_find_files': return [];
         case 'language_project': return { files: [{ path: 'src/counter.ts', content: counter }], truncated: false };
-        case 'git_status': return { branch: 'main', files: git ? gitFiles : [] };
+        case 'git_status': return { branch: 'main', commit: null, operation: null, files: git ? gitFiles : [] };
+        case 'git_branches': return { current: 'main', commit: commits[0].shortHash, names: ['main', 'feature/summary', 'fix/empty-note'], upstream: 'origin/main', track: 'ahead 1' };
+        case 'git_log': return { commits, hasMore: false };
+        case 'git_commit_details': return { commit: commits.find(commit => commit.hash === args.hash), message: commits.find(commit => commit.hash === args.hash).subject,
+          files: [{ status: 'M', relativePath: 'src/counter.ts', oldPath: null }, { status: 'A', relativePath: 'README.md', oldPath: null }], truncated: false };
+        case 'git_commit_patch': return diff;
+        case 'git_blame': return {
+          commits: [...commits.map(({ hash, shortHash, author, subject }, index) => ({ hash, shortHash, author, time: 1_764_500_000 - index * 86_400, summary: subject, uncommitted: false })),
+            { hash: '0'.repeat(40), shortHash: '00000000', author: 'Not Committed Yet', time: 1_764_600_000, summary: '', uncommitted: true }],
+          lines: [2, 2, 2, 1, 3, 1, 1, 2, 3, 2, 2, 2, 0],
+        };
+        case 'lsp_statuses': return [];
+        case 'lsp_configure': return null;
         case 'get_app_info': return { version: '0.1.4', debug: false, os: 'macos', arch: 'aarch64', logPath: '/sample-project/sdedit.log' };
-        case 'set_display_language': case 'set_terminal_control_enabled': case 'set_recent_folders':
+        case 'set_restore_windows': case 'set_display_language': case 'set_terminal_control_enabled': case 'set_recent_folders':
         case 'set_menu_state': case 'set_terminal_title': case 'set_terminal_status':
         case 'pty_resize': case 'pty_ack_output': case 'pty_write': case 'pty_kill':
         case 'exit_workspace': case 'allow_external_file': case 'release_external_file':

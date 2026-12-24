@@ -107,6 +107,14 @@ pub(crate) fn read(root: &Path, path: &Path) -> Result<FileContent, String> {
     read_text(&resolve(root, path)?).map(|(file, _)| file)
 }
 
+/// 保存を許可していないファイル（LS3）
+pub(crate) fn read_only(root: &Path, path: &Path) -> Result<FileContent, String> {
+    read(root, path).map(|file| FileContent {
+        read_only: true,
+        ..file
+    })
+}
+
 fn existing_file(
     root: &Path,
     path: &Path,
@@ -464,10 +472,15 @@ pub(crate) struct FileMatch {
     relative_path: String,
 }
 
+/// `.gitignore` に従ってフォルダーの中をたどる設定
+pub(crate) fn workspace_walk(root: &Path) -> ignore::WalkBuilder {
+    let mut walk = ignore::WalkBuilder::new(root);
+    walk.hidden(false).require_git(false);
+    walk
+}
+
 pub(crate) fn visible_workspace_files(root: &Path) -> ignore::Walk {
-    ignore::WalkBuilder::new(root)
-        .hidden(false)
-        .require_git(false)
+    workspace_walk(root)
         .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != ".git")
         .build()
 }
