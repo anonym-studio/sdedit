@@ -1,6 +1,6 @@
 {
   "productName": "sdedit",
-  "version": "0.1.0",
+  "version": "0.1.6",
   "identifier": "studio.anonym.sdedit",
   "build": {
     "beforeDevCommand": "npm run dev",

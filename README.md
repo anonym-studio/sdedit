@@ -15,11 +15,11 @@
 
 sdedit is a desktop app for viewing, editing, and previewing code while CLI-based AI agents run in multiple terminals. It is built with Tauri v2, React, TypeScript, and Rust.
 
-> **Status**: a prerelease published under the MIT License (latest: `v0.1.4`).
+> **Status**: a prerelease published under the MIT License (latest: `v0.1.5`). The `main` branch also has changes that are not released yet ([changelog](CHANGELOG.md), Japanese).
 > - **macOS signing**: signed with an Apple Developer ID and notarized since `v0.1.1` (`v0.1.0` is ad hoc signed).
 > - **Provisional name**: “sdedit” is a provisional name. The final name is not decided yet.
 > - **Missing features**: some features common in editors are not available. See [Current limitations](#current-limitations).
-> - **Verification**: for the `v0.1.4` release, automated tests and builds passed for all three OSes, the macOS archive passed signature and notarization checks, and a development build was checked by hand on macOS. Hands-on checks on Windows and Linux and baseline performance measurements have not been done. See [the status document](docs/status.md) (Japanese).
+> - **Verification**: for the `v0.1.5` release, automated tests and builds passed for all three OSes and the macOS archive passed signature and notarization checks. Multiple windows were checked before release with scripted tests of a macOS test build. The published app has not been checked by hand, and hands-on checks on Windows and Linux and baseline performance measurements have not been done. See [the status document](docs/status.md) (Japanese).
 
 ![sdedit with the Explorer, a TypeScript file, and two terminals in split panes](assets/img/img05.png)
 
@@ -29,7 +29,7 @@ sdedit is a desktop app for viewing, editing, and previewing code while CLI-base
 
 - **Tabbed layout**: the main views other than the Explorer (editors, terminals, `Search`, `Git Changes`, `Problems`, `Output`, `Terminal Status`, `Settings`) are tabs. Drag and drop to split and reorder tabs, and maximize a pane.
 - **Tab groups**: group tabs and split layouts by task and switch with the keyboard. Terminals in hidden groups keep running, and layouts are restored.
-- **Runs locally**: built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 6–9 MB (`v0.1.4`).
+- **Runs locally**: built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 7–9 MB (`v0.1.5`).
 - **Multiple terminals**: run Claude Code, Codex CLI, Gemini CLI, and other tools in separate panes. Each terminal keeps a state (running, waiting, completed, or error) and the reason for it, and a list ordered by waiting time takes you to each one. States come from terminal signals and `wsctl` notifications. On macOS and Linux, a shell at its prompt shows as idle.
 - **External edits and unsaved work**: a file changed outside the app reloads, keeping the cursor position, if it has no unsaved changes. Otherwise it is not overwritten, and you compare and choose. Unsaved content is backed up and restored on the next launch, within limits. The Explorer also marks folders that contain changes.
 - **Control CLI (`wsctl`) and permissions**: from a terminal in the app you can open files, split panes, send notifications, list terminals and read their states, and send text. `send --enter` works only on tabs that allow it. Git does not run in folders you have not trusted.
@@ -393,7 +393,7 @@ Development continues in the areas below. See the [roadmap](docs/roadmap.md) (Ja
 | Phase | Content | Status |
 | --- | --- | --- |
 | M0 Foundation | CI, Git and file operation fixes, real machine checks, performance baselines | CI and fixes done (real machine checks partly done; PF01/PF02 measurements not done) |
-| M1 First release (0.1) | MIT release for three OSes, macOS signing and notarization, Hot Exit, Trash, large file viewing, terminal search and colors, key settings, Japanese display, trusted folder management | **`v0.1.4` released (macOS signed and notarized)** |
+| M1 First release (0.1) | MIT release for three OSes, macOS signing and notarization, Hot Exit, Trash, large file viewing, terminal search and colors, key settings, Japanese display, trusted folder management | **`v0.1.5` released (macOS signed and notarized)** |
 | M2 Editor | Side-by-side diff, Git gutter, TS/JS completion, merge conflicts, bundled and external formatters, language servers, tasks | Partly done ahead of schedule (main M2a items) |
 | M3 Agent collaboration | Terminal states, hooks, `wsctl` permissions, skill distribution, change tracking and checkpoints, sending comments back | Partly done ahead of schedule (AG-01 to 05) |
 | M4 Extensions and distribution | Plugin system, automatic updates, package distribution (the online manual is published) | Planned |

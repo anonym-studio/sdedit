@@ -49,6 +49,7 @@
 | 文書 | 内容 |
 | --- | --- |
 | [v0.1.3 開発計画](archive/plan_v0.1.3.md) | `v0.1.3` の開発前の計画 |
+| [v0.1.5 開発計画](archive/plan_v0.1.5.md) | `v0.1.5` の開発前の計画 |
 | [v0.1.4 開発計画](archive/plan_v0.1.4.md) | `v0.1.4` の開発前の計画 |
 | [v0.1.2 開発計画](archive/plan_v0.1.2.md) | `v0.1.2` の開発前の計画 |
 | [第1回レビュー](archive/design_review.md)、[第2回](archive/design_review_2.md)、[第3回](archive/design_review_3.md) | 開発初期のレビュー。N 番号と R3 番号の出典 |
