@@ -1,4 +1,5 @@
-// リリースタグに合わせて package.json / tauri.conf.json / Cargo.toml / Cargo.lock の版を同期する（R3-3）
+// 版の番号を package.json / package-lock.json / tauri.conf.json / Cargo.toml / Cargo.lock にそろえる（R3-3）
+// 開発を始める時に手で実行し、リリースのワークフローでもタグに合わせて実行する
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -26,6 +27,15 @@ function replaceJsonVersion(relativePath) {
   writeFileSync(fullPath, updated, 'utf8');
 }
 
+// 依存パッケージの版を書き換えないように、自分の版の2か所だけを更新する
+function replaceLockJsonVersion(relativePath) {
+  const fullPath = path.join(root, relativePath);
+  const lock = JSON.parse(readFileSync(fullPath, 'utf8'));
+  lock.version = version;
+  lock.packages[''].version = version;
+  writeFileSync(fullPath, `${JSON.stringify(lock, null, 2)}\n`, 'utf8');
+}
+
 function replaceCargoTomlVersion(relativePath) {
   const fullPath = path.join(root, relativePath);
   const content = readFileSync(fullPath, 'utf8');
@@ -50,6 +60,7 @@ function replaceCargoLockVersions(relativePath, packageNames) {
 }
 
 replaceJsonVersion('package.json');
+replaceLockJsonVersion('package-lock.json');
 replaceJsonVersion('src-tauri/tauri.conf.json');
 replaceCargoTomlVersion('src-tauri/Cargo.toml');
 replaceCargoTomlVersion('cli/Cargo.toml');

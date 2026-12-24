@@ -79,7 +79,7 @@ cargo test --locked --manifest-path cli/Cargo.toml
 - リリースは利用者の指示を受けてから行います。`release`、`release:minor`、`release:major` のラベル、`v*` タグ、`dry_run` なしの手動実行は、公開につながります。
 - Environment `release-signing` の承認は利用者が行います。エージェントは承認せず、Environment とシークレットの設定も指示なしに変更しません。
 - 通常の開発に署名の鍵は不要です。環境変数がなければ `npm run bundle:macos` はアドホック署名になります。利用者の署名用ファイル、証明書、API キーは、読み出さず、コミットしません。署名や公証をするビルドは、指示を受けてから実行します。
-- 版の番号はリリース時にタグから同期するため、手で上げる必要はありません。
+- **版の番号は毎回更新します。** リポジトリの版は、次に公開する版にします。公開した後の最初の変更で `node scripts/sync-version.mjs X.Y.Z` を実行してコミットします。版がそろっていないか古い場合は `tests/version.test.mjs` が失敗します。公開の前後に更新する箇所は [版の更新の確認](docs/process/git_workflow.md#版の更新の確認) を使います。
 - `release.yml` と `scripts/sign-macos.sh` の変更は、署名の鍵を扱う変更です。署名ジョブで npm や cargo の依存コードを実行しないでください。変更は PR に明記します。
 
 ## 安全に作業するためのルール

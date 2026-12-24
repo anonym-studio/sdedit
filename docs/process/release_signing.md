@@ -122,6 +122,8 @@ gh workflow run release.yml --repo anonym-studio/sdedit --ref main -f dry_run=tr
 
 Environment `release-signing` は `main` ブランチと `v*` タグのみ許可しているため、PR に `release` ラベルを付けてマージする経路（`pull_request` イベントは PR 元ブランチの ref で実行される）では `sign-macos` ジョブがブランチ制限で拒否されます。
 
+公開の前後には [版の更新の確認](git_workflow.md#版の更新の確認) の項目を更新します。
+
 署名付きリリースは、変更を `main` へマージした後に **`main` ブランチで `release.yml` を手動実行（`workflow_dispatch`）** して行います。
 
 ```sh
