@@ -37,7 +37,20 @@ pub(crate) async fn fs_read_file(
     workspace: Current,
     path: PathBuf,
 ) -> Result<files::FileContent, String> {
-    files::read(&document_root(&workspace, &path)?, &path)
+    let readable = workspace
+        .external
+        .lock()
+        .map_err(|error| error.to_string())?
+        .readable_root_for(&path);
+    let root = document_root(&workspace, &path);
+    if let (Some(parent), true) = (
+        readable,
+        root.as_ref()
+            .map_or(true, |root| files::resolve(root, &path).is_err()),
+    ) {
+        return files::read_only(&parent, &path);
+    }
+    files::read(&root?, &path)
 }
 
 #[tauri::command]

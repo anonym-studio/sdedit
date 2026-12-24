@@ -623,6 +623,15 @@ fn bundled_control_path(
     .ok()
 }
 
+/// ログインシェルの `PATH` を補った、プログラムの検索先。初回はシェルの起動を待つ
+pub(crate) fn program_search_path() -> Option<std::ffi::OsString> {
+    let inherited = std::env::var_os("PATH");
+    #[cfg(unix)]
+    return merge_program_path(inherited.as_deref(), login_shell_path());
+    #[cfg(not(unix))]
+    inherited
+}
+
 #[cfg(unix)]
 fn login_shell_path() -> Option<&'static std::ffi::OsStr> {
     use std::{

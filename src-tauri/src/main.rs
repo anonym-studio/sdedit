@@ -74,6 +74,13 @@ fn activate_workspace(
     workspace.flows.cancel_all();
     workspace.ptys.kill_all();
     workspace.terminals.clear_sessions();
+    workspace
+        .languages
+        .open_folder(commands::language_server::folder(
+            app,
+            &workspace.label,
+            &root,
+        ));
     *active_root = Some(root.clone());
     *active_watcher = Some(watcher);
     #[cfg(any(unix, windows))]
@@ -1012,6 +1019,16 @@ fn main() {
             commands::skills::agent_skill_status,
             commands::skills::agent_skill_install,
             commands::language::language_project,
+            commands::language_server::lsp_configure,
+            commands::language_server::lsp_statuses,
+            commands::language_server::lsp_sync,
+            commands::language_server::lsp_save,
+            commands::language_server::lsp_close,
+            commands::language_server::lsp_request,
+            commands::language_server::lsp_enable,
+            commands::language_server::lsp_restart,
+            commands::language_server::lsp_list_trusted,
+            commands::language_server::lsp_revoke_trust,
             commands::git::git_status,
             commands::git::git_enable,
             commands::git::git_is_enabled,
@@ -1025,6 +1042,15 @@ fn main() {
             commands::git::git_discard,
             commands::git::git_pick_comparison_file,
             commands::git::git_compare_files,
+            commands::git::git_branches,
+            commands::git::git_create_branch,
+            commands::git::git_switch_branch,
+            commands::git::git_sync,
+            commands::git::git_cancel_sync,
+            commands::git::git_log,
+            commands::git::git_commit_details,
+            commands::git::git_commit_patch,
+            commands::git::git_blame,
             confirm_document_close,
             confirm_document_reload,
             pick_document_copy,

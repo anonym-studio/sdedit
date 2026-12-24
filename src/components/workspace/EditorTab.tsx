@@ -24,16 +24,25 @@ import { ImagePreview } from './ImagePreview';
 import { createEditorAppearance } from '../../services/editorThemes';
 import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
 import { clearActiveEditorStatus, setActiveEditorStatus } from '../../services/statusBarStore';
-import { isTypeScriptOrJavaScript, type LanguageResult, type QuickFixAction, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
+import { type LanguageAction, type LanguageResult, type QuickFixAction, type RenamePlan, type SourceLocation } from '../../services/languageProtocol';
 import { RenameSymbol } from './RenameSymbol';
+import { ServerLanguageService } from '../../services/languageServer';
+import { blameGutter } from '../../services/blameGutter';
+import type { Blame } from '../../services/blameModel';
+import { conflictMarkers } from '../../services/conflictMarkers';
+import type { CommentStore } from '../../services/agentComments';
+import { formatSelection, requestSend } from '../../services/agentMessage';
+import { commentGutter, setCommentLinesEffect } from '../../services/commentGutter';
+import { requestComment } from './AgentDialogs';
 import { projectLanguageFeatures } from '../../services/editorLanguageFeatures';
-import type { WorkspaceLanguageService } from '../../services/languageService';
+import type { EditorLanguageService } from '../../services/languageService';
 import type { EditorDocument } from '../../services/editorDocument';
 import type { WorksetVisibility } from '../../services/worksetModel';
 
 const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: WorkspaceLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void; anchor?: { id: string; seq: number }; openPath?: (target: MarkdownTarget) => Promise<boolean> };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: EditorLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void; anchor?: { id: string; seq: number }; openPath?: (target: MarkdownTarget) => Promise<boolean>; comments?: CommentStore; showCommit?: (hash: string) => void; openHistory?: () => void };
+const noSubscription = () => () => {};
 const sharedChange = Annotation.define<boolean>();
 
 function syntaxDiagnostics(view: EditorView) {
@@ -52,18 +61,21 @@ export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
     return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} root={params.root} />;
   }
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} anchor={params.anchor} openPath={params.openPath} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} anchor={params.anchor} openPath={params.openPath} comments={params.comments} showCommit={params.showCommit} openHistory={params.openHistory} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
-function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility, splitRight, openDiff, anchor, openPath }: {
+function EditorBody({ file, name, root, api, location, languageService, openSource, applyRename, worksetVisibility, splitRight, openDiff, anchor, comments, showCommit, openHistory, openPath }: {
   file: EditorDocument;
   name: string;
   root?: string;
-  languageService?: WorkspaceLanguageService;
+  languageService?: EditorLanguageService;
   location?: EditorParams['location'];
   anchor?: EditorParams['anchor'];
   openPath?: EditorParams['openPath'];
+  comments?: CommentStore;
+  showCommit?: EditorParams['showCommit'];
+  openHistory?: () => void;
   openSource?: EditorParams['openSource'];
   applyRename?: EditorParams['applyRename'];
   worksetVisibility?: WorksetVisibility;
@@ -76,8 +88,14 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   useSyncExternalStore(subscribeShortcuts, getShortcutRevision);
   const snapshot = useSyncExternalStore(file.subscribe, file.getSnapshot);
   const showToolbar = useSyncExternalStore(subscribeSettings, getSettings).editorShowToolbar;
-  const service = isTypeScriptOrJavaScript(name) ? languageService : undefined;
-  const revision = useSyncExternalStore(service?.subscribe ?? (() => () => {}), service?.getRevision ?? (() => 0));
+  const service = languageService;
+  const server = service instanceof ServerLanguageService ? service : undefined;
+  const revision = useSyncExternalStore(service?.subscribe ?? noSubscription, service?.getAnalysisRevision ?? (() => 0));
+  // LS5: 使えない機能は、メニューを無効にして理由を示す
+  const languageItem = (action: LanguageAction, label: string) => {
+    const supported = service?.supports(action) ?? false;
+    return { disabled: !supported, label: supported ? label : `${label} (${server?.live ? labels.languageServerUnsupported : labels.languageServerNotReady})` };
+  };
   const [comparison, setComparison] = useState<{ content: string } | null>();
   const [comparisonError, setComparisonError] = useState<string>();
   const [copySaved, setCopySaved] = useState(false);
@@ -95,6 +113,9 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
   const [quickFixes, setQuickFixes] = useState<QuickFixAction[]>();
   const actionSequence = useRef(0);
 
+  const [blameOn, setBlameOn] = useState(false);
+  const blameSlot = useRef(new Compartment());
+
   const [renameTarget, setRenameTarget] = useState<{ position: number; content: string }>();
 
   function goToSymbol(index: number) {
@@ -107,9 +128,41 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     editor.focus();
   }
 
+  const normalizedRoot = root?.replace(/[/\\]+$/, '');
+  const relativePath = normalizedRoot && (file.path.startsWith(normalizedRoot + '/') || file.path.startsWith(normalizedRoot + '\\'))
+    ? file.path.slice(normalizedRoot.length + 1)
+    : file.path;
+  const commentPath = relativePath.replaceAll('\\', '/');
+
+  // AI3: 選択範囲（なければカーソルの行）を、確認の画面へ渡す
+  function sendSelection() {
+    const state = view.current?.state;
+    if (!state) return;
+    const { from, to, empty } = state.selection.main;
+    const first = state.doc.lineAt(from);
+    // 次の行の先頭までの選択は、前の行までとして扱う
+    const last = state.doc.lineAt(!empty && state.doc.lineAt(to).from === to ? to - 1 : to);
+    requestSend({ text: formatSelection(relativePath, first.number, last.number, empty ? first.text : state.sliceDoc(from, to)) });
+  }
+
+  // AI2: カーソルの行へのコメント。既にある場合は編集する
+  function commentOnLine(lineNumber?: number) {
+    const state = view.current?.state;
+    if (!comments || !state) return;
+    const line = lineNumber === undefined ? state.doc.lineAt(state.selection.main.head) : state.doc.line(lineNumber);
+    requestComment(comments.getSnapshot().find(item => !item.sent && item.relativePath === commentPath && item.line === line.number)
+      ?? { relativePath: commentPath, line: line.number, text: line.text });
+  }
+
+  function canUse(action: LanguageAction) {
+    if (service?.supports(action)) return true;
+    if (service) setLanguageMessage(server?.live ? labels.languageServerUnsupported : labels.languageServerNotReady);
+    return false;
+  }
+
   function startRename() {
     const state = view.current?.state;
-    if (state) setRenameTarget({ position: state.selection.main.head, content: state.doc.toString() });
+    if (state && canUse('rename')) setRenameTarget({ position: state.selection.main.head, content: state.doc.toString() });
   }
 
   function navigate(source: SourceLocation) {
@@ -118,7 +171,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
 
   async function saveDocument() {
     if (file.getSnapshot().readOnly) return;
-    if (getSettings().editorFormatOnSave && service && view.current && file.getSnapshot().dirty) {
+    if (getSettings().editorFormatOnSave && service?.supports('format') && view.current && file.getSnapshot().dirty) {
       await performLanguageAction('format');
     }
     await file.save();
@@ -126,7 +179,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
 
   async function requestQuickFixes() {
     const editor = view.current;
-    if (!service || !editor || snapshot.readOnly) return;
+    if (!service || !editor || snapshot.readOnly || !canUse('codeFixes')) return;
     const sel = editor.state.selection.main;
     setLanguageMessage(undefined);
     setQuickFixes(undefined);
@@ -155,7 +208,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
 
   async function performLanguageAction(action: 'definition' | 'references' | 'format') {
     const editor = view.current;
-    if (!service || !editor) return;
+    if (!service || !editor || !canUse(action)) return;
     const state = editor.state;
     const sourceRevision = service.getRevision();
     const request = ++actionSequence.current;
@@ -187,6 +240,9 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       const detail = (event as CustomEvent<{ panelId?: string; action?: string }>).detail;
       if (!detail || detail.panelId !== api.id || !(worksetVisibility?.isVisible() ?? true)) return;
       switch (detail.action) {
+        case 'send-to-terminal': sendSelection(); break;
+        case 'add-comment': commentOnLine(); break;
+        case 'toggle-blame': if (showCommit) setBlameOn(current => !current); break;
         case 'find':
           if (view.current) {
             view.current.focus();
@@ -259,13 +315,18 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       });
     };
 
+    // 言語サーバーの診断は、表示中の内容に合わせて位置を求める
+    const allDiagnostics = (editor: EditorView): Diagnostic[] => server?.live
+      ? server.diagnosticsFor(file.path, editor.state.doc.toString())
+      : [...syntaxDiagnostics(editor), ...typeDiagnostics.current];
+
     const loadLanguageExtension = (editor: EditorView, overrideId: string) => {
       void editorLanguage(name, file.getSnapshot().content, overrideId).then(support => {
         if (disposed) return;
         const extensions = support
           ? (isJsoncFile(name) || overrideId === 'jsonc'
             ? [support]
-            : [support, linter(view => [...syntaxDiagnostics(view), ...typeDiagnostics.current])])
+            : [support, linter(view => allDiagnostics(view))])
           : [];
         editor.dispatch({ effects: language.reconfigure(extensions) });
       }).catch(() => undefined);
@@ -336,6 +397,9 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
         doc: file.getSnapshot().content,
         extensions: [
           appKeymap.of(readAppKeymap()),
+          blameSlot.current.of([]),
+          snapshot.readOnly ? [] : conflictMarkers({ current: labels.useCurrent, incoming: labels.useIncoming, both: labels.useBoth }),
+          comments ? commentGutter(labels.editComment, line => commentOnLine(line)) : [],
           basicSetup, gitGutter(labels.revertChange, () => file.getSnapshot().readOnly), rainbowBrackets(), appearance.of(readAppearance()), indentation.of(indentExtension(currentIndent)), guides.of(readGuides(currentIndent)), language.of([]),
           snapshot.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
           service && !snapshot.readOnly ? projectLanguageFeatures(service, file) : [],
@@ -456,8 +520,52 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     };
   }, [api, file, name, root, snapshot.loaded, snapshot.readOnly, service]);
 
+  // GH2: 保存とコミットのたびに読み直す。編集中の行は、読み直すまで「未保存」と表示する
   useEffect(() => {
-    if (!service || !snapshot.loaded) return;
+    if (!blameOn || !snapshot.loaded) return;
+    let disposed = false;
+    const load = async () => {
+      try {
+        const [disk, blame] = await Promise.all([
+          invoke<{ content: string }>('fs_read_file', { path: file.path }),
+          invoke<Blame>('git_blame', { filePath: file.path }),
+        ]);
+        if (!disposed) view.current?.dispatch({ effects: blameSlot.current.reconfigure(blameGutter(
+          blame, disk.content.replace(/^\uFEFF/, ''), { unsaved: labels.blameUnsaved, uncommitted: labels.blameUncommitted }, hash => showCommit?.(hash),
+        )) });
+      } catch (error) {
+        if (disposed) return;
+        setLanguageMessage(errorMessage(error));
+        setBlameOn(false);
+      }
+    };
+    void load();
+    const subscription = listen<string>('git:changed', ({ payload }) => { if (payload === root) void load(); });
+    void subscription.catch(() => undefined);
+    return () => {
+      disposed = true;
+      void subscription.then(stop => stop()).catch(() => undefined);
+      view.current?.dispatch({ effects: blameSlot.current.reconfigure([]) });
+    };
+  }, [blameOn, file, root, snapshot.loaded, snapshot.readOnly, snapshot.dirty, service]);
+
+  useEffect(() => {
+    if (!comments || !snapshot.loaded) return;
+    const update = () => view.current?.dispatch({ effects: setCommentLinesEffect.of(new Set(comments.getSnapshot()
+      .filter(item => !item.sent && item.relativePath === commentPath).map(item => item.line))) });
+    update();
+    return comments.subscribe(update);
+  }, [comments, commentPath, snapshot.loaded, snapshot.readOnly]);
+
+  useEffect(() => {
+    const editor = view.current;
+    if (!server || !snapshot.loaded || !editor) return;
+    editor.dispatch(setDiagnostics(editor.state, server.live
+      ? server.diagnosticsFor(file.path, editor.state.doc.toString()) : syntaxDiagnostics(editor)));
+  }, [file, server, revision, snapshot.loaded]);
+
+  useEffect(() => {
+    if (!service || server || !snapshot.loaded) return;
     let cancelled = false;
     if (typeDiagnostics.current.length && view.current) {
       view.current.dispatch(setDiagnostics(view.current.state, syntaxDiagnostics(view.current)));
@@ -552,7 +660,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
     {analysisError && <p className="notice" role="status">TypeScript analysis: {analysisError}</p>}
     {analysis?.limited && <p className="notice">TypeScript analysis is using a partial workspace snapshot.</p>}
     {snapshot.readOnly && <p className="notice" role="status">
-      {labels.largeFileReadOnly} ({(snapshot.totalBytes / (1024 * 1024)).toFixed(2)} MiB)
+      {snapshot.truncated ? `${labels.largeFileReadOnly} (${(snapshot.totalBytes / (1024 * 1024)).toFixed(2)} MiB)` : labels.outsideFolderReadOnly}
     </p>}
     {snapshot.hotExitSkipped && !snapshot.readOnly && <p className="notice" role="status">
       {labels.hotExitSkippedWarning}
@@ -570,20 +678,21 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           </button>
         </div>}
         {showToolbar && service && <div className="editor-language-actions">
-          <button onClick={() => void performLanguageAction('format')}>{labels.formatDocument}</button>
+          <button disabled={!service.supports('format')} title={languageItem('format', labels.formatDocument).label}
+            onClick={() => void performLanguageAction('format')}>{labels.formatDocument}</button>
           <select aria-label={labels.symbolActions} value="" onChange={event => {
             if (event.target.value === 'rename') startRename();
             if (event.target.value === 'quickfix') void requestQuickFixes();
             if (event.target.value === 'references' || event.target.value === 'definition') void performLanguageAction(event.target.value);
           }}>
             <option value="" disabled>{labels.symbolActions}</option>
-            <option value="quickfix">{labels.quickFix}</option>
-            <option value="definition">{labels.goToDefinition}</option>
-            <option value="references">{labels.findReferences}</option>
-            <option value="rename">{labels.renameSymbol}</option>
+            <option value="quickfix" {...languageItem('codeFixes', labels.quickFix)}>{languageItem('codeFixes', labels.quickFix).label}</option>
+            <option value="definition" {...languageItem('definition', labels.goToDefinition)}>{languageItem('definition', labels.goToDefinition).label}</option>
+            <option value="references" {...languageItem('references', labels.findReferences)}>{languageItem('references', labels.findReferences).label}</option>
+            <option value="rename" {...languageItem('rename', labels.renameSymbol)}>{languageItem('rename', labels.renameSymbol).label}</option>
           </select>
         </div>}
-        {showToolbar && service && <select className="editor-symbols" aria-label={labels.goToSymbol} value=""
+        {showToolbar && service && !server && <select className="editor-symbols" aria-label={labels.goToSymbol} value=""
           disabled={!analysis?.symbols.length} onChange={event => goToSymbol(Number(event.target.value))}>
           <option value="" disabled>{labels.goToSymbol}</option>
           {analysis?.symbols.map((symbol, index) => <option value={index} key={index}>{symbol.name}</option>)}
@@ -623,10 +732,6 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
           const selection = editor.state.selection.main;
           const settings = getSettings();
           const lineNumber = editor.state.doc.lineAt(selection.head).number;
-          const normalizedRoot = root?.replace(/[/\\]+$/, '');
-          const relativePath = normalizedRoot && (file.path.startsWith(normalizedRoot + '/') || file.path.startsWith(normalizedRoot + '\\'))
-            ? file.path.slice(normalizedRoot.length + 1)
-            : file.path;
           const revealLabel = /Mac/.test(navigator.platform)
             ? labels.revealInFinder
             : /Windows/.test(navigator.userAgent)
@@ -640,17 +745,24 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
             ...(openDiff ? [{ id: 'show-git-changes', label: labels.showGitChanges, shortcut: keyFor('diff'), run: openDiff }] : []),
             ...(service ? [
               { type: 'separator' as const, id: 'sep-language' },
-              { id: 'go-to-definition', label: labels.goToDefinition, shortcut: keyFor('go-to-definition'), run: () => void performLanguageAction('definition') },
-              { id: 'find-references', label: labels.findReferences, shortcut: keyFor('find-references'), run: () => void performLanguageAction('references') },
-              { id: 'rename-symbol', label: `${labels.renameSymbol}…`, shortcut: keyFor('rename-symbol'), run: startRename },
-              { id: 'quick-fix', label: labels.quickFix, shortcut: keyFor('quick-fix'), run: () => void requestQuickFixes() },
-              { id: 'format-document', label: labels.formatDocument, shortcut: keyFor('format-document'), run: () => void performLanguageAction('format') },
+              { id: 'go-to-definition', ...languageItem('definition', labels.goToDefinition), shortcut: keyFor('go-to-definition'), run: () => void performLanguageAction('definition') },
+              { id: 'find-references', ...languageItem('references', labels.findReferences), shortcut: keyFor('find-references'), run: () => void performLanguageAction('references') },
+              { id: 'rename-symbol', ...languageItem('rename', `${labels.renameSymbol}…`), shortcut: keyFor('rename-symbol'), run: startRename },
+              { id: 'quick-fix', ...languageItem('codeFixes', labels.quickFix), shortcut: keyFor('quick-fix'), run: () => void requestQuickFixes() },
+              { id: 'format-document', ...languageItem('format', labels.formatDocument), shortcut: keyFor('format-document'), run: () => void performLanguageAction('format') },
               // GU3: the symbol list is only in the toolbar, so offer it here while the toolbar is hidden.
               ...(!showToolbar && analysis?.symbols.length ? [{
                 type: 'submenu' as const, id: 'go-to-symbol', label: labels.goToSymbol,
                 items: analysis.symbols.map((symbol, index) => ({ id: `go-to-symbol-${index}`, label: symbol.name, run: () => goToSymbol(index) })),
               }] : []),
             ] : []),
+            ...(showCommit ? [
+              { id: 'file-history', label: labels['file-history'], shortcut: keyFor('file-history'), run: () => openHistory?.() },
+              { id: 'toggle-blame', label: labels['toggle-blame'], shortcut: keyFor('toggle-blame'), checked: blameOn, run: () => setBlameOn(!blameOn) },
+            ] : []),
+            { type: 'separator', id: 'sep-agent' },
+            { id: 'send-to-terminal', label: `${labels.sendToTerminal}…`, shortcut: keyFor('send-to-terminal'), run: sendSelection },
+            ...(comments ? [{ id: 'add-comment', label: `${labels['add-comment']}…`, shortcut: keyFor('add-comment'), run: () => commentOnLine() }] : []),
             { type: 'separator', id: 'sep-edit' },
             { id: 'undo', label: labels.undo, disabled: undoDepth(editor.state) === 0, run: () => { undo(editor); editor.focus(); } },
             { id: 'redo', label: labels.redo, disabled: redoDepth(editor.state) === 0, run: () => { redo(editor); editor.focus(); } },

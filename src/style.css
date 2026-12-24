@@ -1027,3 +1027,52 @@ html, body { overflow: hidden; }
 .search-file-group summary:hover { background: var(--raised); }
 .search-file-group summary span { color: var(--muted); font-size: 11px; flex: none; }
 .search-file-group ol { list-style: none; margin: 2px 0 0; padding: 0 0 0 10px; }
+
+.send-dialog { width: min(680px, 92vw); }
+.send-dialog form { display: grid; gap: 10px; }
+.send-dialog h2 { margin: 0; font-size: 14px; }
+.send-dialog select, .send-dialog textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: inherit; background: var(--canvas); }
+.send-dialog textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12px; font-weight: 400; }
+.send-dialog p { margin: 0; }
+.comment-quote { margin: 0; padding: 6px 8px; border-left: 3px solid var(--line); overflow-x: auto; color: var(--muted); font-size: 12px; }
+.comment-list { list-style: none; margin: 0; padding: 0; overflow: auto; }
+.comment-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.comment-row > button { flex: none; }
+.comment-source { display: flex; gap: 10px; max-width: 100%; padding: 2px 8px; text-align: left; }
+.comment-source span { min-width: 0; overflow: hidden; color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.comment-row > div { flex: 1; min-width: 0; }
+.comment-row p { margin: 2px 8px 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-row > input { margin-top: 8px; }
+.comment-row[data-sent="true"] > div { opacity: .7; }
+.cm-comment-gutter { width: 8px; }
+.cm-comment-marker { display: block; width: 6px; height: 6px; margin: .45em auto 0; border-radius: 50%; background: var(--accent, #60a5fa); cursor: pointer; }
+.terminal-details .terminal-ports button { padding: 0 2px; color: inherit; font-size: inherit; text-decoration: underline dotted; cursor: pointer; }
+.terminal-details .terminal-ports span { margin-left: 8px; }
+.settings-language-server { display: grid; gap: 6px; }
+
+.branch-dialog .branch-list { list-style: none; margin: 8px 0; padding: 0; max-height: 40dvh; overflow: auto; }
+.branch-list button { display: flex; justify-content: space-between; width: 100%; padding: 6px 8px; text-align: left; overflow-wrap: anywhere; }
+.git-message { max-height: 24dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.branch-dialog .dialog-actions { flex-wrap: wrap; }
+.history-view { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.history-list, .history-files { list-style: none; margin: 0; padding: 0; overflow: auto; }
+.history-list { flex: 1 1 40%; min-height: 80px; border-bottom: 1px solid var(--line); }
+.history-files { max-height: 30%; flex: none; }
+.history-list button, .history-files button { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 3px 10px; text-align: left; font-size: 12px; }
+.history-list strong { flex: 1; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.history-list span, .history-list time, .history-list code { flex: none; color: var(--muted); }
+.history-list span { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-view button[data-selected="true"] { background: var(--accent-bg); }
+.history-commit { display: flex; flex: 2 1 60%; flex-direction: column; min-height: 0; overflow: auto; }
+.history-commit > p { margin: 8px 10px 4px; font-size: 12px; }
+.history-message { flex: none; max-height: 120px; margin: 0 10px 8px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+.diff-conflict { flex: none; color: #f87171; font-size: 11px; font-weight: 600; }
+.cm-blame-gutter { max-width: 240px; overflow: hidden; border-right: 1px solid var(--line); }
+.cm-blame-marker { display: block; max-width: 230px; padding: 0 8px 0 4px; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.cm-blame-marker[data-hash] { cursor: pointer; }
+.cm-conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 8px; }
+.cm-conflict-actions button { padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); color: inherit; font-size: 11px; cursor: pointer; }
+.cm-line.cm-conflict-marker { background: rgba(148, 163, 184, .22); }
+.cm-line.cm-conflict-current { background: rgba(74, 222, 128, .13); }
+.cm-line.cm-conflict-incoming { background: rgba(96, 165, 250, .15); }
+.history-files .git-badge { flex: none; margin-left: 0; }

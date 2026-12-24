@@ -35,8 +35,11 @@ import {
   type AppCommandId,
   type CommandCategory,
 } from '../../services/keybindingService';
+import { serverLanguageNames, serverLanguages, type ServerLanguage } from '../../services/languageServer';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import { InstallSkillDialog } from './InstallSkillDialog';
+
+type TrustedServer = { path: string; language: ServerLanguage; program: string };
 
 export function SettingsTab() {
   const labels = useDisplayLanguage();
@@ -63,6 +66,7 @@ export function SettingsTab() {
   const [terminalPaneShortcuts, setTerminalPaneShortcuts] = useState(initial.terminalPaneShortcuts);
   const [terminalControlEnabled, setTerminalControlEnabled] = useState(initial.terminalControlEnabled);
   const [restoreWindows, setRestoreWindows] = useState(initial.restoreWindows);
+  const [languageServers, setLanguageServers] = useState(initial.languageServers);
   const [json, setJson] = useState(() => JSON.stringify({
     ...initial,
     shortcuts: exportShortcutOverrides(/Mac/.test(navigator.platform)),
@@ -72,6 +76,7 @@ export function SettingsTab() {
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
   const [trustedFolders, setTrustedFolders] = useState<string[]>([]);
+  const [trustedServers, setTrustedServers] = useState<TrustedServer[]>([]);
   const [capturingShortcut, setCapturingShortcut] = useState<AppCommandId>();
   const [shortcutFilter, setShortcutFilter] = useState('');
   const [shortcutCategory, setShortcutCategory] = useState<'all' | CommandCategory>('all');
@@ -91,6 +96,7 @@ export function SettingsTab() {
   useEffect(() => {
     if (!window.__TAURI__) return;
     void invoke<string[]>('git_list_trusted').then(setTrustedFolders).catch(() => undefined);
+    void invoke<TrustedServer[]>('lsp_list_trusted').then(setTrustedServers).catch(() => undefined);
   }, []);
 
   const query = filter.trim().toLowerCase();
@@ -107,6 +113,8 @@ export function SettingsTab() {
     labels.terminalFontFamily, labels.shell, labels.terminalPaneShortcuts, labels.terminalControlEnabled,
     'terminal', 'font', 'scrollback', 'shell', 'shortcut', 'theme', 'wsctl', 'control',
   );
+
+  const showLanguageServers = matches(labels.languageServersSection, 'language server', 'lsp', 'rust', 'python', 'rust-analyzer', 'pyright');
 
   function syncFromCurrent() {
     const current = getSettings();
@@ -132,6 +140,7 @@ export function SettingsTab() {
     setTerminalPaneShortcuts(current.terminalPaneShortcuts);
     setTerminalControlEnabled(current.terminalControlEnabled);
     setRestoreWindows(current.restoreWindows);
+    setLanguageServers(current.languageServers);
     const mac = /Mac/.test(navigator.platform);
     setJson(JSON.stringify({ ...current, shortcuts: exportShortcutOverrides(mac) }, null, 2));
   }
@@ -194,6 +203,7 @@ export function SettingsTab() {
                   terminalPaneShortcuts,
                   terminalControlEnabled,
                   restoreWindows,
+                  languageServers,
                 } satisfies Settings);
               }
               syncFromCurrent();
@@ -397,6 +407,25 @@ export function SettingsTab() {
                   <span>{labels.terminalControlEnabled}</span>
                 </label>
               </fieldset>}
+
+              {showLanguageServers && <fieldset className="settings-group">
+                <legend>{labels.languageServersSection}</legend>
+                <p className="settings-status">{labels.languageServersNotice}</p>
+                {serverLanguages.map(id => {
+                  const update = (patch: Partial<typeof languageServers.rust>) =>
+                    setLanguageServers(current => ({ ...current, [id]: { ...current[id], ...patch } }));
+                  return <div key={id} className="settings-language-server">
+                    <label className="settings-checkbox">
+                      <input type="checkbox" checked={languageServers[id].enabled} onChange={event => update({ enabled: event.target.checked })} />
+                      <span>{serverLanguageNames[id]}</span>
+                    </label>
+                    <label>
+                      <span>{serverLanguageNames[id]}: {labels.languageServerPath}</span>
+                      <input value={languageServers[id].path} placeholder={labels.languageServerDetect} onChange={event => update({ path: event.target.value })} />
+                    </label>
+                  </div>;
+                })}
+              </fieldset>}
             </>
           ) : (
             <label className="settings-json-field">
@@ -409,6 +438,7 @@ export function SettingsTab() {
         {window.__TAURI__ && (
           <section className="settings-group" aria-label={labels.trustedFoldersSection}>
             <h3>{labels.trustedFoldersSection}</h3>
+            <h4>Git</h4>
             {trustedFolders.length === 0 ? (
               <p className="settings-status">{labels.noTrustedFolders}</p>
             ) : (
@@ -421,6 +451,26 @@ export function SettingsTab() {
                       className="button-secondary"
                       onClick={() => void invoke<string[]>('git_revoke_trust', { path: folder })
                         .then(setTrustedFolders, err => setError(errorMessage(err)))}
+                    >
+                      {labels.revokeTrust}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h4>{labels.languageServersSection}</h4>
+            {trustedServers.length === 0 ? (
+              <p className="settings-status">{labels.noTrustedFolders}</p>
+            ) : (
+              <ul className="settings-trusted-list">
+                {trustedServers.map(({ path, language: id, program }) => (
+                  <li key={`${id}:${path}`}>
+                    <code title={`${path}\n${program}`}>{serverLanguageNames[id]}: {path}</code>
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      onClick={() => void invoke<TrustedServer[]>('lsp_revoke_trust', { path, language: id })
+                        .then(setTrustedServers, err => setError(errorMessage(err)))}
                     >
                       {labels.revokeTrust}
                     </button>

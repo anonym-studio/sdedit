@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { EditorDocument } from '../../services/editorDocument';
-import type { WorkspaceLanguageService } from '../../services/languageService';
+import type { EditorLanguageService } from '../../services/languageService';
 import type { RenamePlan } from '../../services/languageProtocol';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { errorMessage } from '../../services/tauriBridge';
@@ -8,7 +8,7 @@ import { errorMessage } from '../../services/tauriBridge';
 export function RenameSymbol({ file, target, service, apply, onClose }: {
   file: EditorDocument;
   target: { position: number; content: string };
-  service: WorkspaceLanguageService;
+  service: EditorLanguageService;
   apply(plan: RenamePlan, revision: number): Promise<void>;
   onClose(): void;
 }) {

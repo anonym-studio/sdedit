@@ -3,11 +3,16 @@ import { adjacentTabIndex, ariaShortcut, ariaShortcuts, canHandleKey, formatShor
 import { getDisplayLanguage, useDisplayLanguage } from '../../services/displayLanguage';
 import { clearEditorConfigCache } from '../../services/editorConfig';
 import { NavigationHistory } from '../../services/navigationHistory';
-import { getSettings } from '../../services/settings';
+import { getSettings, subscribeSettings } from '../../services/settings';
+import { CommentStore } from '../../services/agentComments';
+import { sendRequestEvent, type SendRequest } from '../../services/agentMessage';
+import { CommentDialog, SendDialog, commentRequestEvent, type CommentDraft } from './AgentDialogs';
+import { BranchDialog } from './BranchDialog';
+import type { ProblemSource } from './ProblemsTab';
 import type { MarkdownTarget } from '../../services/markdownLinks';
 import { invoke, listen } from '../../services/tauriBridge';
 import { ChangeSet } from '@codemirror/state';
-import { BellRing, ListTree, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Plus, Search, Settings2, SquareTerminal } from 'lucide-react';
+import { BellRing, ListTree, MessageSquareText, CircleAlert, ChevronDown, FileDiff, FileText, FolderOpen, Maximize2, Minimize2, PanelsTopLeft, Plus, Search, Settings2, SquareTerminal } from 'lucide-react';
 import { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type MouseEvent, type Ref } from 'react';
 import {
   DockviewDefaultTab, DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent,
@@ -32,9 +37,10 @@ import {
   reorderWorksets,
   WorksetVisibility,
 } from '../../services/worksetModel';
-import { WorkspaceLanguageService } from '../../services/languageService';
+import { WorkspaceLanguageService, type EditorLanguageService } from '../../services/languageService';
 import { clearActiveEditorStatus } from '../../services/statusBarStore';
 import { updateWorkspaceMenuContext } from '../../services/menuStateStore';
+import { LanguageServerHub, serverLanguage, serverLanguageNames } from '../../services/languageServer';
 import { isTypeScriptOrJavaScript } from '../../services/languageProtocol';
 import { affectsLanguageProject } from '../../services/workspaceChanges';
 import { EditorDocument } from '../../services/editorDocument';
@@ -61,6 +67,7 @@ export type WorkspaceHandle = {
   recentFiles(): Array<{ name: string; path: string; relativePath: string }>;
   persistLayout(): void;
   runMenuAction(action: string): void;
+  showFileHistory(path: string): void;
 };
 
 function usePinned({ api, containerApi }: IDockviewPanelHeaderProps) {
@@ -179,11 +186,12 @@ const components = {
   diff: deferredPanel(async () => (await import('./DiffTab')).DiffTab),
   problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab),
   output: deferredPanel(async () => (await import('./OutputTab')).OutputTab),
+  comments: deferredPanel(async () => (await import('./CommentsTab')).CommentsTab),
   terminals: deferredPanel(async () => (await import('./TerminalStatusTab')).TerminalStatusTab),
   settings: deferredPanel(async () => (await import('./SettingsTab')).SettingsTab),
 };
 
-const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output' };
+const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output', comments: 'Comments' };
 
 /** ツールのタブは表示言語の名前、ほかは既定の名前 */
 const tabTitle = (kind: keyof typeof titles) => toolTabTitle(kind, getDisplayLanguage()) ?? titles[kind];
@@ -287,6 +295,20 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
   const statusList = useSyncExternalStore(terminalStatuses.subscribe, terminalStatuses.getSnapshot);
   const output = useMemo(() => new WorkspaceOutput(), []);
   const history = useMemo(() => new NavigationHistory(), [root]);
+  const comments = useMemo(() => root ? new CommentStore(root) : undefined, [root]);
+  const [sendRequest, setSendRequest] = useState<SendRequest>();
+  const [branchesOpen, setBranchesOpen] = useState(false);
+  const [commentDraft, setCommentDraft] = useState<CommentDraft>();
+  useEffect(() => {
+    const onSend = (event: Event) => setSendRequest((event as CustomEvent<SendRequest>).detail);
+    const onComment = (event: Event) => setCommentDraft((event as CustomEvent<CommentDraft>).detail);
+    window.addEventListener(sendRequestEvent, onSend);
+    window.addEventListener(commentRequestEvent, onComment);
+    return () => {
+      window.removeEventListener(sendRequestEvent, onSend);
+      window.removeEventListener(commentRequestEvent, onComment);
+    };
+  }, []);
   useEffect(() => {
     if (root) output.append('system', 'System', `Opened workspace: ${root}\n`);
     return () => output.dispose();
@@ -331,6 +353,58 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
   useEffect(() => { editorDocuments.current = () => [...openDocuments()].filter(document => !document.external); }, [apiReadyVersion, worksets]);
   useEffect(() => () => languageService?.dispose(), [languageService]);
 
+  // LS2: 言語サーバー。設定と、開いているファイルをバックエンドに伝える
+  const languageServers = useMemo(() => root ? new LanguageServerHub(root) : undefined, [root]);
+  useEffect(() => {
+    if (!root || !languageServers || !window.__TAURI__) return;
+    let sent = '';
+    const configure = () => {
+      const settings = getSettings().languageServers;
+      if (JSON.stringify(settings) === sent) return;
+      sent = JSON.stringify(settings);
+      void invoke('lsp_configure', { settings }).catch(() => undefined);
+    };
+    configure();
+    const stopSettings = subscribeSettings(configure);
+    const states = new Map<string, string>();
+    const stopStatus = languageServers.subscribe(() => {
+      for (const service of Object.values(languageServers.services)) {
+        const { state, program, message } = service.status;
+        if (states.get(service.language) === state) continue;
+        states.set(service.language, state);
+        if (state === 'stopped' && !program) continue;
+        const labels = getDisplayLanguage();
+        const remedy = state === 'unavailable' ? labels[`server-install-${service.language}`]
+          : state === 'untrusted' ? labels.languageServerAllow : undefined;
+        output.append('language-servers', labels.languageServersSection,
+          [`${serverLanguageNames[service.language]}: ${labels[`server-${state}`]}`, program, message, remedy].filter(Boolean).join(' — ') + '\n');
+      }
+    });
+    const disconnect = languageServers.connect(root, (language, text) =>
+      output.append('language-servers', getDisplayLanguage().languageServersSection, `${serverLanguageNames[language]}: ${text}\n`));
+    return () => { stopSettings(); stopStatus(); disconnect(); };
+  }, [root, languageServers]);
+  const syncLanguageServers = () => { if (window.__TAURI__) languageServers?.setDocuments(openDocuments()); };
+  useEffect(syncLanguageServers, [apiReadyVersion, badgeTick, worksets, languageServers]);
+  const problemSource = useMemo<ProblemSource | undefined>(() => languageService && languageServers && {
+    subscribe: listener => {
+      const stops = [languageService.subscribe(listener), languageServers.subscribe(listener)];
+      return () => { for (const stop of stops) stop(); };
+    },
+    getRevision: () => languageService.getRevision() + languageServers.getAnalysisRevision(),
+    problems: async () => {
+      const servers = languageServers.problems();
+      try {
+        const own = await languageService.problems();
+        return { problems: [...own.problems.map(problem => ({ language: 'TS/JS', ...problem })), ...servers], limited: own.limited };
+      } catch (error) {
+        if (!servers.length) throw error;
+        return { problems: servers, limited: true };
+      }
+    },
+    absolutePath: relative => languageService.absolutePath(relative),
+  }, [languageService, languageServers]);
+
   useEffect(() => {
     const docs = [...openDocuments()];
     const unsubs = docs.map(doc => doc.subscribe(() => setBadgeTick(n => n + 1)));
@@ -370,7 +444,8 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
       hasPanel: Boolean(activePanel),
       hasEditor: isEditor,
       hasActiveFile: Boolean(activeFilePath),
-      hasLanguageService: Boolean(isEditor && languageService && isTypeScriptOrJavaScript(activeName)),
+      hasLanguageService: Boolean(isEditor && !activePanel?.params?.external && languageService
+        && (isTypeScriptOrJavaScript(activeName) || serverLanguage(activeName))),
       hasTerminal: activePanel?.view.contentComponent === 'terminal',
       canCloseWorkset: worksets.length > 1,
     });
@@ -429,8 +504,13 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
       case 'terminals': return { statuses: terminalStatuses, focusTerminal };
       case 'search': return { openMatch, openMatchToSide, applyReplacements: (files: RenamePlan['files']) => applyWorkspaceEdits(files, languageService?.getRevision()) };
       case 'diff': return { root, openSource: openMatch };
-      case 'problems': return { service: languageService, openSource: openMatch, openSourceToSide: openMatchToSide };
+      case 'problems': return { service: problemSource, openSource: openMatch, openSourceToSide: openMatchToSide };
       case 'output': return { output };
+      case 'comments': return {
+        root, store: comments, openSource: openMatch,
+        absolutePath: (relative: string) => languageService?.absolutePath(relative) ?? relative,
+        openContent: (path: string) => [...openDocuments()].find(document => document.path === path && document.getSnapshot().loaded)?.getSnapshot().content,
+      };
     }
   }
 
@@ -444,11 +524,15 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     const external = document.external;
     return {
       path: file.path, name: file.name, root: external ? undefined : root, file: document, preview, location,
-      languageService: external ? undefined : languageService, external,
+      languageService: external ? undefined : isTypeScriptOrJavaScript(file.name) ? languageService : languageServers?.forFile(file.name), external,
+      comments: external ? undefined : comments,
+      showCommit: root && !external ? (hash: string) => showHistory({ hash }) : undefined,
+      openHistory: () => showHistory({ path: file.path }),
       openSource: openMatch, worksetVisibility: workset?.visibility, openPath: openMarkdownTarget,
       splitRight: () => split('right'),
       openDiff: root && !external ? () => addTab('diff') : undefined,
-      applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision),
+      applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision,
+        serverLanguage(file.name) ? languageServers?.forFile(file.name) : languageService),
     };
   }
 
@@ -791,8 +875,8 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     return true;
   }
 
-  function openMatch({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
-    openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath }, false, { line, column });
+  function openMatch({ path, relativePath, line, column, external }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'> & { external?: boolean }) {
+    openFile({ path, name: relativePath.split(/[/\\]/).at(-1) ?? relativePath, external }, false, { line, column });
   }
 
   function openMatchToSide({ path, relativePath, line, column }: Pick<SearchMatch, 'path' | 'relativePath' | 'line' | 'column'>) {
@@ -864,14 +948,14 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     return newPanel;
   }
 
-  async function applyWorkspaceEdits(files: RenamePlan['files'], revision?: number) {
+  async function applyWorkspaceEdits(files: RenamePlan['files'], revision?: number, service: EditorLanguageService | undefined = languageService) {
     const currentApi = activeApi();
-    if (!currentApi || !languageService || languageService.getRevision() !== revision) {
+    if (!currentApi || !service || service.getRevision() !== revision) {
       throw new Error('The project changed. Preview the edits again.');
     }
     const byPath = new Map([...openDocuments()].map(document => [document.path, document]));
     const edits = await Promise.all(files.map(async file => {
-      const path = languageService.absolutePath(file.relativePath);
+      const path = service.absolutePath(file.relativePath);
       if (!root || !workspacePathContains(root, path)) throw new Error('An edit targets a file outside the workspace.');
       const document = byPath.get(path) ?? new EditorDocument(path);
       await document.ready;
@@ -882,13 +966,13 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     }));
 
     const current = new Map([...openDocuments()].map(document => [document.path, document]));
-    if (languageService.getRevision() !== revision || edits.some(({ file, document }) =>
+    if (service.getRevision() !== revision || edits.some(({ file, document }) =>
       current.get(document.path) !== byPath.get(document.path) || !document.canApply(file.expected))) {
       throw new Error('The project changed. Preview the edits again.');
     }
 
     for (const { document, changes } of edits) document.applyChanges(changes);
-    languageService.changed();
+    service.changed();
     const origin = currentApi.activePanel;
     for (const { file, document } of edits) {
       const owner = findPanelOwner(panel => panel.params?.file === document);
@@ -959,7 +1043,10 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
           panel.api.setTitle(file.getSnapshot().dirty ? `● ${nextName}` : nextName);
         }
       }
-      if (renamedDocuments.size) persistLayout();
+      if (renamedDocuments.size) {
+        syncLanguageServers();
+        persistLayout();
+      }
     },
     dirtyFilesUnder(targetPath) {
       const names: string[] = [];
@@ -1020,7 +1107,16 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     },
     persistLayout,
     runMenuAction,
+    showFileHistory: path => showHistory({ path }),
   }), [apiReadyVersion, activeWorksetId, worksets]);
+
+  // GH1: 履歴を、ファイルまたはコミットを指定して開く
+  function showHistory(target: { path?: string; hash?: string }) {
+    addTab('diff');
+    const relativePath = target.path && root ? target.path.slice(root.replace(/[/\\]+$/, '').length + 1) : undefined;
+    activeApi()?.panels.find(panel => panel.view.contentComponent === 'diff')
+      ?.api.updateParameters({ history: { ...target, relativePath, seq: ++nextId.current } });
+  }
 
   function split(direction: Direction, panel = api?.activePanel) {
     if (!api || !panel) return;
@@ -1194,6 +1290,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
         { id: 'copy-path', label: labels.copyAbsolutePath, run: () => void copyText(filePath).catch(() => undefined) },
         { id: 'copy-relative-path', label: labels.copyRelativePath, run: () => void copyText(relativeToRoot(filePath)).catch(() => undefined) },
         { id: 'reveal-in-os', label: revealLabel, run: () => void invoke('fs_reveal_in_os', { path: filePath }).catch(() => undefined) },
+        ...(root && workspacePathContains(root, filePath) ? [{ id: 'file-history', label: labels['file-history'], run: () => showHistory({ path: filePath }) }] : []),
         ...(onRevealInExplorer ? [{ id: 'reveal-in-explorer', label: labels.revealInExplorerTree, run: () => onRevealInExplorer(filePath) }] : []),
       ] : []),
       { type: 'separator', id: 'sep-tab-close' },
@@ -1321,6 +1418,12 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
       case 'workset-close': void closeWorkset(); break;
       case 'zoom-pane': toggleMaximize(); break;
       case 'next-attention': nextAttention(); break;
+      case 'git-branches': if (root) setBranchesOpen(true); break;
+      case 'file-history': {
+        const historyPath: string | undefined = panel?.params?.file?.path;
+        if (root && historyPath && workspacePathContains(root, historyPath)) showHistory({ path: historyPath });
+        break;
+      }
       case 'terminal-status': if (root) addTab('terminals'); break;
       case 'settings': addTab('settings'); break;
       case 'find':
@@ -1332,11 +1435,14 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
       case 'terminal-find':
       case 'rename-terminal':
       case 'clear-scrollback':
+      case 'send-to-terminal':
+      case 'add-comment':
+      case 'toggle-blame':
         if (panel) {
           window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: panel.id, action } }));
         }
         break;
-      case 'terminal': case 'search': case 'diff': case 'problems': case 'output':
+      case 'terminal': case 'search': case 'diff': case 'problems': case 'output': case 'comments':
         if (root) addTab(action);
         break;
     }
@@ -1470,6 +1576,8 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
             onClick={() => addTab('problems')}><CircleAlert aria-hidden="true" /></button>
           <button className="icon-button" title={shortcutTooltip(labels.output, 'output', mac)} aria-label={labels.output} aria-keyshortcuts={ariaShortcut('output', mac)} disabled={!api}
             onClick={() => addTab('output')}><ListTree aria-hidden="true" /></button>
+          <button className="icon-button" title={shortcutTooltip(labels.comments, 'comments', mac)} aria-label={labels.comments} aria-keyshortcuts={ariaShortcut('comments', mac)} disabled={!api}
+            onClick={() => addTab('comments')}><MessageSquareText aria-hidden="true" /></button>
           <button className="icon-button attention-button" title={shortcutTooltip(labels['next-attention'], 'next-attention', mac)} aria-label={labels['next-attention']} aria-keyshortcuts={ariaShortcut('next-attention', mac)}
             data-unread={unread.size > 0} disabled={!unread.size} onClick={nextAttention}>
             <BellRing aria-hidden="true" />
@@ -1646,6 +1754,14 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
           </section>
         )}
       </div>
+      {sendRequest && <SendDialog request={sendRequest} statuses={terminalStatuses} onClose={() => setSendRequest(undefined)}
+        onSent={panelId => {
+          if (sendRequest.comments) comments?.markSent(sendRequest.comments);
+          setSendRequest(undefined);
+          focusTerminal(panelId);
+        }} />}
+      {branchesOpen && <BranchDialog output={output} openChanges={() => addTab('diff')} onClose={() => setBranchesOpen(false)} />}
+      {commentDraft && comments && <CommentDialog draft={commentDraft} store={comments} onClose={() => setCommentDraft(undefined)} />}
       {tabContext && <ContextMenu menu={tabContext} dismiss={() => setTabContext(undefined)} />}
       {switcherOpen && (() => {
         const words = switcherQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);

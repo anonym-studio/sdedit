@@ -231,3 +231,23 @@ export function computeGutterHunks(baseText: string, currentText: string, maxLin
   }
   return hunks;
 }
+
+/** 統合形式の差分を、変更後の行番号と種類に分ける */
+export function diffLines(patch: string) {
+  let line: number | undefined;
+  let remaining = 0;
+  return patch.split('\n').map(text => {
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(text);
+    if (hunk) {
+      line = Number(hunk[1]);
+      remaining = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      return { text, kind: 'hunk' };
+    }
+    if (line !== undefined && text.startsWith('-')) return { text, kind: 'removed' };
+    if (line !== undefined && remaining > 0 && (text.startsWith('+') || text.startsWith(' '))) {
+      remaining -= 1;
+      return { text, line: line++, kind: text.startsWith('+') ? 'added' : 'context' };
+    }
+    return { text, kind: 'header' };
+  });
+}

@@ -3,6 +3,7 @@
 use crate::commands::pty::OutputFlows;
 use crate::core::{
     external_files::ExternalFiles,
+    lsp::LanguageServers,
     open_request::OpenRequest,
     pty_manager::PtyManager,
     session::{SavedWindow, Session},
@@ -14,12 +15,31 @@ use std::{
     collections::HashSet,
     ops::Deref,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
 };
 use tauri::Manager;
 
 /// 起動時のウィンドウのラベル。`tauri.conf.json` の最初のウィンドウ
 pub(crate) const MAIN_WINDOW: &str = "main";
+
+pub(crate) struct Languages(Arc<LanguageServers>);
+
+impl Default for Languages {
+    fn default() -> Self {
+        Self(LanguageServers::new())
+    }
+}
+
+impl Deref for Languages {
+    type Target = Arc<LanguageServers>;
+
+    fn deref(&self) -> &Arc<LanguageServers> {
+        &self.0
+    }
+}
 
 /// 1つのウィンドウが持つ状態。ほかのウィンドウの端末、ファイル、権限には触れない
 #[derive(Default)]
@@ -28,10 +48,14 @@ pub(crate) struct Workspace {
     pub(crate) watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// Git の実行を許可しているフォルダー
     pub(crate) git_trust: Mutex<Option<PathBuf>>,
+    /// 実行中の fetch、pull、push を中止する合図（GS1）
+    pub(crate) git_sync: Mutex<Option<Arc<AtomicBool>>>,
     #[cfg(any(unix, windows))]
     pub(crate) control: Mutex<Option<crate::core::control_server::ControlServer>>,
     /// 開いているフォルダーの外で、読み書きを許可しているファイル（CL3）
     pub(crate) external: Mutex<ExternalFiles>,
+    /// 言語サーバー（LS2）
+    pub(crate) languages: Languages,
     pub(crate) ptys: PtyManager,
     pub(crate) flows: OutputFlows,
     pub(crate) terminals: TerminalControl,
@@ -55,8 +79,18 @@ impl Workspace {
         })
     }
 
-    /// 端末と監視を終了する
+    /// 実行中の Git のネットワーク操作を中止する
+    pub(crate) fn cancel_git_sync(&self) {
+        if let Ok(sync) = self.git_sync.lock() {
+            if let Some(cancel) = sync.as_ref() {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// 端末、監視、言語サーバーを終了する
     pub(crate) fn shutdown(&self) {
+        self.cancel_git_sync();
         self.flows.cancel_all();
         self.ptys.kill_all();
         self.terminals.clear_sessions();
@@ -67,6 +101,7 @@ impl Workspace {
         if let Ok(mut watcher) = self.watcher.lock() {
             watcher.take();
         }
+        self.languages.shutdown();
     }
 }
 

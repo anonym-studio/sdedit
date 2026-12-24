@@ -248,6 +248,22 @@ pub fn confirm_git_trust(ja: bool, root: &Path) -> String {
     }
 }
 
+pub fn confirm_language_server(ja: bool, language: &str, program: &Path, root: &Path) -> String {
+    if ja {
+        format!(
+            "このフォルダーで {language} の言語サーバーを実行し、記憶しますか？言語サーバーは、プロジェクトのコード（ビルドスクリプト、マクロ、設定された環境など）を実行することがあります。Git の信頼とは別の許可で、設定画面からいつでも取り消せます。\n\n実行ファイル: {}\nフォルダー: {}",
+            program.display(),
+            root.display()
+        )
+    } else {
+        format!(
+            "Run the {language} language server in this folder and remember this choice? A language server can run code from the project, such as build scripts, macros, and configured environments. This is separate from Git trust, and you can revoke it anytime in Settings.\n\nProgram: {}\nFolder: {}",
+            program.display(),
+            root.display()
+        )
+    }
+}
+
 pub fn confirm_git_discard(ja: bool, untracked: bool, path: &Path) -> String {
     if ja {
         let action = if untracked {
@@ -263,6 +279,43 @@ pub fn confirm_git_discard(ja: bool, untracked: bool, path: &Path) -> String {
             "Discard all unstaged changes in this file?"
         };
         format!("{action}\n\n{}", path.display())
+    }
+}
+
+pub fn confirm_branch_switch(ja: bool, name: &str) -> String {
+    if ja {
+        format!("コミットしていない変更があります。変更を残したまま、ブランチを「{name}」に切り替えますか？\n\n実行中の端末とエージェントは停止しません。切り替え後のファイルを扱うことになります。")
+    } else {
+        format!("There are uncommitted changes. Switch to the branch “{name}” and keep them?\n\nRunning terminals and agents are not stopped and will see the files of the new branch.")
+    }
+}
+
+pub fn confirm_push_upstream(ja: bool, branch: &str, remote: &str) -> String {
+    if ja {
+        format!("ブランチ「{branch}」には上流がありません。「{remote}」に同じ名前のブランチを作成して push し、上流に設定しますか？")
+    } else {
+        format!("The branch “{branch}” has no upstream. Push it to a branch of the same name on “{remote}” and set that as the upstream?")
+    }
+}
+
+pub fn confirm_stage_conflicts(ja: bool, files: &[std::path::PathBuf]) -> String {
+    let mut names: Vec<_> = files
+        .iter()
+        .take(5)
+        .map(|path| path.display().to_string())
+        .collect();
+    if files.len() > names.len() {
+        names.push("…".into());
+    }
+    let names = names.join("\n");
+    if ja {
+        format!(
+            "競合の記号（<<<<<<< と >>>>>>>）が残っています。このままステージしますか？\n\n{names}"
+        )
+    } else {
+        format!(
+            "Conflict markers (<<<<<<< and >>>>>>>) are still present. Stage anyway?\n\n{names}"
+        )
     }
 }
 

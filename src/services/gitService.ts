@@ -1,5 +1,15 @@
 export type GitFile = { path: string; relativePath: string; index: string; worktree: string };
-export type GitStatus = { branch: string | null; files: GitFile[] };
+export type GitStatus = {
+  branch: string | null;
+  /** ブランチにいない場合の、短いコミット名 */
+  commit: string | null;
+  operation: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null;
+  files: GitFile[];
+};
+export type GitBranches = { current: string | null; commit: string | null; names: string[]; upstream: string | null; track: string | null };
+export type GitCommit = { hash: string; shortHash: string; subject: string; author: string; date: string; relativePath: string | null };
+export type GitCommitFile = { status: string; relativePath: string; oldPath: string | null };
+export type CommitDetails = { commit: GitCommit; message: string; files: GitCommitFile[]; truncated: boolean };
 export type GitDirBadge = { mark: string; label: string; count: number };
 
 const conflicts = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
@@ -9,6 +19,10 @@ const descriptions: Record<string, string> = {
 const priority: Record<string, number> = {
   '!': 0, M: 1, A: 2, D: 3, R: 4, T: 5, '?': 6,
 };
+
+export function isConflict({ index, worktree }: Pick<GitFile, 'index' | 'worktree'>) {
+  return conflicts.has(index + worktree);
+}
 
 export function gitBadge({ index, worktree }: GitFile) {
   if (conflicts.has(index + worktree)) return { mark: '!', label: 'Git: Conflict' };

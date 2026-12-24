@@ -3,15 +3,17 @@ export type LanguageProject = { files: ProjectFile[]; truncated: boolean };
 export type SymbolLocation = { name: string; line: number; column: number };
 export type TypeDiagnostic = { from: number; to: number; severity: 'error' | 'warning'; message: string };
 export type LanguageResult = { diagnostics: TypeDiagnostic[]; symbols: SymbolLocation[]; limited: boolean };
-export type SourceLocation = { relativePath: string; line: number; column: number };
+/** `external` は開いているフォルダーの外の場所で、`relativePath` は絶対パスになる */
+export type SourceLocation = { relativePath: string; line: number; column: number; external?: boolean };
 export type LanguageEdit = { from: number; to: number; insert: string };
 export type WorkspaceEditFile = { relativePath: string; expected: string; edits: LanguageEdit[] };
 export type RenamePlan = { files: WorkspaceEditFile[]; error?: string };
-export type ProjectProblem = SourceLocation & Pick<TypeDiagnostic, 'severity' | 'message'>;
+export type ProjectProblem = SourceLocation & Pick<TypeDiagnostic, 'severity' | 'message'> & { language?: string };
 export type ProjectProblems = { problems: ProjectProblem[]; limited: boolean };
 export type CompletionEntry = {
   name: string;
   kind: string;
+  detail?: string;
   from?: number;
   to?: number;
   insert?: string;

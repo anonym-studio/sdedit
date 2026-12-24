@@ -107,6 +107,14 @@ pub(crate) fn read(root: &Path, path: &Path) -> Result<FileContent, String> {
     read_text(&resolve(root, path)?).map(|(file, _)| file)
 }
 
+/// 保存を許可していないファイル（LS3）
+pub(crate) fn read_only(root: &Path, path: &Path) -> Result<FileContent, String> {
+    read(root, path).map(|file| FileContent {
+        read_only: true,
+        ..file
+    })
+}
+
 fn existing_file(
     root: &Path,
     path: &Path,

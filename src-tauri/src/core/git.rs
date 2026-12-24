@@ -5,9 +5,15 @@ use std::{
     io::Read,
     path::{Component, Path, PathBuf},
     process::{Command, Output, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
+
+pub(crate) mod branches;
+pub(crate) mod conflicts;
+pub(crate) mod history;
+pub(crate) mod remote;
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -23,17 +29,42 @@ pub(crate) struct GitFileStatus {
 #[derive(Serialize)]
 pub(crate) struct GitStatus {
     branch: Option<String>,
+    /// ブランチにいない場合（デタッチ状態）の、短いコミット名
+    commit: Option<String>,
+    /// 途中の操作。`merge`、`rebase`、`cherry-pick`、`revert`
+    operation: Option<&'static str>,
     files: Vec<GitFileStatus>,
 }
 
 fn git(root: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output, String> {
-    let mut child = Command::new("git")
+    let mut command = command(root);
+    command.args(args);
+    run(command, GIT_TIMEOUT, None)
+}
+
+fn command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
+        .args(["-c", "core.fsmonitor=false"]);
+    command
+}
+
+/// `cancel` を渡すと、別のスレッドから中止できる。その場合は、Git が起動した ssh なども一緒に終了する
+fn run(
+    mut command: Command,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> Result<Output, String> {
+    #[cfg(unix)]
+    if cancel.is_some() {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -57,17 +88,36 @@ fn git(root: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result
         buf
     });
 
-    let deadline = Instant::now() + GIT_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => {
-                if Instant::now() >= deadline {
+                let cancelled = cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed));
+                if cancelled || Instant::now() >= deadline {
+                    #[cfg(unix)]
+                    if cancel.is_some() {
+                        if let Ok(pid) = i32::try_from(child.id()) {
+                            // SAFETY: 起動時に作ったプロセスグループへ信号を送るだけで、メモリには触れない
+                            unsafe {
+                                libc::kill(-pid, libc::SIGTERM);
+                            }
+                            // ロックファイルを片付ける時間を与える
+                            thread::sleep(Duration::from_millis(300));
+                            unsafe {
+                                libc::kill(-pid, libc::SIGKILL);
+                            }
+                        }
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     let _ = stdout_thread.join();
                     let _ = stderr_thread.join();
-                    return Err("Git command timed out.".into());
+                    return Err(if cancelled {
+                        "Cancelled.".into()
+                    } else {
+                        "Git command timed out.".into()
+                    });
                 }
                 thread::sleep(Duration::from_millis(15));
             }
@@ -143,9 +193,25 @@ pub(crate) fn worktree(root: &Path) -> (Option<String>, Option<String>) {
 }
 
 pub(crate) fn status(root: &Path) -> Result<GitStatus, String> {
-    let prefix = stdout(git(root, ["rev-parse", "--show-prefix"])?)?;
-    let prefix = prefix.strip_suffix(b"\n").unwrap_or(&prefix);
+    let location = stdout(git(
+        root,
+        ["rev-parse", "--absolute-git-dir", "--show-prefix"],
+    )?)?;
+    let location = location.strip_suffix(b"\n").unwrap_or(&location);
+    let split = location
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .unwrap_or(location.len());
+    let prefix = location.get(split + 1..).unwrap_or_default();
+    let operation = std::str::from_utf8(&location[..split])
+        .ok()
+        .and_then(|directory| conflicts::operation(Path::new(directory)));
     let branch = branch(root);
+    let commit = if branch.is_none() {
+        branches::short_head(root)
+    } else {
+        None
+    };
     let records = stdout(git(
         root,
         [
@@ -180,7 +246,12 @@ pub(crate) fn status(root: &Path) -> Result<GitStatus, String> {
             worktree: *worktree as char,
         });
     }
-    Ok(GitStatus { branch, files })
+    Ok(GitStatus {
+        branch,
+        commit,
+        operation,
+        files,
+    })
 }
 
 fn workspace_file<'a>(root: &Path, file: &'a Path) -> Result<&'a Path, String> {
@@ -413,6 +484,34 @@ pub(crate) fn compare(root: &Path, before: &Path, after: &Path) -> Result<String
         stdout(output)?
     };
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[cfg(test)]
+mod test_support {
+    use super::{canonicalize, commit, git, set_staged, stdout, Path, PathBuf};
+
+    /// 一時フォルダーの中の、空のリポジトリ
+    pub(super) fn repository() -> (tempfile::TempDir, PathBuf) {
+        let directory = tempfile::tempdir().unwrap();
+        let root = canonicalize(directory.path()).unwrap().join("work");
+        std::fs::create_dir(&root).unwrap();
+        stdout(git(&root, ["init", "-q", "-b", "main"]).unwrap()).unwrap();
+        for (key, value) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.invalid"),
+            ("commit.gpgsign", "false"),
+            ("core.autocrlf", "false"),
+        ] {
+            stdout(git(&root, ["config", key, value]).unwrap()).unwrap();
+        }
+        (directory, root)
+    }
+
+    pub(super) fn commit_file(root: &Path, name: &str, content: &str, message: &str) {
+        std::fs::write(root.join(name), content).unwrap();
+        set_staged(root, &root.join(name), true).unwrap();
+        commit(root, message).unwrap();
+    }
 }
 
 #[cfg(test)]

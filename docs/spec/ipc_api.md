@@ -143,15 +143,33 @@ type SavedWorkspaceV2 = {
 | `git_enable` | `{ root }` | `boolean` | アクティブなフォルダーの Git 設定を信頼するかネイティブダイアログで確認し、承認時に永続化する |
 | `git_list_trusted` | `{}` | `string[]` | 永続化されている信頼済みフォルダーの一覧を返す |
 | `git_revoke_trust` | `{ path }` | `string[]` | 指定フォルダーの信頼を取り消し、残りの信頼済みフォルダー一覧を返す |
-| `git_status` | `{}` | `{ branch: string \| null, files: GitFileStatus[] }` | 変更ファイル一覧・ブランチ情報取得 |
+| `git_status` | `{}` | `{ branch: string \| null, commit: string \| null, operation: 'merge' \| 'rebase' \| 'cherry-pick' \| 'revert' \| null, files: GitFileStatus[] }` | 変更ファイル一覧とブランチの情報。`commit` はブランチにいない場合の短いコミット名、`operation` は途中の操作（GB1、GC1） |
 | `git_diff` | `{ filePath, staged, untracked }` | `string` | 対象ファイルの Unified Diff を取得。未追跡の作業ツリー差分は `untracked: true` を指定 |
 | `git_head_content` | `{ filePath }` | `string \| null` | 信頼済みワークスペースで `HEAD` 時点のファイル内容（UTF-8・1 MiB 以下）を返す。未追跡・初回コミット前・バイナリは `null`（E7） |
 | `git_set_staged` | `{ filePath, staged }` | `void` | 変更ファイルをステージする。 `staged: false` で解除し、作業ファイルを保持する |
-| `git_set_all_staged` | `{ staged }` | `void` | 現在のワークスペース配下（`.`）の変更ファイルを一括でステージまたはステージ解除する（外側のファイルは対象外）（E1） |
+| `git_set_all_staged` | `{ staged }` | `void` | 現在のワークスペース配下（`.`）の変更ファイルを一括でステージまたはステージ解除する（外側のファイルは対象外）（E1）。`git_set_staged` と `git_set_all_staged` は、未マージのファイルに競合の記号が残っている場合、ステージする前にネイティブダイアログで確認する。取り消した場合は何もしない（GC1） |
 | `git_commit` | `{ message }` | `void` | 信頼済みワークスペースでステージ済みの変更を指定メッセージでコミットする |
 | `git_discard` | `{ filePath, untracked }` | `boolean` | ネイティブダイアログで確認した上で、未ステージの変更を破棄（または未追跡ファイルを削除）する。取り消し時は `false` |
 | `git_pick_comparison_file` | `{}` | `string \| null` | 現在のワークスペースから比較対象を選択する |
 | `git_compare_files` | `{ before, after }` | `string` | 選んだ2ファイルの保存済み内容を Unified Diff で返す |
+| `git_branches` | `{}` | `{ current, commit, names: string[], upstream, track }` | ローカルブランチを最近コミットした順に返す。`track` は最後に fetch した時点の上流との差（`ahead 1, behind 2` の形）（GB1） |
+| `git_create_branch` | `{ name }` | `void` | 現在の HEAD からブランチを作成して切り替える。名前は `git check-ref-format` で検証する（GB1） |
+| `git_switch_branch` | `{ name }` | `boolean` | 一覧にあるローカルブランチへ切り替える。未コミットの変更（未追跡を含む）がある場合はネイティブダイアログで確認し、取り消し時は `false`。変更が上書きされる場合は Git のエラーを返し、何も変えない（GB1） |
+| `git_sync` | `{ operation: 'fetch' \| 'pull' \| 'push' }` | `string \| null` | Git の出力を返す。`pull` は `--ff-only`、`push` は現在のブランチを同じ名前へ送り、強制しない。上流がない場合は確認のうえ設定し、取り消し時は `null`。時間制限は120秒。同じウィンドウで同時に1つだけ実行する。出力とエラーの URL の認証部分は伏せる（GS1） |
+| `git_cancel_sync` | `{}` | `void` | 実行中の `git_sync` を、起動した ssh などと一緒に終了する（GS1） |
+| `git_log` | `{ filePath: string \| null, skip }` | `{ commits: GitCommit[], hasMore }` | 新しい順に最大200件。`filePath` を渡すと、名前の変更をたどったファイルの履歴を返す。リポジトリの一部を開いている場合は、その中の変更だけを対象にする（GH1） |
+| `git_commit_details` | `{ hash }` | `{ commit, message, files: { status, relativePath, oldPath }[], truncated }` | コミットの全文と変更ファイル（最大5,000件）。マージは最初の親と比べる（GH1） |
+| `git_commit_patch` | `{ hash, relativePath, oldPath }` | `string \| null` | コミットの中の1ファイルの差分。1 MiB を超える場合は `null`（GH1） |
+| `git_blame` | `{ filePath }` | `{ commits: BlameCommit[], lines: number[] }` | ディスクの内容の行ごとに、最後に変更したコミットの位置を返す。4,000行を超えるファイルはエラー（GH2） |
+| `lsp_configure` | `{ settings: { rust, python: { enabled, path } } }` | `void` | 言語サーバーの設定を反映する。`path` が空の場合は自動で検出する（LS2） |
+| `lsp_statuses` | `{}` | `LanguageStatus[]` | このウィンドウの言語ごとの状態（LS2） |
+| `lsp_sync` | `{ path, content }` | `void` | ファイルを開いたこと、または未保存の内容の変更を伝える。許可済みで、まだ動いていないサーバーはここで起動する。ディスクには書かない（LS2） |
+| `lsp_save`、`lsp_close` | `{ path }` | `void` | 保存と、ファイルの最後のタブを閉じたことを伝える（LS2） |
+| `lsp_request` | `{ path, query, params }` | サーバーの応答 | ホバー、補完、定義、参照、名前の変更、整形など、決めた種類の要求だけを送る。定義がフォルダーの外にある場合は、そのファイルの読み取りだけを許可する（LS3〜LS5） |
+| `lsp_enable` | `{ language }` | `boolean` | 実行ファイルの場所と、プロジェクトのコードを実行し得ることをネイティブダイアログで示し、承認時に保存して起動する（LS2） |
+| `lsp_restart` | `{ language }` | `void` | 検出からやり直す。許可がない場合は起動しない（LS2） |
+| `lsp_list_trusted` | `{}` | `{ path, language, program }[]` | 許可したフォルダー、言語、実行ファイルの一覧。Git の信頼とは別に保存する（LS2） |
+| `lsp_revoke_trust` | 一覧の1件 | 残りの一覧 | 許可を取り消し、該当するサーバーを終了する（LS2） |
 
 `GitFileStatus` は `{ path, relativePath, index, worktree }`。ステータスは Git porcelain v1 の各1文字。Git コマンドは現在のワークスペースを基準に実行する。
 
@@ -171,6 +189,9 @@ type SavedWorkspaceV2 = {
 | `workspace:open-external` | `null` | 別プロセス（`sdedit <パス>...`）から指定が渡されたことを知らせる。内容は `take_open_requests` で取り出す（RL-12、RL-17。macOS／Linux） |
 | `fs:changed` | `{ root: string, paths: string[], kind: 'create'\|'modify'\|'remove'\|'rescan' }` | バックエンドが最初の変更から約150 ms の分を重複なしでまとめて送り、UI も約120 ms 単位で集約する。監視エラー、再走査要求、500件を超える変更では `rescan` とルートパスを送り、開いているファイルと展開済みフォルダーを再同期する。`.git` と `node_modules` の配下は送らない（`node_modules` 自体の作成・削除・名前の変更は送る）。`git:changed` も同じ単位でまとめる |
 | `git:changed` | `string` | アプリのステージ操作、または `.git` 状態ファイル（`HEAD` / `index` / `refs` 等、リンク済み Worktree を含む）の変更を検知したワークスペースのルートパス |
+| `lsp:status` | `{ root, language, ... }` | 言語サーバーの状態の変化（`stopped`、`disabled`、`unavailable`、`untrusted`、`starting`、`preparing`、`ready`、`failed`）、実行ファイルの場所、対応する機能（LS2） |
+| `lsp:diagnostics` | `{ root, language, ... }` | ファイルごとの診断。位置は UTF-16 の0始まり（LS3） |
+| `lsp:log` | `{ root, language, ... }` | 起動した場所、標準エラーなど。Output に表示する（LS2） |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知および状態更新を要求する |
 | `pty:foreground` | `{ sessionId, shell, group }` | 前面のプロセスが変化した時に送る。バックエンドが約0.5秒ごとに調べ、表示中かどうかに依存しない（macOS／Linux、AG-15） |
 | `control:terminal-send` | `{ pane, text, enter? }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない。`enter: true` かつ受け側許可済みの場合、貼り付け後に `pty_send_enter` で実行する。`enter: true` を受け付けた時点で、バックエンドの端末状態を `running` にする |

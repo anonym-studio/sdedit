@@ -1,14 +1,18 @@
-import { autocompletion } from '@codemirror/autocomplete';
+import { autocompletion, completeAnyWord } from '@codemirror/autocomplete';
 import { StateEffect, StateField } from '@codemirror/state';
 import { EditorView, hoverTooltip, showTooltip, type Tooltip } from '@codemirror/view';
 import type { EditorDocument } from './editorDocument';
-import type { SignatureHelpInfo } from './languageProtocol';
-import type { WorkspaceLanguageService } from './languageService';
+import type { LanguageEdit, SignatureHelpInfo } from './languageProtocol';
+import type { EditorLanguageService } from './languageService';
 
 const completionTypes: Record<string, string> = {
   method: 'method', function: 'function', class: 'class', interface: 'interface',
   keyword: 'keyword', property: 'property', const: 'constant', let: 'variable', var: 'variable',
+  enum: 'enum', type: 'type', namespace: 'namespace',
 };
+
+/** 追加の編集（自動 import）を待つ時間。過ぎた場合は、候補だけを挿入する */
+const DETAILS_TIMEOUT = 1500;
 
 const setSignatureEffect = StateEffect.define<{ pos: number; info: SignatureHelpInfo } | null>();
 
@@ -56,7 +60,7 @@ const signatureTooltipField = StateField.define<Tooltip | null>({
   provide: field => showTooltip.from(field),
 });
 
-export function projectLanguageFeatures(service: WorkspaceLanguageService, document: EditorDocument) {
+export function projectLanguageFeatures(service: EditorLanguageService, document: EditorDocument) {
   let signatureTimer: number | undefined;
   let signatureSeq = 0;
 
@@ -65,6 +69,7 @@ export function projectLanguageFeatures(service: WorkspaceLanguageService, docum
     EditorView.updateListener.of(update => {
       if (!update.selectionSet && !update.docChanged) return;
       window.clearTimeout(signatureTimer);
+      if (!service.supports('signature')) return;
       const pos = update.state.selection.main.head;
       const before = update.state.sliceDoc(Math.max(0, pos - 80), pos);
       if (!before.includes('(')) return;
@@ -81,8 +86,10 @@ export function projectLanguageFeatures(service: WorkspaceLanguageService, docum
     }),
     autocompletion({
       override: [async context => {
+        // サーバーが使えない間は、開いているファイル内の単語を候補にする
+        if (!service.supports('completion')) return completeAnyWord(context);
         const word = context.matchBefore(/[\p{ID_Continue}$]*/u);
-        if (!context.explicit && !word?.text && context.state.sliceDoc(context.pos - 1, context.pos) !== '.') return null;
+        if (!context.explicit && !word?.text && !service.completesAfter(context.state.sliceDoc(Math.max(0, context.pos - 2), context.pos))) return null;
         const revision = service.getRevision();
         try {
           const entries = await service.request(document, context.state.doc.toString(), 'completion', context.pos);
@@ -91,7 +98,7 @@ export function projectLanguageFeatures(service: WorkspaceLanguageService, docum
             from: word?.from ?? context.pos,
             options: entries.map(entry => ({
               label: entry.name,
-              detail: entry.source ? `auto-import: ${entry.source}` : undefined,
+              detail: entry.detail ? entry.detail : entry.source ? `auto-import: ${entry.source}` : undefined,
               type: completionTypes[entry.kind] ?? 'variable',
               apply: (view, _completion, from, to) => {
                 const start = entry.from ?? from;
@@ -100,27 +107,22 @@ export function projectLanguageFeatures(service: WorkspaceLanguageService, docum
                 const docBefore = view.state.doc.toString();
                 if (entry.hasAction) {
                   // E5: 自動 import の追加編集を取得し、Undo 可能な単一トランザクションで適用する
-                  void service.request(document, docBefore, 'completionDetails', {
+                  const apply = (extra: LanguageEdit[]) => {
+                    if (view.state.doc.toString() !== docBefore) return;
+                    const shift = extra.filter(edit => edit.to <= start)
+                      .reduce((sum, edit) => sum + edit.insert.length - (edit.to - edit.from), 0);
+                    view.dispatch({
+                      changes: [...extra, { from: start, to: end, insert }].sort((a, b) => a.from - b.from),
+                      selection: { anchor: start + shift + insert.length },
+                      userEvent: 'input.complete',
+                    });
+                  };
+                  const timeout = new Promise<null>(resolve => { window.setTimeout(resolve, DETAILS_TIMEOUT, null); });
+                  void Promise.race([timeout, service.request(document, docBefore, 'completionDetails', {
                     position: context.pos,
                     name: entry.name,
                     source: entry.source,
-                  }).then(details => {
-                    if (view.state.doc.toString() !== docBefore) return;
-                    const extra = details?.edits ?? [];
-                    const combined = [...extra, { from: start, to: end, insert }]
-                      .sort((a, b) => a.from - b.from);
-                    view.dispatch({
-                      changes: combined,
-                      userEvent: 'input.complete',
-                    });
-                  }).catch(() => {
-                    if (view.state.doc.toString() !== docBefore) return;
-                    view.dispatch({
-                      changes: { from: start, to: end, insert },
-                      selection: { anchor: start + insert.length },
-                      userEvent: 'input.complete',
-                    });
-                  });
+                  })]).then(details => apply(details?.edits ?? []), () => apply([]));
                   return;
                 }
                 view.dispatch({
@@ -137,6 +139,7 @@ export function projectLanguageFeatures(service: WorkspaceLanguageService, docum
       }],
     }),
     hoverTooltip(async (view, position) => {
+      if (!service.supports('hover')) return null;
       const doc = view.state.doc;
       const revision = service.getRevision();
       try {

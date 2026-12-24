@@ -23,6 +23,9 @@ export type TerminalThemeName = (typeof terminalThemeNames)[number];
 export const autoSaveModes = ['off', 'onFocusChange', 'afterDelay'] as const;
 export type AutoSaveMode = (typeof autoSaveModes)[number];
 
+export type LanguageServerSetting = { enabled: boolean; path: string };
+export type LanguageServerSettings = { rust: LanguageServerSetting; python: LanguageServerSetting };
+
 export type Settings = {
   uiTheme: UiTheme;
   showStatusBar: boolean;
@@ -46,6 +49,7 @@ export type Settings = {
   terminalPaneShortcuts: boolean;
   terminalControlEnabled: boolean;
   restoreWindows: boolean;
+  languageServers: LanguageServerSettings;
 };
 
 const defaults: Settings = {
@@ -71,7 +75,19 @@ const defaults: Settings = {
   terminalPaneShortcuts: true,
   terminalControlEnabled: true,
   restoreWindows: true,
+  languageServers: { rust: { enabled: true, path: '' }, python: { enabled: true, path: '' } },
 };
+
+function checkLanguageServer(value: unknown, label: string): LanguageServerSetting {
+  const { enabled = true, path = '' } = (value ?? {}) as Record<string, unknown>;
+  if (typeof enabled !== 'boolean') throw new Error(`${label}.enabled must be true or false.`);
+  if (typeof path !== 'string' || (path && !/^(?:\/|[A-Za-z]:[/\\]|\\\\)/.test(path)) ||
+      Array.from(path).some(char => char.charCodeAt(0) < 32)) {
+    throw new Error(`${label}.path must be an absolute path, or blank to detect it.`);
+  }
+  return { enabled, path };
+}
+
 
 function checkFontFamily(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length > 200 || Array.from(value).some(char => char.charCodeAt(0) < 32)) {
@@ -178,6 +194,7 @@ export function checkedSettings(value: unknown): Settings {
   if (typeof terminalControlEnabled !== 'boolean') {
     throw new Error('terminalControlEnabled must be true or false.');
   }
+  const servers = (record.languageServers ?? {}) as Record<string, unknown>;
   return {
     uiTheme: uiTheme as UiTheme,
     showStatusBar,
@@ -201,6 +218,10 @@ export function checkedSettings(value: unknown): Settings {
     terminalPaneShortcuts,
     terminalControlEnabled,
     restoreWindows,
+    languageServers: {
+      rust: checkLanguageServer(servers.rust, 'languageServers.rust'),
+      python: checkLanguageServer(servers.python, 'languageServers.python'),
+    },
   };
 }
 

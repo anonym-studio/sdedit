@@ -428,7 +428,7 @@ function App() {
           const result = await invoke<GitStatus>('git_status');
           if (!disposed) {
             setGitFiles(new Map(result.files.map(file => [file.path, file])));
-            setGitBranch(result.branch);
+            setGitBranch([result.branch ?? result.commit, result.operation && `(${result.operation})`].filter(Boolean).join(' ') || null);
           }
         } catch {
           if (!disposed) {
@@ -874,6 +874,7 @@ function App() {
           parent: parentPath(target), kind: file.isDirectory ? 'folder' : 'file', renameFrom: file,
         }) },
       ] : []),
+      ...(file && !file.isDirectory && gitTrusted ? [{ id: 'file-history', label: labels['file-history'], disabled: multiSelected, run: () => workspace.current?.showFileHistory(target) }] : []),
       { type: 'separator', id: 'sep-paths' },
       { id: 'copy-absolute-path', label: labels.copyAbsolutePath, disabled: multiSelected, run: () => copy(target) },
       { id: 'copy-relative-path', label: labels.copyRelativePath, disabled: multiSelected, run: () => copy(relative) },
@@ -996,7 +997,7 @@ function App() {
         root={root}
         gitBranch={gitBranch}
         gitTrusted={gitTrusted}
-        onOpenGit={() => workspace.current?.runMenuAction('diff')}
+        onOpenGit={() => workspace.current?.runMenuAction('git-branches')}
         onTrustGit={() => void enableGitFromExplorer()}
         onOpenGoToLine={() => { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }}
       />

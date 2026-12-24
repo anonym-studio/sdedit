@@ -123,7 +123,7 @@ Click to enlarge.
   - UTF-8 files over 1 MiB show their first 1 MiB read-only.
 - **Markdown and image preview**: Markdown files have **Source / Split / Preview** modes. The preview renders a safe subset of HTML, shows images in the workspace, and opens relative links. Images (PNG, JPEG, GIF, WebP, BMP, ICO, AVIF) open in a tab with zoom.
 - **Tool tabs**: `Problems`, `Search`, `Git Changes`, and `Output` are tabs like editors and terminals.
-  - `Problems` lists TypeScript / JavaScript diagnostics and opens the location you select. It filters by errors and warnings. Source files over 1 MiB and dependency type definitions (`.d.ts` and similar) over 4 MiB are not analyzed, and `Partial results` is shown.
+  - `Problems` lists TypeScript / JavaScript diagnostics and those of running language servers, and opens the location you select. It filters by errors and warnings. Source files over 1 MiB and dependency type definitions (`.d.ts` and similar) over 4 MiB are not analyzed, and `Partial results` is shown.
   - `Output` supports channel switching, text filtering, and following the end. With `Capture Terminal Output` enabled, terminal output is captured while the tab is shown.
 
 ![A terminal on top, with the Problems and Output tabs below](assets/img/img06.png)
@@ -135,7 +135,9 @@ Click to enlarge.
 ### 3. Terminals and the control CLI (`wsctl`)
 
 - Add terminals with **New Terminal** on the toolbar, the menu, or the command palette, and run agents such as Claude Code, Codex, or Gemini CLI in parallel.
-- The top of a terminal shows the branch, worktree, and listening ports of its working directory when available (Git information only in trusted folders).
+- The top of a terminal shows the branch and worktree of its working directory (only in trusted folders) and, when processes started in the terminal listen on ports, `Listening ports: 8000, 5173`. Clicking a port copies `http://localhost:PORT`.
+- **Send to Terminal** types text into a terminal after you check the text and the destination. It is available for an entry in `Problems`, a selection in the editor, and a selection in terminal output, and adds the file and line. It does not press Enter. Multi-line text is not sent to programs that would run each line as a command.
+- **Comments**: right-click a line in the editor or in a diff to add a comment. The `Comments` tab lists the comments of the folder and sends the chosen ones to a terminal together. Comments are stored in the app's data, not in the project.
 - The context menu of the terminal body offers **scrollback search** (also `Cmd+F` on macOS; assign a key in Settings elsewhere), **split and close**, **rename and tab colors** (six, including the default), and copying the terminal ID or working directory.
 - `Cmd/Ctrl+click` opens HTTP(S) URLs and file paths such as `src/main.ts:12:3` in the output.
 - Each terminal keeps a state (running, waiting, completed, error, or idle) and its reason. The **Terminal Status** tab orders them by waiting time. Settings provides `wsctl hook` templates for Claude Code, Gemini CLI, and Codex CLI with a diff preview that appends without removing existing hooks.
@@ -161,6 +163,9 @@ Click to enlarge.
 - Git commands do not run in a newly opened folder until you approve it (`core.fsmonitor=false` is also enforced). Until then the Explorer shows `Git is disabled until trusted.` and the status bar shows `Git: Untrusted`. Approve with `Trust…` in the Explorer.
 - Trusted folders are remembered. You can review and revoke them under **Trusted Folders** in Settings.
 - The `Git Changes` tab provides a file list with status badges, unified and side-by-side diffs, in-line change highlighting, previous and next change navigation, comparison of two files, staging and unstaging per file or for the whole workspace, commit, and discarding unstaged changes. The editor gutter marks added, changed, and deleted lines, and clicking a mark reverts that change (`Cmd/Ctrl+Z` undoes it). The file tree marks changed files and the folders that contain them (`●`).
+- The branch name in the status bar opens a dialog to switch to a local branch, create one from the current commit, and run fetch, pull (fast-forward only), and push (never forced). Switching asks first when there are uncommitted changes. Authentication is left to the credential helper and SSH keys of the OS.
+- **History** in `Git Changes` lists commits and their diffs. File history opens from the context menu of the editor, a tab, or the Explorer. The editor can show the last commit of each line (blame).
+- Files with merge conflicts are marked in `Git Changes`. In the editor, buttons at each conflict keep the current side, the incoming side, or both. Merges and rebases are started, continued, and aborted in a terminal.
 
 ### 5. Settings
 
@@ -212,7 +217,8 @@ How the skill is picked up depends on the agent. Claude Code loads it automatica
 
 ## Other features
 
-- **Editor and language features**: CodeMirror 6; syntax highlighting for TypeScript, JavaScript, Rust, Python, Go, HTML, CSS, SCSS, Sass, Vue, Svelte, PHP, C#, Swift, Kotlin, JSON, JSONC, YAML, Markdown, Dockerfile, Makefile, C/C++, Java, SQL, XML, Diff, INI, PowerShell, Ruby, and Lua (shebang detection and manual switching); TypeScript / JavaScript diagnostics, completion with auto import, hover, signature help, quick fixes (`Cmd/Ctrl+.`), go to definition (`F12`), references (`Shift+F12`), rename (`F2`), formatting (`Alt+Shift+F`), and the `Problems` panel, using a completion of words in the open file (other than TS/JS), bundled worker.
+- **Editor and language features**: CodeMirror 6; syntax highlighting for TypeScript, JavaScript, Rust, Python, Go, HTML, CSS, SCSS, Sass, Vue, Svelte, PHP, C#, Swift, Kotlin, JSON, JSONC, YAML, Markdown, Dockerfile, Makefile, C/C++, Java, SQL, XML, Diff, INI, PowerShell, Ruby, and Lua (shebang detection and manual switching); TypeScript / JavaScript diagnostics, completion with auto import, hover, signature help, quick fixes (`Cmd/Ctrl+.`), go to definition (`F12`), references (`Shift+F12`), rename (`F2`), formatting (`Alt+Shift+F`), and the `Problems` panel, using a bundled worker; completion of words in the open file (other than TS/JS).
+- **Rust and Python**: diagnostics, hover, completion, go to definition, references, rename, and formatting (when the server supports it) through a language server you have installed: `rust-analyzer`, and Pyright or basedpyright. Neither Python server formats files. A server starts only after you allow it for the folder from the status bar, because it can run code in the project (for example `build.rs`). This permission is separate from Git trust and can be revoked in Settings, where you can also set the path of a server or turn it off.
 - **Search and Explorer**: workspace search with regular expressions, case, whole word, and glob filters, grouped by file, with replace preview. The Explorer creates, duplicates, renames, drags (dropping on a file moves into its folder), cuts (`Esc` cancels), copies, and pastes (`Cmd/Ctrl+X`, `C`, `V`), duplicates or deletes several items, moves to Trash (or deletes after confirmation where Trash is unavailable), and reveals items in the OS file manager.
 - **Diagnostics**: a React `ErrorBoundary` and a sanitized log of uncaught errors (`sdedit-errors.log`, rotated at 1 MiB), and an About dialog with the version, environment, log path, and open source licenses.
 
@@ -235,17 +241,18 @@ The main features common in editors that sdedit does not have yet. The list was 
 ### Language features and formatting
 
 - Some languages, such as Less, have no syntax highlighting.
-- Type and semantic diagnostics, go to definition, references, and rename are available only for TypeScript / JavaScript (no language server support).
+- Type and semantic diagnostics, go to definition, references, and rename are available for TypeScript / JavaScript, and for Rust and Python with an installed language server. Other languages are not supported.
+- Quick fixes are not available through language servers.
 - TS / JS quick fixes are limited to the open file. No multi-file fixes, automatic import organizing or fix all on save, or import path updates on file rename.
-- Formatting is only for TS / JS. Prettier, ESLint, `rustfmt`, `gofmt`, and similar tools are not run.
+- Formatting is only for TS / JS and languages whose server supports it (Rust). Prettier, ESLint, `rustfmt`, `gofmt`, and similar tools are not run.
 - No workspace symbol search, breadcrumbs, outline view, or JSON / YAML schema validation.
 
 ### Diffs and Git
 
 - The side-by-side diff is read-only. No editing in the diff view, syntax highlighting in diffs, or virtual scrolling for very large diffs.
 - The editor change gutter compares only with `HEAD`. No comparison with the index, preview popup before reverting, or gutter for files over 4,000 lines.
-- No dedicated merge conflict view.
-- No branch creation or switching, fetch, pull, push, merge, stash, history, or blame.
+- Merge conflicts are resolved in the editor. There is no three-pane view.
+- No merge, rebase, stash, branch deletion, checkout of remote branches, forced push, or history graph. Blame is not shown for files over 4,000 lines.
 - No staging by line or range (staging per file or all at once, and reverting from the editor gutter, are available).
 
 ### Files and workspace
@@ -271,7 +278,7 @@ The main features common in editors that sdedit does not have yet. The list was 
 - Windows terminals show no state until they receive a signal, such as a notification.
 - To protect secrets, `wsctl` cannot read another terminal's output or notification text (`reason`). States and waiting are available through `wsctl status` and `wait`.
 - The agent skill installs only to five fixed locations, with no custom path and no uninstall from the app. Hook settings are not edited automatically; apply the preview by hand.
-- No timeline of agent changes, restore from checkpoints, tracking of unreviewed changes, or sending line comments to agents.
+- No timeline of agent changes, restore from checkpoints, or tracking of unreviewed changes.
 - Terminal tabs cannot be moved to another tab group.
 
 ### Application and distribution
@@ -373,8 +380,8 @@ Bug reports, feature requests, and pull requests are accepted. See [CONTRIBUTING
 
 Development continues in the areas below. See the [roadmap](docs/roadmap.md) (Japanese) for items and priorities. Plans may change.
 
-- **Editor**: a merge conflict view; bundled formatters for major languages (JSON, CSS, HTML, Markdown, YAML, and others); encodings other than UTF-8; import updates on file rename; language server support for Rust, Go, Python, and others.
-- **Working with agents**: a timeline of agent changes with checkpoints and per-file restore that leave Git history untouched; a list of unreviewed changes and sending comments on diff or editor lines back to agents; a Git worktree per agent; project tasks linked to `Problems`.
+- **Editor**: bundled formatters for major languages (JSON, CSS, HTML, Markdown, YAML, and others); encodings other than UTF-8; import updates on file rename; language server support for Go and others.
+- **Working with agents**: a timeline of agent changes with checkpoints and per-file restore that leave Git history untouched; a list of unreviewed changes; a Git worktree per agent; project tasks linked to `Problems`.
 - **Plugins**: connecting the existing plugin boundary (permission checks and command registration) to app operations and events, with loading, isolation, permission prompts, and API versioning for external plugins.
 - **Platforms**: macOS (Apple Silicon) is the main development platform, so features, signing, and hands-on testing come to macOS first. Automated builds and tests run on all three OSes. Windows and Linux hands-on testing, installers, and OS-specific behavior (shell, IME, paths, windows) follow later.
 - **Other**: the final name; the website and manual ([site](https://anonym-studio.github.io/sdedit/), [policy](docs/process/product_site_plan.md)); acceptance checks on real machines (`RL-04`) and baseline startup time and memory (`RL-05`); automatic updates and package manager distribution such as Homebrew.
