@@ -145,7 +145,7 @@ export class EditorDocument {
 
   canApply(expected: string) {
     const status = this.snapshot;
-    return status.loaded && !status.saving && !status.diskChanged && status.content === expected;
+    return status.loaded && !status.readOnly && !status.saving && !status.diskChanged && status.content === expected;
   }
 
   async matchesDisk() {

@@ -68,9 +68,9 @@ mod tests {
     fn a_conflicted_file_is_reported_until_its_markers_are_gone() {
         let (_directory, root) = repository();
         commit_file(&root, "名前.txt", "base\n", "base");
-        branches::create(&root, "other").unwrap();
+        branches::create(&root, "other", &Default::default()).unwrap();
         commit_file(&root, "名前.txt", "theirs\n", "theirs");
-        branches::switch(&root, "main").unwrap();
+        branches::switch(&root, "main", &Default::default()).unwrap();
         commit_file(&root, "名前.txt", "ours\n", "ours");
         assert_eq!(status(&root).unwrap().operation, None);
         assert!(!git(&root, ["merge", "other"]).unwrap().status.success());

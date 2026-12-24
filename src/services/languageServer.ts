@@ -290,8 +290,13 @@ export class ServerLanguageService implements EditorLanguageService {
       if (relativePath === undefined) throw new Error('An edit targets a file outside the workspace.');
       const open = this.tracked.get(path)?.document.getSnapshot().content;
       if (open !== sent.get(path)) throw new Error('The project changed. Preview the edits again.');
-      const expected = open ?? (await invoke<{ content: string }>('fs_read_file', { path })).content
-        .replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      let expected = open;
+      if (expected === undefined) {
+        const file = await invoke<{ content: string; readOnly?: boolean }>('fs_read_file', { path });
+        // 先頭だけを読み込んだファイルは編集できず、変更が抜けてしまう
+        if (file.readOnly) throw new Error(`${relativePath} is larger than 1 MiB and cannot be edited. Nothing was renamed.`);
+        expected = file.content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      }
       return { relativePath, expected, edits: new TextPositions(expected).edits(edits) };
     })) };
   }

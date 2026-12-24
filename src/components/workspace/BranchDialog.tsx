@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { getGitOperation, runGitOperation, setGitOperation, subscribeGitOperation } from '../../services/gitOperation';
 import type { GitBranches } from '../../services/gitService';
 import { errorMessage, invoke } from '../../services/tauriBridge';
 import type { WorkspaceOutput } from '../../services/workspaceOutput';
@@ -12,57 +13,55 @@ export function BranchDialog({ output, openChanges, onClose }: { output: Workspa
   const dialog = useRef<HTMLDialogElement>(null);
   const [branches, setBranches] = useState<GitBranches>();
   const [query, setQuery] = useState('');
-  const [busy, setBusy] = useState<Operation | 'branch'>();
-  const [notice, setNotice] = useState<string>();
-  const [error, setError] = useState<string>();
+  const { busy, notice, error } = useSyncExternalStore(subscribeGitOperation, getGitOperation);
   const name = query.trim();
   const shown = branches?.names.filter(branch => branch.toLowerCase().includes(name.toLowerCase())) ?? [];
-  const syncing = busy !== undefined && busy !== 'branch';
 
-  const load = () => invoke<GitBranches>('git_branches').then(setBranches, error => setError(errorMessage(error)));
+  useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
-    dialog.current?.showModal();
-    void load();
-  }, []);
+    if (busy) return;
+    invoke<GitBranches>('git_branches').then(setBranches, error => setGitOperation({ error: errorMessage(error) }));
+  }, [busy]);
 
+  const log = (operation: string, text: string) =>
+    output.append('git', 'Git', `[${new Date().toLocaleTimeString()}] ${operation}\n${text}\n`);
+
+  /** 実行中に閉じた場合は、裏で続ける。結果は、開き直した時と Output に表示する */
   function close() {
-    if (syncing) void invoke('git_cancel_sync').catch(() => undefined);
-    else if (!busy) onClose();
+    if (!busy) setGitOperation({});
+    onClose();
+  }
+
+  function cancel() {
+    void invoke('git_cancel_sync').catch(() => undefined);
+    if (busy === 'pull') setGitOperation({ busy, notice: labels.gitPullCancelling });
   }
 
   async function change(command: 'git_switch_branch' | 'git_create_branch', branch: string) {
-    if (busy) return;
-    setBusy('branch');
-    setError(undefined);
-    setNotice(undefined);
-    try {
-      if (await invoke<boolean | null>(command, { name: branch }) !== false) onClose();
-    } catch (error) {
-      setError(errorMessage(error));
-    } finally {
-      setBusy(undefined);
-    }
+    let changed = false;
+    await runGitOperation('branch', async () => {
+      changed = await invoke<boolean | null>(command, { name: branch }) !== false;
+      return undefined;
+    }, error => {
+      const message = errorMessage(error);
+      log(branch, message);
+      // 途中で止まった場合は、一部のファイルだけが変わっていることがある
+      return /^(Cancelled|Git command timed out)\./.test(message) ? `${message}\n\n${labels.branchInterrupted}` : message;
+    });
+    if (changed) onClose();
   }
 
-  async function sync(operation: Operation) {
-    setBusy(operation);
-    setError(undefined);
-    setNotice(undefined);
-    const log = (text: string) => output.append('git', 'Git', `[${new Date().toLocaleTimeString()}] ${operation}\n${text}\n`);
-    try {
+  async function sync(operation: 'fetch' | 'pull' | 'push') {
+    await runGitOperation(operation, async () => {
       const result = await invoke<string | null>('git_sync', { operation });
-      if (result !== null) {
-        log(result || 'OK');
-        setNotice(result ? `${labels.gitSyncDone}\n${result}` : labels.gitSyncDone);
-      }
-    } catch (error) {
+      if (result === null) return undefined;
+      log(operation, result || 'OK');
+      return result ? `${labels.gitSyncDone}\n${result}` : labels.gitSyncDone;
+    }, error => {
       const message = errorMessage(error);
-      log(message);
-      setError(operation === 'pull' ? `${message}\n\n${labels.gitPullHint}` : message);
-    } finally {
-      setBusy(undefined);
-      void load();
-    }
+      log(operation, message);
+      return operation === 'pull' && message !== 'Cancelled.' ? `${message}\n\n${labels.gitPullHint}` : message;
+    });
   }
 
   return <dialog className="workspace-dialog branch-dialog" ref={dialog} aria-label={labels['git-branches']}
@@ -73,7 +72,7 @@ export function BranchDialog({ output, openChanges, onClose }: { output: Workspa
       if (target && target !== branches?.current) void change('git_switch_branch', target);
     }}>
       <label>{labels.branchFilter}
-        <input autoFocus value={query} spellCheck={false} disabled={Boolean(busy)} onChange={event => { setQuery(event.target.value); setError(undefined); }} />
+        <input autoFocus value={query} spellCheck={false} disabled={Boolean(busy)} onChange={event => { setQuery(event.target.value); setGitOperation({}); }} />
       </label>
       {branches && !branches.current && <p className="settings-status">{labels.detachedHead.replace('{commit}', branches.commit ?? '—')}</p>}
       <ul className="branch-list">
@@ -90,14 +89,15 @@ export function BranchDialog({ output, openChanges, onClose }: { output: Workspa
       <p className="settings-status">
         {branches?.upstream ? `${labels.upstream}: ${branches.upstream}${branches.track ? ` (${branches.track})` : ''}` : branches && labels.noUpstream}
       </p>
-      {syncing && <p role="status">{labels.gitSyncing.replace('{operation}', busy)}</p>}
+      {busy && <p role="status">{busy === 'branch' ? labels.branchSwitching : labels.gitSyncing.replace('{operation}', busy)}</p>}
       {notice && <p className="git-message" role="status">{notice}</p>}
       {error && <p className="git-message" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <button type="button" disabled={Boolean(busy)} onClick={() => { onClose(); openChanges(); }}>{labels.diff}</button>
+        <button type="button" disabled={Boolean(busy)} onClick={() => { close(); openChanges(); }}>{labels.diff}</button>
         {(['fetch', 'pull', 'push'] as const).map(operation => <button type="button" key={operation} title={labels[`git-${operation}-hint`]}
           disabled={Boolean(busy)} onClick={() => void sync(operation)}>{operation}</button>)}
-        <button type="button" disabled={busy === 'branch'} onClick={close}>{syncing ? labels.cancel : labels.close}</button>
+        {busy && <button type="button" onClick={cancel}>{labels.gitStop}</button>}
+        <button type="button" title={busy && labels.gitContinueHint} onClick={close}>{labels.close}</button>
       </div>
     </form>
   </dialog>;

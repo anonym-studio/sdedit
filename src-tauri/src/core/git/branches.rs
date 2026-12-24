@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
 
 /// 大きなリポジトリや、LFS のファイルの取得を、途中で打ち切らないための時間
-const SWITCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub(super) const SWITCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +62,7 @@ pub(crate) fn has_changes(root: &Path) -> Result<bool, String> {
     Ok(!stdout(git(root, ["status", "--porcelain=v1", "-z"])?)?.is_empty())
 }
 
-pub(crate) fn create(root: &Path, name: &str) -> Result<(), String> {
+pub(crate) fn create(root: &Path, name: &str, cancel: &AtomicBool) -> Result<(), String> {
     let name = name.trim();
     let reference = format!("refs/heads/{name}");
     if name.starts_with('-')
@@ -73,25 +73,27 @@ pub(crate) fn create(root: &Path, name: &str) -> Result<(), String> {
     {
         return Err(format!("'{name}' is not a valid branch name."));
     }
-    switch_with(root, &["--create", name])
+    switch_within(root, &["--create", name], SWITCH_TIMEOUT, cancel)
 }
 
-pub(crate) fn switch(root: &Path, name: &str) -> Result<(), String> {
+/// 途中で中止すると、一部のファイルだけが変わることがある
+pub(crate) fn switch(root: &Path, name: &str, cancel: &AtomicBool) -> Result<(), String> {
     // 一覧にある名前だけを受け付け、`-` や遠隔のブランチ名として解釈させない
     if !list(root)?.names.iter().any(|existing| existing == name) {
         return Err(format!("Branch '{name}' was not found."));
     }
-    switch_with(root, &["--no-guess", name])
+    switch_within(root, &["--no-guess", name], SWITCH_TIMEOUT, cancel)
 }
 
-fn switch_with(root: &Path, args: &[&str]) -> Result<(), String> {
-    switch_within(root, args, SWITCH_TIMEOUT)
-}
-
-fn switch_within(root: &Path, args: &[&str], timeout: Duration) -> Result<(), String> {
+fn switch_within(
+    root: &Path,
+    args: &[&str],
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     let mut command = command_with_programs(root);
     command.args(["switch", "--quiet"]).args(args);
-    stdout(run(command, timeout, Some(&AtomicBool::new(false)))?).map(|_| ())
+    stdout(run(command, timeout, Some(cancel))?).map(|_| ())
 }
 
 #[cfg(test)]
@@ -99,6 +101,14 @@ mod tests {
     use super::super::test_support::{commit_file, repository};
     use super::*;
     use std::fs;
+
+    fn create(root: &Path, name: &str) -> Result<(), String> {
+        super::create(root, name, &AtomicBool::new(false))
+    }
+
+    fn switch(root: &Path, name: &str) -> Result<(), String> {
+        super::switch(root, name, &AtomicBool::new(false))
+    }
 
     #[test]
     fn branches_are_created_listed_and_switched_without_losing_changes() {
@@ -157,8 +167,14 @@ mod tests {
         switch(&root, "main").unwrap();
         // 終わらないフィルター（大きな LFS のファイルの代わり）
         stdout(git(&root, ["config", "filter.slow.smudge", "sleep 30"]).unwrap()).unwrap();
-        let error = switch_within(&root, &["topic"], Duration::from_millis(500)).unwrap_err();
+        let never = AtomicBool::new(false);
+        let limit = Duration::from_millis(500);
+        let error = switch_within(&root, &["topic"], limit, &never).unwrap_err();
         assert!(error.contains("timed out"), "{error}");
+        assert!(!root.join(".git/index.lock").exists());
+        // 利用者が中止した場合
+        let error = super::switch(&root, "topic", &AtomicBool::new(true)).unwrap_err();
+        assert_eq!(error, "Cancelled.");
         assert!(!root.join(".git/index.lock").exists());
         stdout(git(&root, ["config", "--unset", "filter.slow.smudge"]).unwrap()).unwrap();
         switch(&root, "topic").unwrap();

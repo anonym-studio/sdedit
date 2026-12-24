@@ -1,8 +1,9 @@
-import { autocompletion, completeAnyWord } from '@codemirror/autocomplete';
+import { autocompletion } from '@codemirror/autocomplete';
 import { StateEffect, StateField } from '@codemirror/state';
 import { EditorView, hoverTooltip, showTooltip, type Tooltip } from '@codemirror/view';
 import type { EditorDocument } from './editorDocument';
 import { applyCompletion } from './completionEdit';
+import { languageCompletions } from './wordCompletion';
 import type { SignatureHelpInfo } from './languageProtocol';
 import type { EditorLanguageService } from './languageService';
 
@@ -84,8 +85,7 @@ export function projectLanguageFeatures(service: EditorLanguageService, document
     }),
     autocompletion({
       override: [async context => {
-        // サーバーが使えない間は、開いているファイル内の単語を候補にする
-        if (!service.supports('completion')) return completeAnyWord(context);
+        if (!service.supports('completion')) return languageCompletions(context);
         const word = context.matchBefore(/[\p{ID_Continue}$]*/u);
         if (!context.explicit && !word?.text && !service.completesAfter(context.state.sliceDoc(Math.max(0, context.pos - 2), context.pos))) return null;
         const revision = service.getRevision();

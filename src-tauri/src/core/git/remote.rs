@@ -1,9 +1,10 @@
 //! GS1: fetch、pull（fast-forward のみ）、push。強制 push は行わない
 
-use super::{branch, command_with_programs, git, run, stdout};
+use super::{branch, branches::SWITCH_TIMEOUT, command_with_programs, git, run, stdout};
 use serde::Deserialize;
 use std::{
     path::Path,
+    process::Output,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
@@ -23,33 +24,59 @@ pub(crate) enum Operation {
 
 /// ウィンドウで実行中の操作。同時に1つだけ実行し、別のスレッドから中止できる
 #[derive(Default)]
-pub(crate) struct Running(Mutex<Option<Arc<AtomicBool>>>);
+pub(crate) struct Running(Mutex<Option<Active>>);
+
+struct Active {
+    cancel: Arc<AtomicBool>,
+    /// 途中で止めても、作業フォルダーのファイルが変わらない
+    harmless: bool,
+}
 
 impl Running {
-    fn lock(&self) -> MutexGuard<'_, Option<Arc<AtomicBool>>> {
+    fn lock(&self) -> MutexGuard<'_, Option<Active>> {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// fetch、pull、push
     pub(crate) fn start(&self) -> Result<Arc<AtomicBool>, String> {
+        self.begin(true)
+    }
+
+    /// ブランチの切り替え。途中で止めると、一部のファイルだけが変わることがある
+    pub(crate) fn start_switch(&self) -> Result<Arc<AtomicBool>, String> {
+        self.begin(false)
+    }
+
+    fn begin(&self, harmless: bool) -> Result<Arc<AtomicBool>, String> {
         let mut current = self.lock();
         if current.is_some() {
             return Err("Another Git operation is running.".into());
         }
-        Ok(current.insert(Arc::default()).clone())
+        let cancel = Arc::<AtomicBool>::default();
+        *current = Some(Active {
+            cancel: cancel.clone(),
+            harmless,
+        });
+        Ok(cancel)
     }
 
+    /// 利用者が中止を選んだ場合
     pub(crate) fn cancel(&self) {
-        if let Some(cancel) = self.lock().as_ref() {
-            cancel.store(true, Ordering::Relaxed);
+        if let Some(active) = self.lock().as_ref() {
+            active.cancel.store(true, Ordering::Relaxed);
         }
     }
 
-    /// フォルダーを切り替える場合。中止し、終わるのを待たずに次の操作を受け付ける
+    /// フォルダーの切り替えと、ウィンドウを閉じる場合。終わるのを待たずに次の操作を受け付ける。
+    /// ブランチの切り替えは、ファイルが中途半端に変わらないように、そのまま続ける
     pub(crate) fn abandon(&self) {
-        self.cancel();
-        self.lock().take();
+        if let Some(active) = self.lock().take() {
+            if active.harmless {
+                active.cancel.store(true, Ordering::Relaxed);
+            }
+        }
     }
 
     /// 切り替えの後に始まった、別の操作の記録は消さない
@@ -57,7 +84,7 @@ impl Running {
         let mut current = self.lock();
         if current
             .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, operation))
+            .is_some_and(|current| Arc::ptr_eq(&current.cancel, operation))
         {
             current.take();
         }
@@ -99,6 +126,28 @@ pub(crate) fn plan_push(root: &Path) -> Result<Push, String> {
     let remotes = stdout(git(root, ["remote"])?)?;
     let remotes = String::from_utf8_lossy(&remotes);
     let remotes: Vec<_> = remotes.lines().collect();
+    let value = |key: &str| {
+        let bytes = stdout(git(root, ["config", "--get", key]).ok()?).ok()?;
+        let value = String::from_utf8_lossy(&bytes).trim().to_owned();
+        (!value.is_empty() && value != ".").then_some(value)
+    };
+    let tracked = value(&format!("branch.{branch}.remote"));
+    let configured = value(&format!("branch.{branch}.pushRemote"))
+        .or_else(|| value("remote.pushDefault"))
+        .or_else(|| tracked.clone());
+    // 送り先を URL などで指定している。`origin` などの別のリモートへは送らない
+    if let Some(address) = configured.filter(|name| !remotes.contains(&name.as_str())) {
+        if tracked.as_ref() == Some(&address) {
+            if let Some(merge) = value(&format!("branch.{branch}.merge")) {
+                same_name(&merge, &reference)?;
+            }
+        }
+        return Ok(Push {
+            remote: address,
+            branch,
+            set_upstream: false,
+        });
+    }
     let remote = if remotes.contains(&push.as_str()) {
         push
     } else if remotes.contains(&upstream.as_str()) {
@@ -109,17 +158,24 @@ pub(crate) fn plan_push(root: &Path) -> Result<Push, String> {
         return Err("No remote to push to was found. Set it up in a terminal.".into());
     };
     // 名前の違う上流へ、意図せず書き込まない
-    if remote == upstream && upstream_ref != reference {
-        return Err(format!(
-            "The upstream branch has a different name ({}). Push from a terminal.",
-            upstream_ref.trim_start_matches("refs/heads/")
-        ));
+    if remote == upstream {
+        same_name(&upstream_ref, &reference)?;
     }
     Ok(Push {
         remote,
         branch,
         set_upstream: upstream.is_empty(),
     })
+}
+
+fn same_name(upstream: &str, reference: &str) -> Result<(), String> {
+    if upstream == reference {
+        return Ok(());
+    }
+    Err(format!(
+        "The upstream branch has a different name ({}). Push from a terminal.",
+        upstream.trim_start_matches("refs/heads/")
+    ))
 }
 
 /// 標準出力と標準エラーをまとめて返す。どちらも、URL の認証部分を伏せる
@@ -138,7 +194,13 @@ pub(crate) fn execute(
             command.arg("fetch");
         }
         Operation::Pull => {
-            command.args(["pull", "--ff-only", "--no-rebase"]);
+            let merge = branch(root).map(|branch| format!("branch.{branch}.merge"));
+            if !merge.is_some_and(|key| {
+                git(root, ["config", "--get", &key]).is_ok_and(|output| output.status.success())
+            }) {
+                return Err("There is no upstream branch to pull from.".into());
+            }
+            command.arg("fetch");
         }
         Operation::Push => {
             let push = push.ok_or("Nothing to push.")?;
@@ -151,7 +213,25 @@ pub(crate) fn execute(
             command.arg(format!("refs/heads/{0}:refs/heads/{0}", push.branch));
         }
     }
-    let output = run(command, NETWORK_TIMEOUT, Some(cancel))?;
+    let fetched = report(run(command, NETWORK_TIMEOUT, Some(cancel))?)?;
+    if operation != Operation::Pull {
+        return Ok(fetched);
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Cancelled.".into());
+    }
+    // ファイルの書き換えは途中で止めない。一部だけが新しくなり、次の pull もできなくなる
+    let mut command = command_with_programs(root);
+    command.args(["merge", "--ff-only", "FETCH_HEAD"]);
+    let merged = report(run(command, SWITCH_TIMEOUT, Some(&AtomicBool::new(false)))?)?;
+    Ok([fetched, merged]
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+fn report(output: Output) -> Result<String, String> {
     let text = [&output.stdout, &output.stderr]
         .map(|bytes| String::from_utf8_lossy(bytes).trim().to_owned())
         .into_iter()
@@ -323,8 +403,8 @@ mod tests {
             }
         );
         sync(&first, Operation::Push).unwrap();
-        branches::switch(&first, "main").unwrap();
-        branches::switch(&first, "v1").unwrap();
+        branches::switch(&first, "main", &AtomicBool::new(false)).unwrap();
+        branches::switch(&first, "v1", &AtomicBool::new(false)).unwrap();
     }
 
     #[test]
@@ -338,6 +418,84 @@ mod tests {
             Some("origin/topic")
         );
         assert!(!plan_push(&first).unwrap().set_upstream);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_a_pull_never_leaves_files_half_updated() {
+        let (_directory, first, second) = shared();
+        fs::write(second.join(".gitattributes"), "*.big filter=slow\n").unwrap();
+        fs::write(second.join("z.big"), "large\n").unwrap();
+        fs::write(second.join("a.txt"), "two\n").unwrap();
+        stdout(git(&second, ["add", "."]).unwrap()).unwrap();
+        stdout(git(&second, ["commit", "-qm", "second"]).unwrap()).unwrap();
+        sync(&second, Operation::Push).unwrap();
+        stdout(git(&first, ["config", "filter.slow.smudge", "sleep 2; cat"]).unwrap()).unwrap();
+
+        // 取得が終わり、ファイルを書き換えている間に中止する
+        let cancel = Arc::new(AtomicBool::new(false));
+        let other = cancel.clone();
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1_200));
+            other.store(true, Ordering::Relaxed);
+        });
+        execute(&first, Operation::Pull, None, &cancel).unwrap();
+        thread.join().unwrap();
+        assert!(super::super::status(&first).unwrap().files.is_empty());
+        assert_eq!(fs::read_to_string(first.join("z.big")).unwrap(), "large\n");
+
+        // 取得の前に中止した場合は、何も変えない
+        commit_file(&second, "a.txt", "three\n", "third");
+        sync(&second, Operation::Push).unwrap();
+        assert!(execute(&first, Operation::Pull, None, &cancel).is_err());
+        assert_eq!(fs::read_to_string(first.join("a.txt")).unwrap(), "two\n");
+    }
+
+    #[test]
+    fn a_pull_needs_an_upstream() {
+        let (_directory, first, _second) = shared();
+        stdout(git(&first, ["switch", "-qc", "topic"]).unwrap()).unwrap();
+        let error = sync(&first, Operation::Pull).unwrap_err();
+        assert!(error.contains("upstream"), "{error}");
+        stdout(git(&first, ["switch", "-q", "--detach"]).unwrap()).unwrap();
+        assert!(sync(&first, Operation::Pull).is_err());
+    }
+
+    #[test]
+    fn a_push_goes_to_the_configured_address_and_nowhere_else() {
+        let (_directory, first, _second) = shared();
+        let fork = first.with_file_name("fork.git");
+        let address = fork.to_str().unwrap();
+        stdout(git(&first, ["init", "-q", "--bare", address]).unwrap()).unwrap();
+        stdout(git(&first, ["switch", "-qc", "feature"]).unwrap()).unwrap();
+        sync(&first, Operation::Push).unwrap();
+        commit_file(&first, "a.txt", "two\n", "second");
+        let head = |root: &Path, name: &str| {
+            stdout(git(root, ["rev-parse", "--verify", "--quiet", name]).unwrap()).ok()
+        };
+        let published = head(&first, "origin/feature");
+
+        stdout(git(&first, ["config", "branch.feature.pushRemote", address]).unwrap()).unwrap();
+        let push = plan_push(&first).unwrap();
+        assert_eq!((push.remote.as_str(), push.set_upstream), (address, false));
+        sync(&first, Operation::Push).unwrap();
+        assert_eq!(head(&fork, "refs/heads/feature"), head(&first, "HEAD"));
+        sync(&first, Operation::Fetch).unwrap();
+        assert_eq!(head(&first, "origin/feature"), published);
+
+        // 上流も URL で指定している場合。名前の違う上流へは送らない
+        for (key, value) in [
+            ("branch.feature.remote", address),
+            ("branch.feature.merge", "refs/heads/other"),
+        ] {
+            stdout(git(&first, ["config", key, value]).unwrap()).unwrap();
+        }
+        stdout(git(&first, ["config", "--unset", "branch.feature.pushRemote"]).unwrap()).unwrap();
+        assert!(plan_push(&first).unwrap_err().contains("other"));
+        let merge = ["config", "branch.feature.merge", "refs/heads/feature"];
+        stdout(git(&first, merge).unwrap()).unwrap();
+        let push = plan_push(&first).unwrap();
+        assert_eq!((push.remote.as_str(), push.set_upstream), (address, false));
     }
 
     #[test]
@@ -355,7 +513,14 @@ mod tests {
         assert!(running.start().is_err());
         assert!(!second.load(Ordering::Relaxed));
         running.finish(&second);
-        assert!(running.start().is_ok());
+        // ブランチの切り替えは、フォルダーを切り替えても続け、利用者が選んだ時だけ中止する
+        let switching = running.start_switch().unwrap();
+        assert!(running.start().is_err());
+        running.abandon();
+        assert!(!switching.load(Ordering::Relaxed));
+        let switching = running.start_switch().unwrap();
+        running.cancel();
+        assert!(switching.load(Ordering::Relaxed));
     }
 
     #[test]

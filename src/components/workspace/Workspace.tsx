@@ -961,6 +961,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
       if (!root || !workspacePathContains(root, path)) throw new Error('An edit targets a file outside the workspace.');
       const document = byPath.get(path) ?? new EditorDocument(path);
       await document.ready;
+      if (document.getSnapshot().readOnly) throw new Error(`${file.relativePath} is read-only and cannot be edited.`);
       if (!document.canApply(file.expected) || !await document.matchesDisk()) {
         throw new Error(`The contents of ${file.relativePath} changed. Preview the edits again.`);
       }

@@ -46,7 +46,7 @@ pub(crate) struct Workspace {
     pub(crate) watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// Git の実行を許可しているフォルダー
     pub(crate) git_trust: Mutex<Option<PathBuf>>,
-    /// 実行中の fetch、pull、push（GS1）
+    /// 実行中の fetch、pull、push、ブランチの切り替え（GB1、GS1）
     pub(crate) git_sync: Running,
     #[cfg(any(unix, windows))]
     pub(crate) control: Mutex<Option<crate::core::control_server::ControlServer>>,
@@ -79,7 +79,7 @@ impl Workspace {
 
     /// 端末、監視、言語サーバーを終了する
     pub(crate) fn shutdown(&self) {
-        self.git_sync.cancel();
+        self.git_sync.abandon();
         self.flows.cancel_all();
         self.ptys.kill_all();
         self.terminals.clear_sessions();

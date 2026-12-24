@@ -154,9 +154,9 @@ type SavedWorkspaceV2 = {
 | `git_compare_files` | `{ before, after }` | `string` | 選んだ2ファイルの保存済み内容を Unified Diff で返す |
 | `git_branches` | `{}` | `{ current, commit, names: string[], upstream, track }` | ローカルブランチを最近コミットした順に返す。`track` は最後に fetch した時点の上流との差（`ahead 1, behind 2` の形）（GB1） |
 | `git_create_branch` | `{ name }` | `void` | 現在の HEAD からブランチを作成して切り替える。名前は `git check-ref-format` で検証する（GB1） |
-| `git_switch_branch` | `{ name }` | `boolean` | 一覧にあるローカルブランチへ切り替える。未コミットの変更（未追跡を含む）がある場合はネイティブダイアログで確認し、取り消し時は `false`。変更が上書きされる場合は Git のエラーを返し、何も変えない。時間制限は30分（GB1） |
-| `git_sync` | `{ operation: 'fetch' \| 'pull' \| 'push' }` | `string \| null` | Git の出力を返す。`pull` は `--ff-only`、`push` は現在のブランチを同じ名前へ送り、強制しない。上流がない場合と、ローカルのブランチを追跡している場合は、確認のうえ設定し、取り消し時は `null`。時間制限は120秒。同じウィンドウで同時に1つだけ実行し、フォルダーを切り替えると中止する。出力とエラーの URL の認証部分は伏せる（GS1） |
-| `git_cancel_sync` | `{}` | `void` | 実行中の `git_sync` を、起動した ssh などと一緒に終了する（GS1） |
+| `git_switch_branch` | `{ name }` | `boolean` | 一覧にあるローカルブランチへ切り替える。未コミットの変更（未追跡を含む）がある場合はネイティブダイアログで確認し、取り消し時は `false`。変更が上書きされる場合は Git のエラーを返し、何も変えない。時間制限は30分。`git_cancel_sync` で中止でき、その場合は一部のファイルだけが変わることがある（GB1） |
+| `git_sync` | `{ operation: 'fetch' \| 'pull' \| 'push' }` | `string \| null` | Git の出力を返す。`pull` は fetch の後に `merge --ff-only` を行い、`push` は現在のブランチを同じ名前へ送り、強制しない。上流がない場合と、ローカルのブランチを追跡している場合は、確認のうえ設定し、取り消し時は `null`。`pushRemote` などで送り先の URL が設定されている場合は、そこへ送り、別のリモートへは送らない。ネットワークの部分の時間制限は120秒。`pull` のファイルの更新は、途中で止めない。ブランチの切り替えと合わせて、同じウィンドウで同時に1つだけ実行し、フォルダーを切り替えると、ネットワークの部分を中止する。出力とエラーの URL の認証部分は伏せる（GS1） |
+| `git_cancel_sync` | `{}` | `void` | 実行中の `git_sync` のネットワークの部分、またはブランチの切り替えを、起動した ssh などと一緒に終了する（GB1、GS1） |
 | `git_log` | `{ filePath: string \| null, skip }` | `{ commits: GitCommit[], hasMore }` | 新しい順に最大200件。`filePath` を渡すと、名前の変更をたどったファイルの履歴を返す。リポジトリの一部を開いている場合は、その中の変更だけを対象にする（GH1） |
 | `git_commit_details` | `{ hash }` | `{ commit, message, files: { status, relativePath, oldPath }[], truncated }` | コミットの全文と変更ファイル（最大5,000件）。マージは最初の親と比べる（GH1） |
 | `git_commit_patch` | `{ hash, relativePath, oldPath }` | `string \| null` | コミットの中の1ファイルの差分。1 MiB を超える場合は `null`（GH1） |

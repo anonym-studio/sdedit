@@ -379,7 +379,7 @@ mod tests {
             .status()
             .unwrap()
             .success());
-        branches::switch(&root, "many").unwrap();
+        branches::switch(&root, "many", &Default::default()).unwrap();
         for file in [None, Some(root.join("a.txt"))] {
             let first = log(&root, file.as_deref(), 0).unwrap();
             assert_eq!((first.commits.len(), first.has_more), (200, true));
@@ -392,9 +392,9 @@ mod tests {
     fn a_merge_shows_the_changes_it_brought_in() {
         let (_directory, root) = repository();
         commit_file(&root, "a.txt", "a\n", "base");
-        branches::create(&root, "topic").unwrap();
+        branches::create(&root, "topic", &Default::default()).unwrap();
         commit_file(&root, "topic.txt", "t\n", "topic");
-        branches::switch(&root, "main").unwrap();
+        branches::switch(&root, "main", &Default::default()).unwrap();
         commit_file(&root, "b.txt", "b\n", "main");
         stdout(git(&root, ["merge", "-q", "--no-edit", "topic"]).unwrap()).unwrap();
         let merge = &log(&root, None, 0).unwrap().commits[0];

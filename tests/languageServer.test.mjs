@@ -39,7 +39,7 @@ function backend(answers = {}) {
   globalThis.window = { __TAURI__: { core: { invoke: async (command, args) => {
     calls.push([command, args]);
     if (command === 'lsp_request') return answers[args.query];
-    if (command === 'fs_read_file') return { content: answers.disk };
+    if (command === 'fs_read_file') return { content: answers.disk, readOnly: Boolean(answers.truncated), truncated: Boolean(answers.truncated) };
     return undefined;
   } } } };
   return calls;
@@ -191,6 +191,17 @@ test('LS5: a rename is refused when a target changes while the server is working
 
   Object.defineProperty(answers, 'rename', { get() { other.edit('new line\nxy'); return files; } });
   await assert.rejects(service.request(file, 'x', 'rename', { position: 0, name: 'Z' }), /changed/);
+});
+
+test('LS5: a rename is refused when a target is too large to edit', async () => {
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  backend({ disk: 'x', truncated: true, rename: [{ path: `${root}/bindings.rs`, edits: [{ range, newText: 'Z' }] }] });
+  const hub = new LanguageServerHub(root);
+  const file = openFile(`${root}/a.rs`, 'x');
+  hub.setDocuments([file]);
+  const service = hub.forFile(file.path);
+  service.setStatus(ready(['rename']));
+  await assert.rejects(service.request(file, 'x', 'rename', { position: 0, name: 'Z' }), /bindings\.rs.*1 MiB/);
 });
 
 test('LS5: changes on disk to files of the language invalidate a rename plan', () => {

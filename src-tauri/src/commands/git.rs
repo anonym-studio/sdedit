@@ -198,8 +198,11 @@ pub(crate) async fn git_create_branch(
     name: String,
 ) -> Result<(), String> {
     let root = trusted_root(&workspace)?;
+    let cancel = workspace.git_sync.start_switch()?;
+    let operation = cancel.clone();
     let target = root.clone();
-    let result = blocking(move || git::branches::create(&target, &name)).await;
+    let result = blocking(move || git::branches::create(&target, &name, &cancel)).await;
+    workspace.git_sync.finish(&operation);
     let _ = app.emit_to(workspace.label.as_str(), "git:changed", &root);
     result
 }
@@ -224,8 +227,11 @@ pub(crate) async fn git_switch_branch(
         return Ok(false);
     }
     check_root(&workspace, &root)?;
+    let cancel = workspace.git_sync.start_switch()?;
+    let operation = cancel.clone();
     let target = root.clone();
-    let result = blocking(move || git::branches::switch(&target, &name)).await;
+    let result = blocking(move || git::branches::switch(&target, &name, &cancel)).await;
+    workspace.git_sync.finish(&operation);
     let _ = app.emit_to(workspace.label.as_str(), "git:changed", &root);
     result.map(|()| true)
 }
