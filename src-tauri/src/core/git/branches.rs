@@ -1,6 +1,6 @@
 //! GB1: ローカルブランチの一覧、作成、切り替え
 
-use super::{branch, command, git, run, stdout};
+use super::{branch, command_with_programs, git, run, stdout};
 use serde::Serialize;
 use std::{path::Path, time::Duration};
 
@@ -85,7 +85,7 @@ pub(crate) fn switch(root: &Path, name: &str) -> Result<(), String> {
 }
 
 fn switch_with(root: &Path, args: &[&str]) -> Result<(), String> {
-    let mut command = command(root);
+    let mut command = command_with_programs(root);
     command.args(["switch", "--quiet"]).args(args);
     stdout(run(command, SWITCH_TIMEOUT, None)?).map(|_| ())
 }

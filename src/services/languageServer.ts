@@ -1,3 +1,4 @@
+import { isGeneratedPath } from './workspaceChanges';
 import type { EditorDocument } from './editorDocument';
 import type {
   CompletionEntry, LanguageAction, LanguageActions, LanguageEdit, LanguageResult, ProjectProblem, RenamePlan, SignatureHelpInfo, SourceLocation,
@@ -281,11 +282,13 @@ export class ServerLanguageService implements EditorLanguageService {
     });
   }
 
-  private async renamePlan(files: { path: string; edits: TextEdit[] }[]): Promise<RenamePlan> {
+  /** `sent` は、要求した時にサーバーが持っていた内容。編集の位置は、その内容に対するもの */
+  private async renamePlan(files: { path: string; edits: TextEdit[] }[], sent: Map<string, string | undefined>): Promise<RenamePlan> {
     return { files: await Promise.all(files.map(async ({ path, edits }) => {
       const relativePath = this.relativePath(path);
       if (relativePath === undefined) throw new Error('An edit targets a file outside the workspace.');
       const open = this.tracked.get(path)?.document.getSnapshot().content;
+      if (open !== sent.get(path)) throw new Error('The project changed. Preview the edits again.');
       const expected = open ?? (await invoke<{ content: string }>('fs_read_file', { path })).content
         .replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
       return { relativePath, expected, edits: new TextPositions(expected).edits(edits) };
@@ -330,8 +333,10 @@ export class ServerLanguageService implements EditorLanguageService {
           return {
             name: item.label, kind: completionKinds[item.kind ?? 0] ?? 'variable', detail: source, source,
             from: range ? positions.offset(range.start) : undefined,
+            to: range ? positions.offset(range.end) : undefined,
             insert: item.textEdit?.newText ?? item.insertText ?? item.label,
             hasAction: true,
+            mayHaveAction: !item.additionalTextEdits?.length,
           };
         });
       }
@@ -357,7 +362,9 @@ export class ServerLanguageService implements EditorLanguageService {
       }
       case 'rename': {
         const { position, name } = input as LanguageActions['rename']['input'];
-        return await this.renamePlan(await send('rename', { ...at(position), newName: name }));
+        for (const [other, { document }] of this.tracked) this.sync(other, document.getSnapshot().content);
+        const sent = new Map([...this.tracked].map(([other, entry]) => [other, entry.sent]));
+        return await this.renamePlan(await send('rename', { ...at(position), newName: name }), sent);
       }
       default:
         throw new Error('The language server does not support this action.');
@@ -369,7 +376,10 @@ export class ServerLanguageService implements EditorLanguageService {
 export class LanguageServerHub {
   readonly services: Record<ServerLanguage, ServerLanguageService>;
 
+  private root: string;
+
   constructor(root: string) {
+    this.root = root;
     this.services = { rust: new ServerLanguageService(root, 'rust'), python: new ServerLanguageService(root, 'python') };
   }
 
@@ -395,6 +405,19 @@ export class LanguageServerHub {
       const service = this.forFile(path);
       if (service && !service.tracked.has(path)) service.track(document);
     }
+  }
+
+  /** ディスクの変更。閉じているファイルの編集の位置が合わなくなるため、作成済みの名前の変更などを無効にする */
+  filesChanged(paths: Iterable<string>) {
+    const languages = new Set<ServerLanguage>();
+    for (const path of paths) {
+      if (isGeneratedPath(this.root, path)) continue;
+      const language = serverLanguage(path);
+      if (language) languages.add(language);
+      // フォルダーの移動や、まとめて通知された場合は、中のファイルが分からない
+      else if (path === this.root || !/\.[^/\\]+$/.test(path)) for (const each of serverLanguages) languages.add(each);
+    }
+    for (const language of languages) this.services[language].changed();
   }
 
   problems() {

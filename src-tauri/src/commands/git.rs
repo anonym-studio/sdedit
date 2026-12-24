@@ -7,10 +7,7 @@ use crate::{
     core::git,
     workspaces::{Current, Workspace, Workspaces},
 };
-use std::{
-    path::{Path, PathBuf},
-    sync::{atomic::AtomicBool, Arc},
-};
+use std::path::{Path, PathBuf};
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
@@ -263,30 +260,19 @@ pub(crate) async fn git_sync(
     } else {
         None
     };
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut sync = workspace
-            .git_sync
-            .lock()
-            .map_err(|error| error.to_string())?;
-        if sync.is_some() {
-            return Err("Another Git operation is running.".into());
-        }
-        *sync = Some(cancel.clone());
-    }
+    let cancel = workspace.git_sync.start()?;
+    let operation_id = cancel.clone();
     let target = root.clone();
     let result =
         blocking(move || git::remote::execute(&target, operation, push.as_ref(), &cancel)).await;
-    if let Ok(mut sync) = workspace.git_sync.lock() {
-        sync.take();
-    }
+    workspace.git_sync.finish(&operation_id);
     let _ = app.emit_to(workspace.label.as_str(), "git:changed", &root);
     result.map(Some)
 }
 
 #[tauri::command]
 pub(crate) fn git_cancel_sync(workspace: Current) {
-    workspace.cancel_git_sync();
+    workspace.git_sync.cancel();
 }
 
 #[tauri::command]

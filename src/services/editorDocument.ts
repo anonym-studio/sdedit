@@ -95,6 +95,11 @@ export class EditorDocument {
     return this.untitled;
   }
 
+  /** 読み込みまたは保存をした、ディスクの内容の版 */
+  get diskRevision() {
+    return this.revision;
+  }
+
   get path() {
     return this.currentPath;
   }

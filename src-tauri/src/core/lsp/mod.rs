@@ -13,7 +13,7 @@ use client::{Client, Incoming};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     ffi::OsString,
     path::{Path, PathBuf},
     process::Command,
@@ -31,7 +31,7 @@ const IDLE_STOP: Duration = Duration::from_secs(5 * 60);
 /// 最後の変更から、cargo の検査を始めるまでの時間
 const CHECK_DELAY: Duration = Duration::from_millis(800);
 /// 変更が多い場合に、サーバーへ伝えるファイルの上限
-const RESCAN_LIMIT: usize = 5_000;
+const FILE_LIMIT: usize = 5_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -112,6 +112,8 @@ struct Slot {
     documents: BTreeMap<PathBuf, Document>,
     client: Option<Arc<Client>>,
     status: Status,
+    /// 監視の通知では分からない削除を伝えるために覚えておく、ディスク上の対象のファイル
+    files: BTreeSet<PathBuf>,
     /// 起動のたびに変わる。前のサーバーからの通知を区別する
     epoch: u64,
     /// タブがすべて閉じてからの、終了の予約
@@ -124,6 +126,8 @@ struct Inner {
     folder: Option<Folder>,
     settings: HashMap<Language, Setting>,
     slots: HashMap<Language, Slot>,
+    /// `epoch` などの番号。フォルダーを切り替えても戻さず、前のフォルダーのものと重ならない
+    last_ticket: u64,
     closed: bool,
 }
 
@@ -266,8 +270,9 @@ impl LanguageServers {
             if inner.folder.is_none() {
                 return;
             }
+            let ticket = inner.ticket();
             let slot = inner.slots.entry(language).or_default();
-            slot.idle += 1;
+            slot.idle = ticket;
             if slot.documents.contains_key(&path) {
                 drop(inner);
                 self.change(&path, content);
@@ -323,17 +328,20 @@ impl LanguageServers {
         };
         self.notify_document(path, "textDocument/didClose");
         let mut inner = self.lock();
+        let ticket = inner.ticket();
         let Some(slot) = inner.slots.get_mut(&language) else {
             return;
         };
         if slot.documents.remove(path).is_none() || !slot.documents.is_empty() {
             return;
         }
-        slot.idle += 1;
-        let (idle, this, delay) = (slot.idle, self.this.clone(), self.idle_stop);
+        slot.idle = ticket;
+        let (idle, this, delay) = (ticket, self.this.clone(), self.idle_stop);
         if slot.client.is_none() {
-            // 次に開いた時に、検出からやり直す
+            // 検出の途中であれば、起動を取りやめる。次に開いた時に、検出からやり直す
+            slot.epoch = ticket;
             slot.status = Status::default();
+            inner.emit_status(language);
             return;
         }
         drop(inner);
@@ -363,6 +371,7 @@ impl LanguageServers {
 
     fn stop_if(&self, language: Language, condition: impl Fn(&Slot) -> bool) {
         let mut inner = self.lock();
+        let ticket = inner.ticket();
         let Some(slot) = inner
             .slots
             .get_mut(&language)
@@ -370,7 +379,7 @@ impl LanguageServers {
         else {
             return;
         };
-        slot.epoch += 1;
+        slot.epoch = ticket;
         slot.status = Status::default();
         let client = slot.client.take();
         inner.emit_status(language);
@@ -421,12 +430,12 @@ impl LanguageServers {
                 return;
             };
             let setting = inner.settings.get(&language).cloned().unwrap_or_default();
+            let epoch = inner.ticket();
             let slot = inner.slots.entry(language).or_default();
             if slot.client.is_some() || slot.status.state == State::Starting {
                 return;
             }
-            slot.epoch += 1;
-            let epoch = slot.epoch;
+            slot.epoch = epoch;
             slot.status = Status {
                 state: if setting.enabled {
                     State::Starting
@@ -584,9 +593,14 @@ impl LanguageServers {
             .flatten()
             .filter_map(|value| value.as_str().map(str::to_owned))
             .collect();
+        let files = sources(root, |_| true)
+            .into_iter()
+            .filter(|path| language.watches(path))
+            .collect();
         let mut inner = self.lock();
         if let Some(slot) = inner.slots.get_mut(&language) {
             if slot.epoch == epoch && slot.client.is_some() {
+                slot.files = files;
                 slot.status = Status {
                     state: if language == Language::Rust {
                         State::Preparing
@@ -687,52 +701,105 @@ impl LanguageServers {
         }
     }
 
-    /// 監視の通知を、起動しているサーバーに伝える。`rescan` は、個別のパスが分からない場合
+    /// 監視の通知を、起動しているサーバーに伝える。`rescan` は、個別のパスが分からない場合。
+    /// フォルダーの移動では、中のファイルは個別に通知されないため、ここで調べる
     pub(crate) fn files_changed(&self, paths: &[PathBuf], created: bool, rescan: bool) {
-        let clients: Vec<_> = {
+        let (root, running) = {
             let inner = self.lock();
-            inner
+            let Some(folder) = &inner.folder else { return };
+            let running: Vec<_> = inner
                 .slots
                 .iter()
-                .filter_map(|(language, slot)| Some((*language, slot.running()?.clone())))
-                .collect()
+                .filter(|(_, slot)| slot.running().is_some())
+                .map(|(language, slot)| (*language, slot.epoch))
+                .collect();
+            (folder.root.clone(), running)
         };
-        if clients.is_empty() {
+        if running.is_empty() {
             return;
         }
-        let listed: Vec<PathBuf>;
-        let paths = match self.root().filter(|_| rescan) {
-            Some(root) => {
-                listed = super::files::visible_workspace_files(&root)
-                    .flatten()
-                    .map(ignore::DirEntry::into_path)
-                    .filter(|path| Language::ALL.iter().any(|language| language.watches(path)))
-                    .take(RESCAN_LIMIT)
-                    .collect();
-                &listed
-            }
-            None => paths,
-        };
-        for (language, client) in clients {
-            let changes: Vec<_> = paths
+        let found = if rescan {
+            sources(&root, |_| true)
+        } else {
+            let folders: Vec<_> = paths
                 .iter()
-                .filter(|path| language.watches(path))
-                .map(|path| {
-                    let kind = match (path.exists(), created || rescan) {
-                        (false, _) => 3,
-                        (true, true) => 1,
-                        (true, false) => 2,
-                    };
-                    json!({"uri": uri::from_path(path), "type": kind})
-                })
+                .filter(|path| **path != root && path.is_dir())
+                .cloned()
                 .collect();
-            if changes.is_empty() {
-                continue;
+            if folders.is_empty() {
+                Vec::new()
+            } else {
+                sources(&root, move |path| {
+                    folders
+                        .iter()
+                        .any(|folder| folder.starts_with(path) || path.starts_with(folder))
+                })
             }
+        };
+        for (language, epoch) in running {
+            let mut inner = self.lock();
+            let Some(slot) = inner
+                .slots
+                .get_mut(&language)
+                .filter(|slot| slot.epoch == epoch)
+            else {
+                continue;
+            };
+            // パスと、作成（1）、変更（2）、削除（3）
+            let mut changes = BTreeMap::new();
+            if rescan {
+                changes.extend(
+                    slot.files
+                        .iter()
+                        .filter(|path| !path.exists())
+                        .map(|path| (path.clone(), 3)),
+                );
+            } else {
+                for path in paths {
+                    let exists = path.exists();
+                    if language.watches(path) {
+                        let kind = match (exists, created) {
+                            (false, _) => 3,
+                            (true, true) => 1,
+                            (true, false) => 2,
+                        };
+                        changes.insert(path.clone(), kind);
+                    } else if !exists {
+                        changes.extend(
+                            slot.files
+                                .iter()
+                                .filter(|file| file.starts_with(path))
+                                .map(|file| (file.clone(), 3)),
+                        );
+                    }
+                }
+            }
+            for path in found.iter().filter(|path| language.watches(path)) {
+                if !slot.files.contains(path) {
+                    changes.entry(path.clone()).or_insert(1);
+                } else if rescan {
+                    changes.entry(path.clone()).or_insert(2);
+                }
+            }
+            for (path, kind) in &changes {
+                if *kind == 3 {
+                    slot.files.remove(path);
+                } else {
+                    slot.files.insert(path.clone());
+                }
+            }
+            let (Some(client), false) = (slot.running(), changes.is_empty()) else {
+                continue;
+            };
+            let changes: Vec<_> = changes
+                .iter()
+                .map(|(path, kind)| json!({"uri": uri::from_path(path), "type": kind}))
+                .collect();
             client.notify(
                 "workspace/didChangeWatchedFiles",
                 json!({"changes": changes}),
             );
+            drop(inner);
             if language == Language::Rust {
                 self.schedule_check(self.check_delay);
             }
@@ -743,11 +810,12 @@ impl LanguageServers {
     fn schedule_check(&self, delay: Duration) {
         let check = {
             let mut inner = self.lock();
+            let ticket = inner.ticket();
             let Some(slot) = inner.slots.get_mut(&Language::Rust) else {
                 return;
             };
-            slot.check += 1;
-            slot.check
+            slot.check = ticket;
+            ticket
         };
         let this = self.this.clone();
         thread::spawn(move || {
@@ -814,12 +882,30 @@ impl Slot {
 }
 
 impl Inner {
+    fn ticket(&mut self) -> u64 {
+        self.last_ticket += 1;
+        self.last_ticket
+    }
+
     /// 順序を保つため、ロックを持ったまま送る。`sink` から戻って呼び出さない
     fn emit_status(&self, language: Language) {
         if let (Some(folder), Some(slot)) = (&self.folder, self.slots.get(&language)) {
             (folder.sink)(Event::Status(language, slot.status.clone()));
         }
     }
+}
+
+/// `.gitignore` の対象を除いた、言語サーバーが見るファイル。`enter` が偽のフォルダーには入らない
+fn sources(root: &Path, enter: impl Fn(&Path) -> bool + Send + Sync + 'static) -> Vec<PathBuf> {
+    super::files::workspace_walk(root)
+        .filter_entry(move |entry| entry.file_name() != ".git" && enter(entry.path()))
+        .build()
+        .flatten()
+        .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
+        .map(ignore::DirEntry::into_path)
+        .filter(|path| Language::ALL.iter().any(|language| language.watches(path)))
+        .take(FILE_LIMIT)
+        .collect()
 }
 
 fn stop_in_background(clients: impl IntoIterator<Item = Arc<Client>>) {

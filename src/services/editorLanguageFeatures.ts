@@ -2,7 +2,8 @@ import { autocompletion, completeAnyWord } from '@codemirror/autocomplete';
 import { StateEffect, StateField } from '@codemirror/state';
 import { EditorView, hoverTooltip, showTooltip, type Tooltip } from '@codemirror/view';
 import type { EditorDocument } from './editorDocument';
-import type { LanguageEdit, SignatureHelpInfo } from './languageProtocol';
+import { applyCompletion } from './completionEdit';
+import type { SignatureHelpInfo } from './languageProtocol';
 import type { EditorLanguageService } from './languageService';
 
 const completionTypes: Record<string, string> = {
@@ -10,9 +11,6 @@ const completionTypes: Record<string, string> = {
   keyword: 'keyword', property: 'property', const: 'constant', let: 'variable', var: 'variable',
   enum: 'enum', type: 'type', namespace: 'namespace',
 };
-
-/** 追加の編集（自動 import）を待つ時間。過ぎた場合は、候補だけを挿入する */
-const DETAILS_TIMEOUT = 1500;
 
 const setSignatureEffect = StateEffect.define<{ pos: number; info: SignatureHelpInfo } | null>();
 
@@ -102,27 +100,15 @@ export function projectLanguageFeatures(service: EditorLanguageService, document
               type: completionTypes[entry.kind] ?? 'variable',
               apply: (view, _completion, from, to) => {
                 const start = entry.from ?? from;
-                const end = entry.to ?? to;
+                // 候補を出した後に入力した分だけ、終わりの位置を進める
+                const end = to + Math.max(0, (entry.to ?? context.pos) - context.pos);
                 const insert = entry.insert ?? entry.name;
-                const docBefore = view.state.doc.toString();
                 if (entry.hasAction) {
-                  // E5: 自動 import の追加編集を取得し、Undo 可能な単一トランザクションで適用する
-                  const apply = (extra: LanguageEdit[]) => {
-                    if (view.state.doc.toString() !== docBefore) return;
-                    const shift = extra.filter(edit => edit.to <= start)
-                      .reduce((sum, edit) => sum + edit.insert.length - (edit.to - edit.from), 0);
-                    view.dispatch({
-                      changes: [...extra, { from: start, to: end, insert }].sort((a, b) => a.from - b.from),
-                      selection: { anchor: start + shift + insert.length },
-                      userEvent: 'input.complete',
-                    });
-                  };
-                  const timeout = new Promise<null>(resolve => { window.setTimeout(resolve, DETAILS_TIMEOUT, null); });
-                  void Promise.race([timeout, service.request(document, docBefore, 'completionDetails', {
-                    position: context.pos,
-                    name: entry.name,
-                    source: entry.source,
-                  })]).then(details => apply(details?.edits ?? []), () => apply([]));
+                  const content = view.state.doc.toString();
+                  applyCompletion(view, document, { start, end, insert, wait: !entry.mayHaveAction }, async () =>
+                    (await service.request(document, content, 'completionDetails', {
+                      position: context.pos, name: entry.name, source: entry.source,
+                    }))?.edits ?? []);
                   return;
                 }
                 view.dispatch({

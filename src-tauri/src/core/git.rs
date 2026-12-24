@@ -1,4 +1,4 @@
-use crate::core::paths::canonicalize;
+use crate::core::{paths::canonicalize, pty_manager::program_search_path};
 use serde::Serialize;
 use std::{
     ffi::OsStr,
@@ -13,6 +13,8 @@ use std::{
 pub(crate) mod branches;
 pub(crate) mod conflicts;
 pub(crate) mod history;
+#[cfg(windows)]
+mod job;
 pub(crate) mod remote;
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -53,6 +55,16 @@ fn command(root: &Path) -> Command {
     command
 }
 
+/// 利用者の設定したプログラム（ssh、フィルター、フックなど）を、ログインシェルと同じ場所から探す。
+/// Finder から起動したアプリの `PATH` には、Homebrew などの場所が含まれない
+fn command_with_programs(root: &Path) -> Command {
+    let mut command = command(root);
+    if let Some(path) = program_search_path() {
+        command.env("PATH", path);
+    }
+    command
+}
+
 /// `cancel` を渡すと、別のスレッドから中止できる。その場合は、Git が起動した ssh なども一緒に終了する
 fn run(
     mut command: Command,
@@ -70,6 +82,8 @@ fn run(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Could not run Git: {error}"))?;
+    #[cfg(windows)]
+    let job = cancel.and_then(|_| job::Job::containing(&child));
 
     let mut child_stdout = child.stdout.take();
     let mut child_stderr = child.stderr.take();
@@ -109,10 +123,13 @@ fn run(
                             }
                         }
                     }
+                    #[cfg(windows)]
+                    if let Some(job) = &job {
+                        job.terminate();
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = stdout_thread.join();
-                    let _ = stderr_thread.join();
+                    // 残った子プロセスが出力を持ち続けても待たないように、読み取りのスレッドは待たない
                     return Err(if cancelled {
                         "Cancelled.".into()
                     } else {
@@ -148,11 +165,13 @@ fn stdout(output: Output) -> Result<Vec<u8>, String> {
     }
 }
 
+/// `--short` は、同じ名前のタグがあると `heads/` を付けるため、使わない
 fn branch(root: &Path) -> Option<String> {
-    let bytes = stdout(git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()?).ok()?;
-    String::from_utf8(bytes)
-        .ok()
-        .map(|name| name.trim_end_matches(['\r', '\n']).to_owned())
+    let bytes = stdout(git(root, ["symbolic-ref", "--quiet", "HEAD"]).ok()?).ok()?;
+    String::from_utf8(bytes).ok().map(|name| {
+        let name = name.trim_end_matches(['\r', '\n']);
+        name.strip_prefix("refs/heads/").unwrap_or(name).to_owned()
+    })
 }
 
 pub(crate) fn worktree(root: &Path) -> (Option<String>, Option<String>) {

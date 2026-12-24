@@ -26,6 +26,7 @@ function receive({ id, method, params, result }) {
   switch (method) {
     case 'initialize':
       if (process.env.MOCK_FAIL) { process.stderr.write('cannot start\n'); process.exit(3); }
+      if (process.env.MOCK_WAIT) break;
       send({ id, result: { capabilities: {
         hoverProvider: true, definitionProvider: true, referencesProvider: false,
         renameProvider: { prepareProvider: true }, completionProvider: { triggerCharacters: ['.'] },

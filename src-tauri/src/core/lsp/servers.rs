@@ -1,5 +1,6 @@
 //! 対応する言語と、サーバーの検出（LS1、LS2）
 
+use crate::core::paths::canonicalize;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -117,15 +118,20 @@ pub(crate) fn detect(
     if let Some(home) = home {
         dirs.extend([".cargo/bin", ".local/bin"].map(|dir| home.join(dir)));
     }
+    // 同じフォルダーを別の名前（シンボリックリンクなど）で指していても、除けるようにする
+    let real_root = canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let in_project = |path: &Path| {
+        path.starts_with(root) || canonicalize(path).is_ok_and(|path| path.starts_with(&real_root))
+    };
     let mut broken = None;
     for name in language.programs() {
         for dir in &dirs {
-            if !dir.is_absolute() || dir.starts_with(root) {
+            if !dir.is_absolute() || in_project(dir) {
                 continue;
             }
             for file in file_names(name) {
                 let path = dir.join(file);
-                if !is_program(&path) {
+                if !is_program(&path) || in_project(&path) {
                     continue;
                 }
                 if language != Language::Rust || prints_version(&path) {
@@ -249,6 +255,32 @@ mod tests {
             Ok(inside)
         );
         assert!(detect(Language::Python, "bin/pyright", None, None, &root).is_err());
+    }
+
+    #[test]
+    fn ls2_does_not_run_a_project_program_reached_through_a_link() {
+        let base = tempfile::tempdir().unwrap();
+        let top = crate::core::paths::canonicalize(base.path()).unwrap();
+        let root = top.join("project");
+        let ran = top.join("ran");
+        let inside = program(
+            &root.join("bin"),
+            "rust-analyzer",
+            &format!("touch '{}'", ran.display()),
+        );
+        std::os::unix::fs::symlink(&root, top.join("link")).unwrap();
+        fs::create_dir(top.join("tools")).unwrap();
+        std::os::unix::fs::symlink(&inside, top.join("tools/rust-analyzer")).unwrap();
+        // フォルダーを別の名前で指す場合と、外側のリンクがフォルダーの中を指す場合
+        for dir in ["link/bin", "tools"] {
+            let path = top.join(dir).into_os_string();
+            assert_eq!(
+                detect(Language::Rust, "", Some(&path), None, &root),
+                Err(Missing::NotFound),
+                "{dir}"
+            );
+            assert!(!ran.exists(), "{dir}");
+        }
     }
 
     #[test]

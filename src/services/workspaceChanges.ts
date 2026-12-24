@@ -27,6 +27,13 @@ function isLanguageConfigFile(name: string) {
     /^jsconfig\.[^/]+\.json$/.test(lower);
 }
 
+/** ビルドの生成物や依存フォルダーの中のパス */
+export function isGeneratedPath(root: string, path: string) {
+  const prefix = normalizePath(root) + '/';
+  const normalized = normalizePath(path);
+  return normalized.startsWith(prefix) && normalized.slice(prefix.length).split('/').some(segment => ignoredDirectories.has(segment));
+}
+
 // TypeScript / JavaScript の型解析に影響する変更だけを抽出し、ビルド生成物や無関係なログによる無効化を防ぐ
 export function affectsLanguageProject(root: string, paths: Iterable<string>): boolean {
   const normalizedRoot = normalizePath(root);

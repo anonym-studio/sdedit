@@ -1,9 +1,15 @@
 //! GS1: fetch、pull（fast-forward のみ）、push。強制 push は行わない
 
-use super::{branch, command, git, run, stdout};
-use crate::core::pty_manager::program_search_path;
+use super::{branch, command_with_programs, git, run, stdout};
 use serde::Deserialize;
-use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
+    time::Duration,
+};
 
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -13,6 +19,49 @@ pub(crate) enum Operation {
     Fetch,
     Pull,
     Push,
+}
+
+/// ウィンドウで実行中の操作。同時に1つだけ実行し、別のスレッドから中止できる
+#[derive(Default)]
+pub(crate) struct Running(Mutex<Option<Arc<AtomicBool>>>);
+
+impl Running {
+    fn lock(&self) -> MutexGuard<'_, Option<Arc<AtomicBool>>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn start(&self) -> Result<Arc<AtomicBool>, String> {
+        let mut current = self.lock();
+        if current.is_some() {
+            return Err("Another Git operation is running.".into());
+        }
+        Ok(current.insert(Arc::default()).clone())
+    }
+
+    pub(crate) fn cancel(&self) {
+        if let Some(cancel) = self.lock().as_ref() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// フォルダーを切り替える場合。中止し、終わるのを待たずに次の操作を受け付ける
+    pub(crate) fn abandon(&self) {
+        self.cancel();
+        self.lock().take();
+    }
+
+    /// 切り替えの後に始まった、別の操作の記録は消さない
+    pub(crate) fn finish(&self, operation: &Arc<AtomicBool>) {
+        let mut current = self.lock();
+        if current
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, operation))
+        {
+            current.take();
+        }
+    }
 }
 
 /// push の内容。先に調べて、上流を設定する場合は利用者に確認する
@@ -42,7 +91,11 @@ pub(crate) fn plan_push(root: &Path) -> Result<Push, String> {
         .split('\0')
         .map(str::to_owned);
     let mut next = || fields.next().unwrap_or_default();
-    let (upstream, upstream_ref, push) = (next(), next(), next());
+    let (mut upstream, upstream_ref, push) = (next(), next(), next());
+    if upstream == "." {
+        // ローカルのブランチを追跡している。リモートへの公開は初めてとして扱い、確認する
+        upstream.clear();
+    }
     let remotes = stdout(git(root, ["remote"])?)?;
     let remotes = String::from_utf8_lossy(&remotes);
     let remotes: Vec<_> = remotes.lines().collect();
@@ -76,11 +129,7 @@ pub(crate) fn execute(
     push: Option<&Push>,
     cancel: &AtomicBool,
 ) -> Result<String, String> {
-    let mut command = command(root);
-    if let Some(path) = program_search_path() {
-        // ssh や資格情報ヘルパーを、ログインシェルと同じ場所から探す
-        command.env("PATH", path);
-    }
+    let mut command = command_with_programs(root);
     if let Some(ssh) = ssh_command(root) {
         command.env("GIT_SSH_COMMAND", ssh);
     }
@@ -160,12 +209,7 @@ mod tests {
         test_support::{commit_file, repository},
     };
     use super::*;
-    use std::{
-        fs,
-        path::PathBuf,
-        sync::{atomic::Ordering, Arc},
-        time::Instant,
-    };
+    use std::{fs, path::PathBuf, time::Instant};
 
     fn sync(root: &Path, operation: Operation) -> Result<String, String> {
         let push = (operation == Operation::Push)
@@ -259,6 +303,59 @@ mod tests {
         assert!(plan_push(&alone).is_err());
         commit_file(&alone, "a.txt", "x\n", "x");
         assert!(plan_push(&alone).unwrap_err().contains("remote"));
+    }
+
+    #[test]
+    fn a_tag_with_the_name_of_the_branch_does_not_stop_a_push() {
+        let (_directory, first, _second) = shared();
+        stdout(git(&first, ["switch", "-qc", "v1"]).unwrap()).unwrap();
+        stdout(git(&first, ["tag", "v1"]).unwrap()).unwrap();
+        assert_eq!(
+            branches::list(&first).unwrap().current.as_deref(),
+            Some("v1")
+        );
+        assert_eq!(
+            plan_push(&first).unwrap(),
+            Push {
+                remote: "origin".into(),
+                branch: "v1".into(),
+                set_upstream: true
+            }
+        );
+        sync(&first, Operation::Push).unwrap();
+        branches::switch(&first, "main").unwrap();
+        branches::switch(&first, "v1").unwrap();
+    }
+
+    #[test]
+    fn publishing_a_branch_that_follows_a_local_branch_is_confirmed() {
+        let (_directory, first, _second) = shared();
+        stdout(git(&first, ["switch", "-qc", "topic", "--track", "main"]).unwrap()).unwrap();
+        assert!(plan_push(&first).unwrap().set_upstream);
+        sync(&first, Operation::Push).unwrap();
+        assert_eq!(
+            branches::list(&first).unwrap().upstream.as_deref(),
+            Some("origin/topic")
+        );
+        assert!(!plan_push(&first).unwrap().set_upstream);
+    }
+
+    #[test]
+    fn an_abandoned_operation_does_not_block_or_clear_the_next_one() {
+        let running = Running::default();
+        let first = running.start().unwrap();
+        assert!(running.start().is_err());
+        running.cancel();
+        assert!(first.load(Ordering::Relaxed));
+        // 中止しただけでは、終わるまで次を始めない
+        assert!(running.start().is_err());
+        running.abandon();
+        let second = running.start().unwrap();
+        running.finish(&first);
+        assert!(running.start().is_err());
+        assert!(!second.load(Ordering::Relaxed));
+        running.finish(&second);
+        assert!(running.start().is_ok());
     }
 
     #[test]

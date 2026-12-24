@@ -369,7 +369,8 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
       }).then(startedCwd => {
         if (disposed) return;
         ready = true;
-        unregisterInput = registerTerminalInput(sessionId, {
+        // すぐに終了した場合は、起動の応答より先に終了が届く
+        if (!exited) unregisterInput = registerTerminalInput(sessionId, {
           panelId: api.id,
           bracketedPaste: () => terminal.modes.bracketedPasteMode,
           paste: text => terminal.paste(text),

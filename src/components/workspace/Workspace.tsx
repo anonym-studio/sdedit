@@ -522,17 +522,19 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
     workset: WorksetRuntime | undefined = worksetsRef.current.find(w => w.id === activeWorksetIdRef.current),
   ) {
     const external = document.external;
+    // 名前の変更で言語が変わるため、表示や適用のたびに選ぶ
+    const serviceFor = (name: string) => external ? undefined
+      : isTypeScriptOrJavaScript(name) ? languageService : languageServers?.forFile(name);
     return {
       path: file.path, name: file.name, root: external ? undefined : root, file: document, preview, location,
-      languageService: external ? undefined : isTypeScriptOrJavaScript(file.name) ? languageService : languageServers?.forFile(file.name), external,
+      serviceFor, external,
       comments: external ? undefined : comments,
       showCommit: root && !external ? (hash: string) => showHistory({ hash }) : undefined,
       openHistory: () => showHistory({ path: file.path }),
       openSource: openMatch, worksetVisibility: workset?.visibility, openPath: openMarkdownTarget,
       splitRight: () => split('right'),
       openDiff: root && !external ? () => addTab('diff') : undefined,
-      applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision,
-        serverLanguage(file.name) ? languageServers?.forFile(file.name) : languageService),
+      applyRename: (plan: RenamePlan, revision: number) => applyWorkspaceEdits(plan.files, revision, serviceFor(document.path)),
     };
   }
 
@@ -1011,6 +1013,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
         clearEditorConfigCache();
       }
       if (root && affectsLanguageProject(root, paths)) languageService?.invalidate();
+      languageServers?.filesChanged(paths);
       for (const file of openDocuments()) {
         const parent = parentPath(file.path);
         if (paths.has(file.path) || paths.has(parent) || [...paths].some(path =>

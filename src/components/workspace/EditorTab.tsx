@@ -41,7 +41,7 @@ import type { WorksetVisibility } from '../../services/worksetModel';
 
 const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
 
-export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; languageService?: EditorLanguageService; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void; anchor?: { id: string; seq: number }; openPath?: (target: MarkdownTarget) => Promise<boolean>; comments?: CommentStore; showCommit?: (hash: string) => void; openHistory?: () => void };
+export type EditorParams = { file?: EditorDocument; path?: string; name?: string; root?: string; preview?: boolean; serviceFor?: (name: string) => EditorLanguageService | undefined; applyRename?: (plan: RenamePlan, revision: number) => Promise<void>; openSource?: (source: SourceLocation & { path: string }) => void; location?: { line: number; column: number }; worksetVisibility?: WorksetVisibility; splitRight?: () => void; openDiff?: () => void; anchor?: { id: string; seq: number }; openPath?: (target: MarkdownTarget) => Promise<boolean>; comments?: CommentStore; showCommit?: (hash: string) => void; openHistory?: () => void };
 const noSubscription = () => () => {};
 const sharedChange = Annotation.define<boolean>();
 
@@ -61,7 +61,7 @@ export function EditorTab({ params, api }: IDockviewPanelProps<EditorParams>) {
     return <ImagePreview key={params.path} path={params.path} name={params.name ?? ''} root={params.root} />;
   }
   return params.file
-    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.languageService} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} anchor={params.anchor} openPath={params.openPath} comments={params.comments} showCommit={params.showCommit} openHistory={params.openHistory} api={api} />
+    ? <EditorBody key={params.file.path} file={params.file} name={params.name ?? ''} root={params.root} location={params.location} languageService={params.serviceFor?.(params.name ?? params.file.path)} openSource={params.openSource} applyRename={params.applyRename} worksetVisibility={params.worksetVisibility} splitRight={params.splitRight} openDiff={params.openDiff} anchor={params.anchor} openPath={params.openPath} comments={params.comments} showCommit={params.showCommit} openHistory={params.openHistory} api={api} />
     : <p className="notice">Select a file in Explorer.</p>;
 }
 
@@ -547,7 +547,7 @@ function EditorBody({ file, name, root, api, location, languageService, openSour
       void subscription.then(stop => stop()).catch(() => undefined);
       view.current?.dispatch({ effects: blameSlot.current.reconfigure([]) });
     };
-  }, [blameOn, file, root, snapshot.loaded, snapshot.readOnly, snapshot.dirty, service]);
+  }, [blameOn, file, root, snapshot.loaded, snapshot.readOnly, snapshot.dirty, file.diskRevision, service]);
 
   useEffect(() => {
     if (!comments || !snapshot.loaded) return;

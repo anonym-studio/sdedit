@@ -71,6 +71,7 @@ fn activate_workspace(
         .lock()
         .map_err(|error| error.to_string())?
         .revoke_all();
+    workspace.git_sync.abandon();
     workspace.flows.cancel_all();
     workspace.ptys.kill_all();
     workspace.terminals.clear_sessions();

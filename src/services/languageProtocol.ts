@@ -19,6 +19,8 @@ export type CompletionEntry = {
   insert?: string;
   source?: string;
   hasAction?: boolean;
+  /** 追加の編集があるかどうかを、問い合わせるまで分からない（言語サーバー） */
+  mayHaveAction?: boolean;
 };
 export type SignatureHelpInfo = {
   prefix: string;

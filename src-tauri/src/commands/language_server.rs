@@ -111,8 +111,9 @@ pub(crate) async fn lsp_request(
         tauri::async_runtime::spawn_blocking(move || shared.languages.query(&path, query, params))
             .await
             .map_err(|error| error.to_string())??;
-    if let (Query::Definition, Some(root)) = (query, workspace.languages.root()) {
-        // 定義がフォルダーの外（標準ライブラリなど）にある場合は、読み込みだけを許可する
+    if let (Query::Definition | Query::References, Some(root)) = (query, workspace.languages.root())
+    {
+        // 定義や参照がフォルダーの外（標準ライブラリなど）にある場合は、読み込みだけを許可する
         let mut external = workspace
             .external
             .lock()

@@ -155,7 +155,7 @@ type SavedWorkspaceV2 = {
 | `git_branches` | `{}` | `{ current, commit, names: string[], upstream, track }` | ローカルブランチを最近コミットした順に返す。`track` は最後に fetch した時点の上流との差（`ahead 1, behind 2` の形）（GB1） |
 | `git_create_branch` | `{ name }` | `void` | 現在の HEAD からブランチを作成して切り替える。名前は `git check-ref-format` で検証する（GB1） |
 | `git_switch_branch` | `{ name }` | `boolean` | 一覧にあるローカルブランチへ切り替える。未コミットの変更（未追跡を含む）がある場合はネイティブダイアログで確認し、取り消し時は `false`。変更が上書きされる場合は Git のエラーを返し、何も変えない（GB1） |
-| `git_sync` | `{ operation: 'fetch' \| 'pull' \| 'push' }` | `string \| null` | Git の出力を返す。`pull` は `--ff-only`、`push` は現在のブランチを同じ名前へ送り、強制しない。上流がない場合は確認のうえ設定し、取り消し時は `null`。時間制限は120秒。同じウィンドウで同時に1つだけ実行する。出力とエラーの URL の認証部分は伏せる（GS1） |
+| `git_sync` | `{ operation: 'fetch' \| 'pull' \| 'push' }` | `string \| null` | Git の出力を返す。`pull` は `--ff-only`、`push` は現在のブランチを同じ名前へ送り、強制しない。上流がない場合と、ローカルのブランチを追跡している場合は、確認のうえ設定し、取り消し時は `null`。時間制限は120秒。同じウィンドウで同時に1つだけ実行し、フォルダーを切り替えると中止する。出力とエラーの URL の認証部分は伏せる（GS1） |
 | `git_cancel_sync` | `{}` | `void` | 実行中の `git_sync` を、起動した ssh などと一緒に終了する（GS1） |
 | `git_log` | `{ filePath: string \| null, skip }` | `{ commits: GitCommit[], hasMore }` | 新しい順に最大200件。`filePath` を渡すと、名前の変更をたどったファイルの履歴を返す。リポジトリの一部を開いている場合は、その中の変更だけを対象にする（GH1） |
 | `git_commit_details` | `{ hash }` | `{ commit, message, files: { status, relativePath, oldPath }[], truncated }` | コミットの全文と変更ファイル（最大5,000件）。マージは最初の親と比べる（GH1） |
@@ -165,7 +165,7 @@ type SavedWorkspaceV2 = {
 | `lsp_statuses` | `{}` | `LanguageStatus[]` | このウィンドウの言語ごとの状態（LS2） |
 | `lsp_sync` | `{ path, content }` | `void` | ファイルを開いたこと、または未保存の内容の変更を伝える。許可済みで、まだ動いていないサーバーはここで起動する。ディスクには書かない（LS2） |
 | `lsp_save`、`lsp_close` | `{ path }` | `void` | 保存と、ファイルの最後のタブを閉じたことを伝える（LS2） |
-| `lsp_request` | `{ path, query, params }` | サーバーの応答 | ホバー、補完、定義、参照、名前の変更、整形など、決めた種類の要求だけを送る。定義がフォルダーの外にある場合は、そのファイルの読み取りだけを許可する（LS3〜LS5） |
+| `lsp_request` | `{ path, query, params }` | サーバーの応答 | ホバー、補完、定義、参照、名前の変更、整形など、決めた種類の要求だけを送る。定義と参照がフォルダーの外にある場合は、そのファイルの読み取りだけを許可する（LS3〜LS5） |
 | `lsp_enable` | `{ language }` | `boolean` | 実行ファイルの場所と、プロジェクトのコードを実行し得ることをネイティブダイアログで示し、承認時に保存して起動する（LS2） |
 | `lsp_restart` | `{ language }` | `void` | 検出からやり直す。許可がない場合は起動しない（LS2） |
 | `lsp_list_trusted` | `{}` | `{ path, language, program }[]` | 許可したフォルダー、言語、実行ファイルの一覧。Git の信頼とは別に保存する（LS2） |

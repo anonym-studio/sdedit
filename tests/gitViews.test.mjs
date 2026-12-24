@@ -5,15 +5,16 @@ import test from 'node:test';
 registerHooks({
   resolve: (specifier, context, next) => next(specifier.startsWith('./') && !/\.[a-z]+$/i.test(specifier) ? `${specifier}.ts` : specifier, context),
 });
-const { findConflicts, keptRanges } = await import('../src/services/conflictModel.ts');
+const { Text } = await import('@codemirror/state');
+const { conflictChange, findConflicts } = await import('../src/services/conflictModel.ts');
 const { blameLines } = await import('../src/services/blameModel.ts');
 
 const apply = (text, choice) => {
-  const lines = text.split('\n');
-  for (const conflict of findConflicts(lines).reverse()) {
-    lines.splice(conflict.start, conflict.end - conflict.start + 1, ...keptRanges(conflict, choice).flatMap(([from, to]) => lines.slice(from, to)));
+  for (const conflict of findConflicts(text.split('\n')).reverse()) {
+    const { from, to, insert } = conflictChange(Text.of(text.split('\n')), conflict, choice);
+    text = text.slice(0, from) + insert + text.slice(to);
   }
-  return lines.join('\n');
+  return text;
 };
 
 test('GC1: each choice keeps the right lines and removes every marker', () => {
@@ -21,6 +22,13 @@ test('GC1: each choice keeps the right lines and removes every marker', () => {
   assert.equal(apply(text, 'current'), 'top\n現在\nmid\nend');
   assert.equal(apply(text, 'incoming'), 'top\n相手\n二行目\nmid\nadded\nend');
   assert.equal(apply(text, 'both'), 'top\n現在\n相手\n二行目\nmid\nadded\nend');
+});
+
+test('GC1: a kept side that is one blank line stays, and an empty side leaves no line', () => {
+  const text = 'top\n<<<<<<< a\n\n=======\ncode\n>>>>>>> b\nend';
+  assert.equal(apply(text, 'current'), 'top\n\nend');
+  assert.equal(apply(text, 'both'), 'top\n\ncode\nend');
+  assert.equal(apply('top\n<<<<<<< a\n=======\ncode\n>>>>>>> b\nend', 'current'), 'top\nend');
 });
 
 test('GC1: the common ancestor of diff3 markers is never kept', () => {

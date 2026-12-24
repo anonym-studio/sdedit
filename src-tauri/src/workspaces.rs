@@ -3,6 +3,7 @@
 use crate::commands::pty::OutputFlows;
 use crate::core::{
     external_files::ExternalFiles,
+    git::remote::Running,
     lsp::LanguageServers,
     open_request::OpenRequest,
     pty_manager::PtyManager,
@@ -15,10 +16,7 @@ use std::{
     collections::HashSet,
     ops::Deref,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex, MutexGuard,
-    },
+    sync::{Arc, Mutex, MutexGuard},
 };
 use tauri::Manager;
 
@@ -48,8 +46,8 @@ pub(crate) struct Workspace {
     pub(crate) watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// Git の実行を許可しているフォルダー
     pub(crate) git_trust: Mutex<Option<PathBuf>>,
-    /// 実行中の fetch、pull、push を中止する合図（GS1）
-    pub(crate) git_sync: Mutex<Option<Arc<AtomicBool>>>,
+    /// 実行中の fetch、pull、push（GS1）
+    pub(crate) git_sync: Running,
     #[cfg(any(unix, windows))]
     pub(crate) control: Mutex<Option<crate::core::control_server::ControlServer>>,
     /// 開いているフォルダーの外で、読み書きを許可しているファイル（CL3）
@@ -79,18 +77,9 @@ impl Workspace {
         })
     }
 
-    /// 実行中の Git のネットワーク操作を中止する
-    pub(crate) fn cancel_git_sync(&self) {
-        if let Ok(sync) = self.git_sync.lock() {
-            if let Some(cancel) = sync.as_ref() {
-                cancel.store(true, Ordering::Relaxed);
-            }
-        }
-    }
-
     /// 端末、監視、言語サーバーを終了する
     pub(crate) fn shutdown(&self) {
-        self.cancel_git_sync();
+        self.git_sync.cancel();
         self.flows.cancel_all();
         self.ptys.kill_all();
         self.terminals.clear_sessions();

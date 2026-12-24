@@ -472,10 +472,15 @@ pub(crate) struct FileMatch {
     relative_path: String,
 }
 
+/// `.gitignore` に従ってフォルダーの中をたどる設定
+pub(crate) fn workspace_walk(root: &Path) -> ignore::WalkBuilder {
+    let mut walk = ignore::WalkBuilder::new(root);
+    walk.hidden(false).require_git(false);
+    walk
+}
+
 pub(crate) fn visible_workspace_files(root: &Path) -> ignore::Walk {
-    ignore::WalkBuilder::new(root)
-        .hidden(false)
-        .require_git(false)
+    workspace_walk(root)
         .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != ".git")
         .build()
 }

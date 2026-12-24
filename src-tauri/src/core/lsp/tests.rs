@@ -80,11 +80,15 @@ impl Fixture {
     }
 
     fn open_folder(&self) {
+        self.open_folder_with(|| std::env::var_os("PATH"));
+    }
+
+    fn open_folder_with(&self, search_path: fn() -> Option<OsString>) {
         let events = self.events.clone();
         self.servers.open_folder(Folder {
             root: self.root.clone(),
             config_dir: Some(self.config_dir()),
-            search_path: || std::env::var_os("PATH"),
+            search_path,
             home: None,
             sink: Arc::new(move |event| {
                 events.lock().unwrap().push(match event {
@@ -369,8 +373,8 @@ fn ls2_tells_the_server_about_files_changed_on_disk() {
     });
     let changes = fixture.received("workspace/didChangeWatchedFiles");
     assert_eq!(changes.len(), 2);
-    assert_eq!(changes[0]["params"]["changes"][0]["type"], 2);
-    assert_eq!(changes[0]["params"]["changes"][1]["type"], 3);
+    assert_eq!(changes[0]["params"]["changes"][0]["type"], 3);
+    assert_eq!(changes[0]["params"]["changes"][1]["type"], 2);
     assert_eq!(changes[0]["params"]["changes"].as_array().unwrap().len(), 2);
     // 個別のパスが分からない場合は、対象のファイルをまとめて伝える
     fixture
@@ -445,5 +449,100 @@ fn ls2_stops_when_permission_is_revoked_or_disabled() {
         },
     )]));
     fixture.wait_state(State::Disabled);
+    fixture.servers.shutdown();
+}
+
+#[test]
+fn ls2_a_server_from_the_previous_folder_does_not_affect_the_next_one() {
+    let fixture = Fixture::new(IDLE_STOP);
+    let slow = Fixture::program(fixture.program.parent().unwrap(), "MOCK_WAIT=1");
+    fixture.use_program(&slow);
+    fixture.trust(&slow);
+    fixture.servers.open(fixture.root.join("a.rs"), "x".into());
+    wait_until("first server", || fixture.received("initialize").len() == 1);
+
+    // 初期化の応答を待っている間に、フォルダーを切り替える
+    fixture.open_folder();
+    fixture.use_program(&fixture.program);
+    fixture.ready("ok");
+    wait_until("first server ends", || !fixture.received("exit").is_empty());
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(fixture.state(), State::Ready);
+    assert!(!fixture
+        .events
+        .lock()
+        .unwrap()
+        .contains(&"Rust Failed".to_owned()));
+    fixture.servers.shutdown();
+}
+
+#[test]
+fn ls2_does_not_start_after_the_file_was_closed_during_detection() {
+    let fixture = Fixture::new(IDLE_STOP);
+    fixture.open_folder_with(|| {
+        thread::sleep(Duration::from_millis(300));
+        std::env::var_os("PATH")
+    });
+    fixture.trust(&fixture.program);
+    let file = fixture.root.join("a.rs");
+    fixture.servers.open(file.clone(), "x".into());
+    fixture.servers.close(&file);
+    assert_eq!(fixture.state(), State::Stopped);
+    thread::sleep(Duration::from_millis(900));
+    assert_eq!(fixture.state(), State::Stopped);
+    assert!(fixture.received("initialize").is_empty());
+    // 開き直した場合は起動する
+    fixture.servers.open(file, "x".into());
+    fixture.wait_state(State::Ready);
+    fixture.servers.shutdown();
+}
+
+#[test]
+fn ls2_reports_files_in_moved_folders_and_files_removed_before_a_rescan() {
+    let fixture = Fixture::new(IDLE_STOP);
+    let (net, http) = (fixture.root.join("src/net"), fixture.root.join("src/http"));
+    fs::create_dir_all(&net).unwrap();
+    fs::write(net.join("x.rs"), "x").unwrap();
+    fs::write(net.join("notes.txt"), "x").unwrap();
+    fs::write(fixture.root.join("old.rs"), "x").unwrap();
+    fs::write(fixture.root.join(".gitignore"), "target/\n").unwrap();
+    fs::create_dir_all(fixture.root.join("target/out")).unwrap();
+    fs::write(fixture.root.join("target/out/gen.rs"), "x").unwrap();
+    fixture.ready("ok");
+
+    let changes = |count: usize| {
+        wait_until("changes", || {
+            fixture.received("workspace/didChangeWatchedFiles").len() == count
+        });
+        fixture.received("workspace/didChangeWatchedFiles")[count - 1]["params"]["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|change| {
+                let path = uri::to_path(change["uri"].as_str().unwrap()).unwrap();
+                (path, change["type"].as_u64().unwrap())
+            })
+            .collect::<Vec<_>>()
+    };
+    fs::rename(&net, &http).unwrap();
+    // 監視は、移動したフォルダーだけを伝える。無視するフォルダーの中は数えない
+    let target = fixture.root.join("target");
+    fixture
+        .servers
+        .files_changed(&[net.clone(), http.clone(), target], false, false);
+    let mut moved = changes(1);
+    moved.sort();
+    assert_eq!(moved, [(http.join("x.rs"), 1), (net.join("x.rs"), 3)]);
+
+    fs::remove_file(fixture.root.join("old.rs")).unwrap();
+    fixture
+        .servers
+        .files_changed(std::slice::from_ref(&fixture.root), false, true);
+    let mut rescanned = changes(2);
+    rescanned.sort();
+    assert_eq!(
+        rescanned,
+        [(fixture.root.join("old.rs"), 3), (http.join("x.rs"), 2)]
+    );
     fixture.servers.shutdown();
 }

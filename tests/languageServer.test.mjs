@@ -145,6 +145,57 @@ test('LS3: completion keeps server edits and resolves imports; definitions outsi
   await assert.rejects(service.request(file, 'Ma', 'format', undefined), /does not support/);
 });
 
+test('LS3: a completion in the middle of a word replaces the whole word the server names', async () => {
+  const at = character => ({ line: 0, character });
+  backend({ completion: [
+    { label: 'foo_baz', textEdit: { range: { start: at(0), end: at(6) }, newText: 'foo_baz' } },
+    { label: 'foo_qux', textEdit: { insert: { start: at(0), end: at(3) }, replace: { start: at(0), end: at(6) }, newText: 'foo_qux' } },
+  ] });
+  const hub = new LanguageServerHub(root);
+  const file = openFile(`${root}/a.rs`, 'foobar');
+  hub.setDocuments([file]);
+  const service = hub.forFile(file.path);
+  service.setStatus(ready(['completion']));
+  const entries = await service.request(file, 'foobar', 'completion', 3);
+  assert.deepEqual(entries.map(({ from, to }) => [from, to]), [[0, 6], [0, 6]]);
+});
+
+test('LS5: a rename is refused when a target changes while the server is working', async () => {
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  const answers = {};
+  const calls = backend(answers);
+  const hub = new LanguageServerHub(root);
+  const [file, other] = [openFile(`${root}/a.rs`, 'x'), openFile(`${root}/b.rs`, 'x')];
+  hub.setDocuments([file, other]);
+  const service = hub.forFile(file.path);
+  service.setStatus(ready(['rename']));
+  const files = [{ path: other.path, edits: [{ range, newText: 'Z' }] }];
+  // まだ送っていない編集は、要求の前に送る
+  other.edit('xy');
+  answers.rename = files;
+  const plan = await service.request(file, 'x', 'rename', { position: 0, name: 'Z' });
+  assert.equal(plan.files[0].expected, 'xy');
+  const order = calls.map(([command, args]) => command + (args.content ?? ''));
+  assert.ok(order.indexOf('lsp_syncxy') < order.indexOf('lsp_request'));
+
+  Object.defineProperty(answers, 'rename', { get() { other.edit('new line\nxy'); return files; } });
+  await assert.rejects(service.request(file, 'x', 'rename', { position: 0, name: 'Z' }), /changed/);
+});
+
+test('LS5: changes on disk to files of the language invalidate a rename plan', () => {
+  const hub = new LanguageServerHub(root);
+  const { rust, python } = hub.services;
+  const before = [rust.getRevision(), python.getRevision()];
+  hub.filesChanged([`${root}/b.rs`, `${root}/notes.txt`]);
+  assert.deepEqual([rust.getRevision(), python.getRevision()], [before[0] + 1, before[1]]);
+  // ビルドの生成物では無効にしない
+  hub.filesChanged([`${root}/target/debug`, `${root}/target/out/gen.rs`]);
+  assert.equal(rust.getRevision(), before[0] + 1);
+  // フォルダーの移動と、まとめて通知された場合
+  hub.filesChanged([`${root}/src/net`]);
+  assert.deepEqual([rust.getRevision(), python.getRevision()], [before[0] + 2, before[1] + 1]);
+});
+
 test('LS5: a rename plan uses unsaved content and refuses files outside the folder', async () => {
   const range = { start: { line: 1, character: 0 }, end: { line: 1, character: 1 } };
   const answers = { disk: '\uFEFFa\r\nb\r\n', rename: [

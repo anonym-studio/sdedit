@@ -1,7 +1,7 @@
 // GC1: 競合の箇所に、解決するためのボタンを表示する
 import { StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
-import { findConflicts, keptRanges, type Conflict, type ConflictChoice } from './conflictModel';
+import { conflictChange, findConflicts, type Conflict, type ConflictChoice } from './conflictModel';
 
 type Labels = Record<ConflictChoice, string>;
 
@@ -10,13 +10,9 @@ export function resolveConflict(view: EditorView, start: number, choice: Conflic
   const { doc } = view.state;
   const conflict = conflictsIn(view.state).find(item => item.start === start);
   if (!conflict || view.state.readOnly) return;
-  const last = doc.line(conflict.end + 1);
-  const from = doc.line(conflict.start + 1).from;
-  const kept = keptRanges(conflict, choice)
-    .map(([first, end]) => doc.sliceString(doc.line(first + 1).from, doc.line(end).to)).join('\n');
-  const atEnd = last.to === doc.length;
+  const { from, to, insert } = conflictChange(doc, conflict, choice);
   view.dispatch({
-    changes: { from, to: atEnd || kept ? last.to : last.to + 1, insert: view.state.toText(kept) },
+    changes: { from, to, insert: view.state.toText(insert) },
     selection: { anchor: from },
     userEvent: 'input.conflict',
   });
