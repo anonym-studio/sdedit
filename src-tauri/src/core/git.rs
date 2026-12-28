@@ -74,8 +74,9 @@ fn command_with_programs(root: &Path) -> Command {
 }
 
 /// `cancel` を渡すと、別のスレッドから中止できる。その場合は、中止と時間切れの時に、
-/// Git に片付けさせてから、Git が起動した ssh なども一緒に終了する
-fn run(
+/// Git に片付けさせてから、Git が起動した ssh なども一緒に終了する。
+/// 使用量の取得（US3）でも、`agy` の実行に使う
+pub(crate) fn run(
     mut command: Command,
     timeout: Duration,
     cancel: Option<&AtomicBool>,

@@ -103,6 +103,25 @@ pub(crate) fn detect(
     home: Option<&Path>,
     root: &Path,
 ) -> Result<PathBuf, Missing> {
+    find_program(
+        language.programs(),
+        configured,
+        search_path,
+        home,
+        &[root.to_path_buf()],
+        |path| language != Language::Rust || prints_version(path),
+    )
+}
+
+/// 開いているフォルダー（`roots`）の外から、実行ファイルを探す。使用量の取得（US3）でも使う
+pub(crate) fn find_program(
+    names: &[&str],
+    configured: &str,
+    search_path: Option<&OsStr>,
+    home: Option<&Path>,
+    roots: &[PathBuf],
+    accept: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, Missing> {
     if !configured.is_empty() {
         let path = PathBuf::from(configured);
         return if path.is_absolute() && is_program(&path) {
@@ -119,12 +138,17 @@ pub(crate) fn detect(
         dirs.extend([".cargo/bin", ".local/bin"].map(|dir| home.join(dir)));
     }
     // 同じフォルダーを別の名前（シンボリックリンクなど）で指していても、除けるようにする
-    let real_root = canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let real_roots: Vec<PathBuf> = roots
+        .iter()
+        .map(|root| canonicalize(root).unwrap_or_else(|_| root.clone()))
+        .collect();
     let in_project = |path: &Path| {
-        path.starts_with(root) || canonicalize(path).is_ok_and(|path| path.starts_with(&real_root))
+        roots.iter().any(|root| path.starts_with(root))
+            || canonicalize(path)
+                .is_ok_and(|path| real_roots.iter().any(|root| path.starts_with(root)))
     };
     let mut broken = None;
-    for name in language.programs() {
+    for name in names {
         for dir in &dirs {
             if !dir.is_absolute() || in_project(dir) {
                 continue;
@@ -134,7 +158,7 @@ pub(crate) fn detect(
                 if !is_program(&path) || in_project(&path) {
                     continue;
                 }
-                if language != Language::Rust || prints_version(&path) {
+                if accept(&path) {
                     return Ok(path);
                 }
                 broken.get_or_insert(path);

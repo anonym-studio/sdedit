@@ -205,3 +205,40 @@ export function formatLineDiffPreview(beforeText: string, afterText: string): st
   }
   return lines.join('\n');
 }
+
+const statusLineMark = 'wsctl statusline claude';
+
+/**
+ * US1: Claude Code の設定に、使用量を送る `statusLine` を加えた内容。
+ * 設定は sdedit の外の端末にも効くため、外では元のコマンドを直接実行する
+ */
+export function buildStatusLinePreview(existingText: string, windows: boolean): HookPreviewResult {
+  let existing: unknown = {};
+  try {
+    if (existingText.trim()) existing = JSON.parse(existingText);
+  } catch (error) {
+    return { ok: false, error: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
+    return { ok: false, error: 'Existing settings must be a JSON object.' };
+  }
+  const { statusLine } = existing as { statusLine?: unknown };
+  if (statusLine !== undefined && (!statusLine || typeof statusLine !== 'object' || Array.isArray(statusLine))) {
+    return { ok: false, error: 'Existing "statusLine" must be a JSON object.' };
+  }
+  const { command } = (statusLine ?? {}) as { command?: unknown };
+  if (command !== undefined && typeof command !== 'string') {
+    return { ok: false, error: 'Existing statusLine.command must be a string.' };
+  }
+  if (command?.includes(statusLineMark)) return { ok: true, merged: existingText, diff: '' };
+  if (command?.trim() && windows) {
+    return { ok: false, error: 'On Windows, an existing status line command cannot be combined with usage reporting.' };
+  }
+  const inside = '[ -n "$APP_PANE_ID" ] && command -v wsctl >/dev/null 2>&1';
+  const next = windows ? statusLineMark
+    : command?.trim()
+      ? `c='${command.replaceAll("'", "'\\''")}'; if ${inside}; then ${statusLineMark} "$c"; else sh -c "$c"; fi`
+      : `if ${inside}; then ${statusLineMark}; fi`;
+  const merged = `${JSON.stringify({ ...existing, statusLine: { ...statusLine, type: 'command', command: next } }, null, 2)}\n`;
+  return { ok: true, merged, diff: formatLineDiffPreview(existingText, merged) };
+}

@@ -138,6 +138,10 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 - 出力内の HTTP(S) URL や `src/main.ts:12:3` 形式のファイルパスは `Cmd/Ctrl+クリック` で開けます。
 - 端末ごとに状態（実行中／入力待ち／完了／異常／待機）と判定根拠を保持し、**端末の状態一覧（Terminal Status）**タブから待ち時間順に移動できます。設定画面には Claude Code / Gemini CLI / Codex CLI 向けの `wsctl hook` 設定テンプレートと差分プレビュー（既存フックを消さずに追記）があります。
 - フックの設定テンプレートは、各エージェントの実機では確認していません。Codex CLI のテンプレートは完了の通知だけです。
+- **エージェントの使用量**: 「使用量」タブとステータスバーに、Claude Code、Codex CLI、Antigravity CLI の利用枠の使用率とリセット時刻を表示します。macOS と Linux では、エージェントを実行中の端末の枠にも、そのエージェントの使用率とリセットまでの時間を表示します（npm で導入したものなど、`node` を経由して動く場合は表示しません）。最初はすべてオフで、設定でエージェントごとにオンにします。各 CLI が出した値だけを表示し、認証情報は読みません。
+  - Claude Code: `~/.claude/settings.json` に `statusLine` を一度加えます。設定画面で、今のステータスラインを残した内容を作れます。sdedit の端末で Claude Code が応答すると値が届きます（Claude Code が利用枠を示す契約の場合）。Windows では、既存のステータスラインのコマンドと組み合わせられません。
+  - Codex CLI: 新しいログの末尾を読みます。最後に Codex が応答した時点の値です。
+  - Antigravity CLI: 既定で15分ごとに `agy usage --json` を実行します。通信と、`agy` のデータの更新を伴います。
 - エージェント向けの使い方は、同梱の[エージェント用スキル](#エージェント用スキル)に記述しています。
 - 同梱の **`wsctl`** を使うと、ターミナル内のスクリプトや AI エージェントからワークスペースを直接操作できます（アプリ内端末では自動で `PATH` に追加され、`APP_PANE_ID` に端末 ID が設定されます）。`list` / `status` / `wait` / `split` / `send` は設定画面から一括無効化でき、macOS と Linux では sdedit 端末配下のプロセスからのみ許可されます。`send --enter` は受け側の端末の本文の右クリックメニューから個別に許可した場合のみ実行できます。`--to` の対象は利用者が付けた端末名だけで、`list` は 256 件までを返します。`open` と `split` は、表示中のグループを切り替えずに、呼び出した端末のタブグループで実行します。
   ```sh
@@ -150,6 +154,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
   wsctl split right npm test                  # 右に分割して指定コマンドを実行
   wsctl notify completed "Build done"         # 現在の端末に完了通知を送信
   wsctl hook claude completed                 # エージェントフック用の通知（アプリ外では何もせず終了コード 0）
+  wsctl statusline claude 'my-status-line'    # Claude Code の利用枠を伝え、指定したコマンドを実行
   wsctl send "$APP_PANE_ID" "echo hello"      # 指定端末へ 1 行の文字列を送信（貼り付けのみ）
   wsctl send --enter --to agent "npm test"    # 名前を付けた許可済み端末へ送信し Enter 実行
   ```

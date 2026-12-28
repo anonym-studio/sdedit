@@ -616,6 +616,21 @@ fn start_control(
                     Err(error) => Response::err(error.to_string()),
                 }
             }
+            Request::Usage {
+                pane,
+                five_hour,
+                seven_day,
+            } => {
+                if !workspace.ptys.has_session(&pane) {
+                    return Response::err("Terminal session has ended or does not exist.");
+                }
+                let value = |window: Option<sdedit_control::UsageWindow>| {
+                    window.map(|window| (window.used_percent, window.resets_at))
+                };
+                app.state::<core::usage::Usage>()
+                    .report_claude(value(five_hour), value(seven_day));
+                Response::ok()
+            }
             Request::Send {
                 pane,
                 to,
@@ -882,6 +897,7 @@ fn main() {
         .manage(AppRecentFolders::default())
         .manage(InstanceHandle::default())
         .setup(move |app| {
+            app.manage(commands::usage::create(app.handle()));
             watch_terminal_foregrounds(app.handle().clone())?;
             // RL-12、RL-17: 後続起動された sdedit <パス> からの要求を受け付ける
             let handle = app.handle().clone();
@@ -1030,6 +1046,9 @@ fn main() {
             commands::language_server::lsp_restart,
             commands::language_server::lsp_list_trusted,
             commands::language_server::lsp_revoke_trust,
+            commands::usage::usage_configure,
+            commands::usage::usage_snapshot,
+            commands::usage::usage_refresh,
             commands::git::git_status,
             commands::git::git_enable,
             commands::git::git_is_enabled,
@@ -1083,6 +1102,7 @@ fn main() {
             tauri::RunEvent::Exit => {
                 let open = app.state::<Workspaces>().all();
                 std::thread::scope(|scope| {
+                    scope.spawn(|| app.state::<core::usage::Usage>().shutdown());
                     for (_, workspace) in &open {
                         scope.spawn(|| workspace.shutdown());
                     }

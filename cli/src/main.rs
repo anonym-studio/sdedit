@@ -1,4 +1,7 @@
 #[cfg(any(unix, windows))]
+mod statusline;
+
+#[cfg(any(unix, windows))]
 const USAGE: &str = "Usage:
   wsctl ping
   wsctl list
@@ -7,6 +10,7 @@ const USAGE: &str = "Usage:
   wsctl open FILE [LINE [COLUMN]]
   wsctl notify KIND MESSAGE [PANE]
   wsctl hook AGENT EVENT [ARGS...]
+  wsctl statusline claude [COMMAND]
   wsctl send [--enter] [--to TITLE | PANE] TEXT
   wsctl split DIRECTION [PROGRAM [ARGS...]]
   wsctl --help | --version";
@@ -144,6 +148,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("{{}}");
             }
             return Ok(());
+        }
+        Some("statusline") => {
+            if args.next().as_deref() != Some(std::ffi::OsStr::new("claude")) {
+                return Err("Expected agent: claude.".into());
+            }
+            let command = args.next();
+            if args.next().is_some() {
+                return Err("Quote the status line command as one argument.".into());
+            }
+            std::process::exit(statusline::run(command));
         }
         Some("wait") => {
             let pane = args

@@ -331,6 +331,11 @@ pub fn build_menu(
         .item(&item("problems", t("Problems", "問題"), ws)?)
         .item(&item("output", t("Output", "出力"), ws)?)
         .item(&item("comments", t("Comments", "コメント"), ws)?)
+        .item(&item(
+            "usage",
+            t("Agent Usage", "エージェントの使用量"),
+            ws,
+        )?)
         .separator()
         .item(&tab_groups);
     #[cfg(target_os = "macos")]
@@ -532,6 +537,7 @@ pub fn resolve_menu_action(id: &str) -> Option<&str> {
         | "problems"
         | "output"
         | "comments"
+        | "usage"
         | "workset-new"
         | "workset-rename"
         | "workset-prev"

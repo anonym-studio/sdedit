@@ -19,6 +19,8 @@ import { advanceActivity, ignoresBell, initialActivity, type TerminalActivity, t
 import { workspacePathContains, type TerminalColor } from '../../services/workspaceState';
 import type { WorksetVisibility } from '../../services/worksetModel';
 import { formatTerminalOutput, registerTerminalInput, requestSend } from '../../services/agentMessage';
+import { usageAgentForProcess, type UsageAgent } from '../../services/usage';
+import { TerminalUsage } from './TerminalUsage';
 import { portAddress } from '../../services/terminalPorts';
 import { formatPastePreview, hasTerminalInputControls, quotePaths, takeWorkspacePathDrag, workspacePathsType } from '../../services/terminalPaste';
 
@@ -62,6 +64,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
   const sessionIdRef = useRef<string>('');
   const [error, setError] = useState<string>();
   const [details, setDetails] = useState<Pick<PtyMetadata, 'gitBranch' | 'gitWorktree' | 'ports'>>();
+  const [agent, setAgent] = useState<UsageAgent>();
 
   function toggleAllowEnter(next?: boolean) {
     const target = next ?? !allowEnterRef.current;
@@ -302,6 +305,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         }
         terminalCwd = metadata.cwd ?? terminalCwd;
         processName = metadata.process ?? '';
+        setAgent(usageAgentForProcess(metadata.process));
         updateTitle();
       } catch {
         // The session can end while the metadata request is in flight.
@@ -344,6 +348,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
         if (decoder) log(decoder.decode(bytes));
       } else {
         exited = true;
+        setAgent(undefined);
         unregisterInput?.();
         toggleAllowEnter(false);
         startupInput.length = 0;
@@ -855,6 +860,7 @@ export function TerminalTab({ api, params }: IDockviewPanelProps<{ cwd: string; 
             {labels.enterSendAllowedBadge}
           </button>
         )}
+        {agent && <TerminalUsage agent={agent} />}
         {details?.gitBranch && <span title={`Git branch: ${details.gitBranch}`}>{details.gitBranch}</span>}
         {details?.gitWorktree && <span title={`Git worktree: ${details.gitWorktree}`}>{details.gitWorktree}</span>}
         {Boolean(details?.ports?.length) && <span className="terminal-ports">

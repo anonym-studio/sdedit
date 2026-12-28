@@ -142,6 +142,10 @@ Click to enlarge.
 - `Cmd/Ctrl+click` opens HTTP(S) URLs and file paths such as `src/main.ts:12:3` in the output.
 - Each terminal keeps a state (running, waiting, completed, error, or idle) and its reason. The **Terminal Status** tab orders them by waiting time. Settings provides `wsctl hook` templates for Claude Code, Gemini CLI, and Codex CLI with a diff preview that appends without removing existing hooks.
 - The templates have not been verified with the agents themselves. The Codex CLI template reports completion only.
+- **Agent usage**: the `Agent Usage` tab and the status bar show the usage limits of Claude Code, Codex CLI, and Antigravity CLI: the percentage used and the reset time. On macOS and Linux, a terminal running one of these agents also shows its usage and the time until reset above the terminal (not when the CLI runs through `node`, as with an npm install). Every agent is off at first; turn each one on in Settings. sdedit shows only values reported by each CLI and does not read credentials.
+  - Claude Code: add `statusLine` to `~/.claude/settings.json` once. Settings builds the new contents and keeps your current status line. Values arrive when Claude Code responds in an sdedit terminal, on plans for which it reports limits. On Windows, an existing status line command cannot be combined.
+  - Codex CLI: reads the end of the newest logs. The value is from the last Codex response.
+  - Antigravity CLI: runs `agy usage --json` every 15 minutes by default, which uses the network and updates the data of `agy`.
 - The bundled **`wsctl`** lets scripts and AI agents in a terminal operate the workspace. It is added to `PATH` in the app's terminals, and `APP_PANE_ID` holds the terminal ID. `list`, `status`, `wait`, `split`, and `send` can be disabled together in Settings, and on macOS and Linux they are accepted only from processes started in an sdedit terminal. `send --enter` works only after you allow it from the context menu of the receiving terminal. `--to` matches only names you gave terminals, and `list` returns up to 256 terminals. `open` and `split` act in the tab group of the calling terminal without switching the visible group.
   ```sh
   wsctl ping                                  # check the connection
@@ -153,6 +157,7 @@ Click to enlarge.
   wsctl split right npm test                  # split and run a command
   wsctl notify completed "Build done"         # notify for the current terminal
   wsctl hook claude completed                 # notification for agent hooks (exits 0 and does nothing outside the app)
+  wsctl statusline claude 'my-status-line'    # report Claude Code usage limits, then run the command
   wsctl send "$APP_PANE_ID" "echo hello"      # paste one line into a terminal
   wsctl send --enter --to agent "npm test"    # send to a permitted terminal you named, and press Enter
   ```

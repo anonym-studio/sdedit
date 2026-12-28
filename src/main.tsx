@@ -26,6 +26,7 @@ import { getStatusBarSnapshot, goToActiveEditorLine } from './services/statusBar
 import { getWorkspaceMenuContext, subscribeWorkspaceMenuContext } from './services/menuStateStore';
 import { pluginRegistry } from './plugins/pluginRegistry';
 import { errorMessage, invoke, listen, getCurrentWebview } from './services/tauriBridge';
+import { connectUsage } from './services/usage';
 import { endWorkspacePathDrag, quotePaths, startWorkspacePathDrag, workspacePathsType } from './services/terminalPaste';
 import appIcon from './assets/app-icon.png';
 import './style.css';
@@ -465,6 +466,12 @@ function App() {
     };
     window.addEventListener('sdedit:open-go-to-line', onOpenGoToLine);
     return () => window.removeEventListener('sdedit:open-go-to-line', onOpenGoToLine);
+  }, []);
+
+  // AG-16: 使用量の設定を伝え、値を受け取る
+  useEffect(() => {
+    if (!window.__TAURI__) return;
+    return connectUsage();
   }, []);
 
   const lastMenuStateJson = useRef('');
@@ -999,6 +1006,7 @@ function App() {
         gitTrusted={gitTrusted}
         onOpenGit={() => workspace.current?.runMenuAction('git-branches')}
         onTrustGit={() => void enableGitFromExplorer()}
+        onOpenUsage={() => workspace.current?.runMenuAction('usage')}
         onOpenGoToLine={() => { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }}
       />
       {context && <ContextMenu menu={context} dismiss={() => setContext(undefined)} />}

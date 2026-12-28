@@ -3,7 +3,7 @@
 
 mod client;
 mod rpc;
-mod servers;
+pub(crate) mod servers;
 pub(crate) mod trust;
 mod uri;
 

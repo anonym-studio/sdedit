@@ -7,6 +7,7 @@ const toolTabLabels = {
   problems: 'tabProblems',
   output: 'tabOutput',
   comments: 'tabComments',
+  usage: 'tabUsage',
 } as const;
 
 export function toolTabTitle(

@@ -170,6 +170,11 @@ type SavedWorkspaceV2 = {
 | `lsp_restart` | `{ language }` | `void` | 検出からやり直す。許可がない場合は起動しない（LS2） |
 | `lsp_list_trusted` | `{}` | `{ path, language, program }[]` | 許可したフォルダー、言語、実行ファイルの一覧。Git の信頼とは別に保存する（LS2） |
 | `lsp_revoke_trust` | 一覧の1件 | 残りの一覧 | 許可を取り消し、該当するサーバーを終了する（LS2） |
+| `usage_configure` | `{ settings: { claude: { enabled }, codex: { enabled, path }, antigravity: { enabled, path, minutes } } }` | `void` | 使用量の取得の設定を反映する。変わったエージェントだけをやり直し、同じ設定では何もしない。`path` が空の場合は既定の場所か自動の検出。`minutes` の0は手動のみ（US0） |
+| `usage_snapshot` | `{}` | `AgentUsage[]` | 今の値。収集はアプリに1つで、どのウィンドウにも同じ値を返す（US0） |
+| `usage_refresh` | `{}` | `void` | Codex CLI と Antigravity CLI を取得し直す。前回の取得から5秒以内は何もしない（US4） |
+
+`AgentUsage` は `{ agent: 'claude' | 'codex' | 'antigravity', state: 'off' | 'waiting' | 'ok' | 'notFound' | 'failed', observedAt, groups: { name, windows: { minutes, label, usedPercent, resetsAt }[] }[], error: null | 'signedOut' | 'timedOut' | 'unreadable' | 'failed' }`。時刻はエポック秒。失敗した場合も、前の値を `observedAt` とともに残す。
 
 `GitFileStatus` は `{ path, relativePath, index, worktree }`。ステータスは Git porcelain v1 の各1文字。Git コマンドは現在のワークスペースを基準に実行する。
 
@@ -192,6 +197,7 @@ type SavedWorkspaceV2 = {
 | `lsp:status` | `{ root, language, ... }` | 言語サーバーの状態の変化（`stopped`、`disabled`、`unavailable`、`untrusted`、`starting`、`preparing`、`ready`、`failed`）、実行ファイルの場所、対応する機能（LS2） |
 | `lsp:diagnostics` | `{ root, language, ... }` | ファイルごとの診断。画面では、ヒント（4）を示さず、情報（3）はエディタだけに示す。位置は UTF-16 の0始まり（LS3） |
 | `lsp:log` | `{ root, language, ... }` | 起動した場所、標準エラーなど。Output に表示する（LS2） |
+| `usage:changed` | `AgentUsage[]` | 使用量の変化。例外として、すべてのウィンドウに同じ内容を送る（US0） |
 | `control:terminal-notify` | `{ pane, kind, message }` | 対象端末の Attention 通知および状態更新を要求する |
 | `pty:foreground` | `{ sessionId, shell, group }` | 前面のプロセスが変化した時に送る。バックエンドが約0.5秒ごとに調べ、表示中かどうかに依存しない（macOS／Linux、AG-15） |
 | `control:terminal-send` | `{ pane, text, enter? }` | 対象端末へ1行の文字列をペーストする。改行や制御文字は受け付けない。`enter: true` かつ受け側許可済みの場合、貼り付け後に `pty_send_enter` で実行する。`enter: true` を受け付けた時点で、バックエンドの端末状態を `running` にする |

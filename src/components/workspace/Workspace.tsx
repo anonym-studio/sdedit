@@ -187,11 +187,12 @@ const components = {
   problems: deferredPanel(async () => (await import('./ProblemsTab')).ProblemsTab),
   output: deferredPanel(async () => (await import('./OutputTab')).OutputTab),
   comments: deferredPanel(async () => (await import('./CommentsTab')).CommentsTab),
+  usage: deferredPanel(async () => (await import('./UsageTab')).UsageTab),
   terminals: deferredPanel(async () => (await import('./TerminalStatusTab')).TerminalStatusTab),
   settings: deferredPanel(async () => (await import('./SettingsTab')).SettingsTab),
 };
 
-const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output', comments: 'Comments' };
+const titles = { terminal: 'Terminal', terminals: 'Terminal Status', settings: 'Settings', search: 'Search', diff: 'Git Changes', problems: 'Problems', output: 'Output', comments: 'Comments', usage: 'Agent Usage' };
 
 /** ツールのタブは表示言語の名前、ほかは既定の名前 */
 const tabTitle = (kind: keyof typeof titles) => toolTabTitle(kind, getDisplayLanguage()) ?? titles[kind];
@@ -506,6 +507,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
       case 'diff': return { root, openSource: openMatch };
       case 'problems': return { service: problemSource, openSource: openMatch, openSourceToSide: openMatchToSide };
       case 'output': return { output };
+      case 'usage': return { openSettings: () => addTab('settings') };
       case 'comments': return {
         root, store: comments, openSource: openMatch,
         absolutePath: (relative: string) => languageService?.absolutePath(relative) ?? relative,
@@ -1446,7 +1448,7 @@ export function Workspace({ ref, root, filesToOpen, onFilesOpened, toggleSidebar
           window.dispatchEvent(new CustomEvent('sdedit:panel-action', { detail: { panelId: panel.id, action } }));
         }
         break;
-      case 'terminal': case 'search': case 'diff': case 'problems': case 'output': case 'comments':
+      case 'terminal': case 'search': case 'diff': case 'problems': case 'output': case 'comments': case 'usage':
         if (root) addTab(action);
         break;
     }
