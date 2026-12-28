@@ -83,6 +83,7 @@ export const paletteCommands = [
   { id: 'problems', category: 'view', availability: 'workspace' },
   { id: 'output', category: 'view', availability: 'workspace' },
   { id: 'comments', category: 'view', availability: 'workspace' },
+  { id: 'usage', category: 'view', availability: 'workspace' },
   { id: 'add-comment', category: 'edit', availability: 'workspace' },
   { id: 'send-to-terminal', category: 'terminal', availability: 'workspace' },
   { id: 'save', category: 'file', availability: 'workspace', mac: 'Meta+KeyS', other: 'Control+KeyS', terminal: 'never' },

@@ -34,7 +34,7 @@ cli/                         制御CLI `wsctl` と、アプリと共有する通
 src-tauri/src/
   main.rs                    起動、コマンドの登録、ワークスペース、確認ダイアログ
   desktop_menu.rs            OS メニュー
-  commands/                  IPC ハンドラー（files, git, language, language_server, notification, pty, search）
+  commands/                  IPC ハンドラー（files, git, language, language_server, notification, pty, search, usage）
   core/                      ロジック
     files.rs                 読み書き、リビジョン、複製、ごみ箱移動、大ファイル閲覧、クイックオープンの索引
     file_watcher.rs          ファイルと Git 状態の監視
@@ -43,6 +43,7 @@ src-tauri/src/
     git/                     branches（切り替え）、remote（fetch／pull／push）、history（履歴と blame）、conflicts（競合）
     lsp/                     rpc（通信形式）、client（プロセス）、servers（検出と設定）、trust（許可）、mod（文書の同期と状態）
     trusted_folders.rs       信頼済みフォルダーの永続化と管理
+    usage/                   エージェントの使用量。codex（ログ）、antigravity（agy）、mod（設定、間隔、Claude Code の値）
     error_log.rs             サニタイズ済みエラーログの追記とローテーション
     window_state.rs          ウィンドウ位置・サイズの保存と安全な復元
     language_project.rs      言語解析に渡すファイルの収集

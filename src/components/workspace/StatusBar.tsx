@@ -1,11 +1,14 @@
-import { Braces, GitBranch, WrapText } from 'lucide-react';
-import { useSyncExternalStore } from 'react';
+import { Braces, Gauge, GitBranch, WrapText } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
 import { ariaShortcut, getShortcutRevision, shortcutTooltip, subscribeShortcuts } from '../../services/keybindingService';
 import { languageOptions } from '../../services/editorLanguage';
 import { activeServerStatus, getServerVersion, serverLanguage, serverLanguageNames, subscribeServers } from '../../services/languageServer';
 import { invoke } from '../../services/tauriBridge';
 import { getSettings, subscribeSettings, updateSettings } from '../../services/settings';
+import {
+  formatPercent, formatTime, getUsage, highestWindow, subscribeUsage, usageAgentNames, usageAgentShortNames, usageLevel, usageStateLabel, windowName,
+} from '../../services/usage';
 import {
   cycleActiveEditorIndent,
   getStatusBarSnapshot,
@@ -21,6 +24,7 @@ export function StatusBar({
   onOpenGit,
   onTrustGit,
   onOpenGoToLine,
+  onOpenUsage,
 }: {
   root?: string;
   gitBranch?: string | null;
@@ -28,6 +32,7 @@ export function StatusBar({
   onOpenGit(): void;
   onTrustGit(): void;
   onOpenGoToLine(): void;
+  onOpenUsage(): void;
 }) {
   const labels = useDisplayLanguage();
   const mac = /Mac/.test(navigator.platform);
@@ -79,6 +84,7 @@ export function StatusBar({
         ))}
       </div>
       <div className="status-bar-right">
+        {root && <UsageItem onOpen={onOpenUsage} />}
         {serverLabel && server.state !== 'stopped' && <button type="button" className="status-item" title={serverTitle}
           disabled={server.state === 'disabled'}
           onClick={() => void invoke(server.state === 'untrusted' ? 'lsp_enable' : 'lsp_restart', { language }).catch(() => undefined)}>
@@ -131,4 +137,36 @@ export function StatusBar({
       </div>
     </footer>
   );
+}
+
+/** US5: エージェントごとに、最も使用率の高い枠を示す */
+function UsageItem({ onOpen }: { onOpen(): void }) {
+  const labels = useDisplayLanguage();
+  const { usage: settings, language } = useSyncExternalStore(subscribeSettings, getSettings);
+  const usage = useSyncExternalStore(subscribeUsage, getUsage);
+  const [now, setNow] = useState(() => Date.now());
+  const shown = usage.filter(({ agent }) => settings[agent].enabled && settings[agent].statusBar);
+  const active = shown.length > 0;
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+
+  if (!active) return null;
+  const items = shown.map(value => {
+    const highest = highestWindow(value, now);
+    const percent = highest ? formatPercent(highest.window.usedPercent) : '—';
+    const detail = highest ? [
+      highest.group, windowName(highest.window, labels), percent,
+      highest.window.resetsAt !== null && labels.usageResetsAt.replace('{time}', formatTime(highest.window.resetsAt, language)),
+    ].filter(Boolean).join(' · ') : usageStateLabel(value, labels);
+    return { agent: value.agent, percent, level: highest ? usageLevel(highest.window.usedPercent) : 'normal', title: `${usageAgentNames[value.agent]}: ${detail}` };
+  });
+  const title = items.map(item => item.title).join('\n');
+  return <button type="button" className="status-item usage-status" onClick={onOpen} title={title} aria-label={`${labels.usage}. ${title}`}>
+    <Gauge aria-hidden="true" />
+    {items.map(({ agent, percent, level }) => <span key={agent} data-level={level}>{usageAgentShortNames[agent]} {percent}</span>)}
+  </button>;
 }

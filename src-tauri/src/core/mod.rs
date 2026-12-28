@@ -23,4 +23,5 @@ pub mod search;
 pub mod session;
 pub mod terminal_control;
 pub mod trusted_folders;
+pub mod usage;
 pub mod window_state;

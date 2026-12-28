@@ -20,6 +20,7 @@ const scenarios = [
   { name: 'markdown-preview', actions: [], clicks: { en: ['.dv-tab:has-text("README.md")', 'button:visible:text-is("Split")'], ja: ['.dv-tab:has-text("README.md")', 'button:visible:text-is("分割")'] }, required: ['table', 'h1'] },
   { name: 'theme-rose-pine-dawn', theme: 'rose-pine-dawn', actions: ['split-right', 'terminal', 'split-below'], required: ['.cm-editor', '.xterm-screen'] },
   { name: 'theme-everforest', theme: 'everforest-dark', actions: ['split-right', 'terminal', 'split-below'], required: ['.cm-editor', '.xterm-screen'] },
+  { name: 'usage', query: '?usage', usage: true, actions: ['usage'], required: ['.usage-window progress', '.usage-status', 'text=Reset. Updates'], requiredJa: ['.usage-window progress', '.usage-status', 'text=リセット済み'] },
   { name: 'settings', actions: ['settings'], required: ['text=Settings'], requiredJa: ['text=設定'] },
 ];
 // Japanese screens use the same definitions and get a -ja suffix.
@@ -32,7 +33,8 @@ async function capture(browser, baseUrl, scenario, language) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const themes = scenario.theme ? { uiTheme: scenario.theme, editorTheme: scenario.theme, theme: scenario.theme } : {};
-  await page.addInitScript(settings => localStorage.setItem('sdedit.settings', JSON.stringify(settings)), { fontSize: 14, scrollback: 1000, language: language.id, ...themes });
+  const usage = scenario.usage ? { usage: Object.fromEntries(['claude', 'codex', 'antigravity'].map(agent => [agent, { enabled: true }])) } : {};
+  await page.addInitScript(settings => localStorage.setItem('sdedit.settings', JSON.stringify(settings)), { fontSize: 14, scrollback: 1000, language: language.id, ...themes, ...usage });
   await page.addInitScript(() => localStorage.setItem('sdedit.recentWorkspaces', JSON.stringify(['/sample-project', '/sample-notes'])));
   await page.addInitScript({ path: join(project, 'screenshots/mock.js') });
   await page.goto(baseUrl + (scenario.query ?? ''));

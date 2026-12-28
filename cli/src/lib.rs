@@ -76,6 +76,14 @@ pub enum Request {
         kind: NoticeKind,
         message: String,
     },
+    /// US1: Claude Code がステータスラインに渡した利用枠
+    Usage {
+        pane: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        five_hour: Option<UsageWindow>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seven_day: Option<UsageWindow>,
+    },
     Send {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane: Option<String>,
@@ -92,6 +100,14 @@ pub enum Request {
         line: Option<u32>,
         column: Option<u32>,
     },
+}
+
+/// 使用率（0〜100）と、エポック秒のリセット時刻
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct UsageWindow {
+    pub used_percent: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

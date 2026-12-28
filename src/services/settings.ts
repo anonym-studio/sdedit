@@ -26,6 +26,14 @@ export type AutoSaveMode = (typeof autoSaveModes)[number];
 export type LanguageServerSetting = { enabled: boolean; path: string };
 export type LanguageServerSettings = { rust: LanguageServerSetting; python: LanguageServerSetting };
 
+/** `agy` を実行する間隔（分）。0 は手動のみ */
+export const usageMinutes = [5, 15, 30, 0] as const;
+export type UsageSettings = {
+  claude: { enabled: boolean; statusBar: boolean; terminal: boolean };
+  codex: { enabled: boolean; statusBar: boolean; terminal: boolean; path: string };
+  antigravity: { enabled: boolean; statusBar: boolean; terminal: boolean; path: string; minutes: number };
+};
+
 export type Settings = {
   uiTheme: UiTheme;
   showStatusBar: boolean;
@@ -50,6 +58,7 @@ export type Settings = {
   terminalControlEnabled: boolean;
   restoreWindows: boolean;
   languageServers: LanguageServerSettings;
+  usage: UsageSettings;
 };
 
 const defaults: Settings = {
@@ -76,6 +85,11 @@ const defaults: Settings = {
   terminalControlEnabled: true,
   restoreWindows: true,
   languageServers: { rust: { enabled: true, path: '' }, python: { enabled: true, path: '' } },
+  usage: {
+    claude: { enabled: false, statusBar: true, terminal: true },
+    codex: { enabled: false, statusBar: true, terminal: true, path: '' },
+    antigravity: { enabled: false, statusBar: true, terminal: true, path: '', minutes: 15 },
+  },
 };
 
 function checkLanguageServer(value: unknown, label: string): LanguageServerSetting {
@@ -88,6 +102,25 @@ function checkLanguageServer(value: unknown, label: string): LanguageServerSetti
   return { enabled, path };
 }
 
+
+function checkUsage(value: unknown): UsageSettings {
+  const usage = (value ?? {}) as Record<string, unknown>;
+  const agent = (id: keyof UsageSettings) => {
+    const record = (usage[id] ?? {}) as Record<string, unknown>;
+    const { enabled, path } = checkLanguageServer({ enabled: false, ...record }, `usage.${id}`);
+    const { statusBar = true, terminal = true, minutes = 15 } = record;
+    if (typeof statusBar !== 'boolean') throw new Error(`usage.${id}.statusBar must be true or false.`);
+    if (typeof terminal !== 'boolean') throw new Error(`usage.${id}.terminal must be true or false.`);
+    return { enabled, statusBar, terminal, path, minutes };
+  };
+  const { enabled, statusBar, terminal } = agent('claude');
+  const { minutes: _unused, ...codex } = agent('codex');
+  const { minutes, ...antigravity } = agent('antigravity');
+  if (!usageMinutes.some(allowed => allowed === minutes)) {
+    throw new Error(`usage.antigravity.minutes must be one of ${usageMinutes.join(', ')}.`);
+  }
+  return { claude: { enabled, statusBar, terminal }, codex, antigravity: { ...antigravity, minutes: minutes as number } };
+}
 
 function checkFontFamily(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length > 200 || Array.from(value).some(char => char.charCodeAt(0) < 32)) {
@@ -222,6 +255,7 @@ export function checkedSettings(value: unknown): Settings {
       rust: checkLanguageServer(servers.rust, 'languageServers.rust'),
       python: checkLanguageServer(servers.python, 'languageServers.python'),
     },
+    usage: checkUsage(record.usage),
   };
 }
 

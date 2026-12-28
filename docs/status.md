@@ -21,7 +21,7 @@
 | `v0.1.5` の公開前の検証 | macOS で `npm run check` が成功（フロントエンド 108 件、デスクトップ 106 件、CLI）。複数ウィンドウは、試験用のデスクトップ版をスクリプトで操作して確認（[記録](test_results/2026-12-11_macOS.md)）。`main` の `e8ac2c6` で Ubuntu と Windows の CI が成功 |
 | `v0.1.5` のリリース | Run `48595030000` で 3 OS のビルド、macOS の Developer ID 署名・公証、公開が成功（日本時間 2026-12-11）。macOS のビルドは runner が割り当てられず、再実行した。タグ `v0.1.5` は `e8ac2c6` |
 | `v0.1.5` の公開物 | 3 ファイルのチェックサムが一致。macOS 版は版 `0.1.5`、署名の検証、公証のステープル、Gatekeeper の判定に合格。配布ファイル（バイト）: macOS 8,739,379、Windows 6,683,886、Linux 6,856,305。公開版の起動は未確認 |
-| `v0.1.6` の開発版 | 計画の全項目（LS1〜LS5、GB1、GS1、GH1、GH2、GC1、AI1〜AI3、PT1、DOC1、L1）を実装。macOS の試験用のデスクトップ版をスクリプトで操作して確認（[記録](test_results/2026-12-24_macOS.md)）。手での操作、Windows と Linux、実際のネットワークと認証は未確認 |
+| `v0.1.6` の開発版 | 計画の全項目（LS1〜LS5、GB1、GS1、GH1、GH2、GC1、AI1〜AI3、PT1、DOC1、L1、US0〜US6）を実装。US は自動テストと模擬の画面で確認した。デスクトップ版では Claude Code の値の受信と端末の枠の表示を利用者が確認し、ほかの操作は未確認（[記録](test_results/2026-12-29_macOS_usage.md)）。ほかはmacOS の試験用のデスクトップ版をスクリプトで操作して確認（[記録](test_results/2026-12-24_macOS.md)）。手での操作、Windows と Linux、実際のネットワークと認証は未確認 |
 | README とサイトの画面例 | `v0.1.4` の画面例に差し替え、サイトとマニュアルを更新して公開（PR #28〜#30、2026-12-05）。公開先のページと画像の取得を確認。`v0.1.5` の公開後、サイトとマニュアルの本文を更新して公開（PR #35、2026-12-11）。日英のトップとワークスペースの章で版の表記と追加した節を確認。画面例は `v0.1.4` のまま |
 | サイズ、起動時間、メモリ、CPU | 配布ファイルは各版の公開物の行のとおり（`v0.1.3` は macOS 8,564,614、Windows 6,502,992、Linux 6,679,657 バイト）。PF09 は `89d3dc2` で計測済み（`sdedit` 10.08 MiB、`wsctl` 393 KiB、`dist/` 8.98 MiB）。PF01・PF02 は公開版の基準値が未計測（`RL-05`） |
 | macOS の署名と公証 | `v0.1.1`（Run `46141711971`）から署名・公証済みで公開。Environment `release-signing`（`main` と `v*` に限定）を使用（[手順](process/release_signing.md)） |
@@ -29,7 +29,7 @@
 
 ### 次の取り組み
 
-1. **`v0.1.5` の公開後**: 公開版の起動と、公開前に実施していない画面操作（[検証記録](test_results/2026-12-11_macOS.md) の「未実施」）を確認する。次の版（`v0.1.6`）は [開発計画](plans/plan_v0.1.6.md) の項目を実装した。PR #38 で `main` にマージし、Ubuntu と Windows の CI は成功した。残りは、[手での確認](quality/manual_checks_v0.1.6.md)（未実施）、公開の判断、公開後のサイトの更新。
+1. **`v0.1.5` の公開後**: 公開版の起動と、公開前に実施していない画面操作（[検証記録](test_results/2026-12-11_macOS.md) の「未実施」）を確認する。次の版（`v0.1.6`）は [開発計画](plans/plan_v0.1.6.md) の項目を実装した。PR #38 で `main` にマージし、Ubuntu と Windows の CI は成功した。[使用量の表示](plans/usagemonitor.md)（US）は `feat/usage-monitor` で実装し、まだマージしていない。残りは、[手での確認](quality/manual_checks_v0.1.6.md)（未実施）、公開の判断、公開後のサイトの更新。
 2. **`v0.1.7` の計画**: [開発計画](plans/plan_v0.1.7.md) を作成した（2026-12-29）。範囲と優先度は確認済みで、実装は始めていない。GPUI への構成の変更（`v0.2` を想定）の試作を含む。移行する場合は、対応 OS を macOS（Apple Silicon と Intel）に絞る。
 3. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](process/release_signing.md)）。
 

@@ -9,6 +9,7 @@ import { matchThemePreset, schemeNames, themePresets } from '../../services/them
 import {
   getSettings,
   saveSettings,
+  subscribeSettings,
   terminalSettingLimits,
   type AutoSaveMode,
   type CodeTheme,
@@ -37,7 +38,9 @@ import {
 } from '../../services/keybindingService';
 import { serverLanguageNames, serverLanguages, type ServerLanguage } from '../../services/languageServer';
 import { errorMessage, invoke } from '../../services/tauriBridge';
+import { usageSectionEvent } from '../../services/usage';
 import { InstallSkillDialog } from './InstallSkillDialog';
+import { UsageSettings } from './UsageSettings';
 
 type TrustedServer = { path: string; language: ServerLanguage; program: string };
 
@@ -67,6 +70,7 @@ export function SettingsTab() {
   const [terminalControlEnabled, setTerminalControlEnabled] = useState(initial.terminalControlEnabled);
   const [restoreWindows, setRestoreWindows] = useState(initial.restoreWindows);
   const [languageServers, setLanguageServers] = useState(initial.languageServers);
+  const [usage, setUsage] = useState(initial.usage);
   const [json, setJson] = useState(() => JSON.stringify({
     ...initial,
     shortcuts: exportShortcutOverrides(/Mac/.test(navigator.platform)),
@@ -92,6 +96,22 @@ export function SettingsTab() {
   const [hookCopied, setHookCopied] = useState(false);
   const [skillDialogOpen, setSkillDialogOpen] = useState(false);
 
+  // 「使用量」タブの「有効にする」と、ほかのウィンドウでの保存を反映する
+  useEffect(() => {
+    let previous = JSON.stringify(getSettings().usage);
+    return subscribeSettings(() => {
+      const next = getSettings().usage;
+      if (JSON.stringify(next) === previous) return;
+      previous = JSON.stringify(next);
+      setUsage(next);
+    });
+  }, []);
+  // 使用量の区画を開く場合は、絞り込みと JSON の表示を解く
+  useEffect(() => {
+    const show = () => { setFilter(''); setMode('form'); };
+    window.addEventListener(usageSectionEvent, show);
+    return () => window.removeEventListener(usageSectionEvent, show);
+  }, []);
   useEffect(() => subscribeShortcuts(() => setShortcutVersion(v => v + 1)), []);
   useEffect(() => {
     if (!window.__TAURI__) return;
@@ -115,6 +135,8 @@ export function SettingsTab() {
   );
 
   const showLanguageServers = matches(labels.languageServersSection, 'language server', 'lsp', 'rust', 'python', 'rust-analyzer', 'pyright');
+
+  const showUsage = matches(labels.usageSection, labels.usage, labels.usageInStatusBar, labels.usageInTerminal, labels.usageStatusLine, 'usage', 'limit', 'quota', 'claude', 'codex', 'agy', 'antigravity', 'statusline', '使用量');
 
   function syncFromCurrent() {
     const current = getSettings();
@@ -141,6 +163,7 @@ export function SettingsTab() {
     setTerminalControlEnabled(current.terminalControlEnabled);
     setRestoreWindows(current.restoreWindows);
     setLanguageServers(current.languageServers);
+    setUsage(current.usage);
     const mac = /Mac/.test(navigator.platform);
     setJson(JSON.stringify({ ...current, shortcuts: exportShortcutOverrides(mac) }, null, 2));
   }
@@ -204,6 +227,7 @@ export function SettingsTab() {
                   terminalControlEnabled,
                   restoreWindows,
                   languageServers,
+                  usage,
                 } satisfies Settings);
               }
               syncFromCurrent();
@@ -233,7 +257,7 @@ export function SettingsTab() {
                 value={filter}
                 onChange={event => setFilter(event.target.value)}
               />
-              {!showAppearance && !showEditor && !showTerminal && (
+              {!showAppearance && !showEditor && !showTerminal && !showLanguageServers && !showUsage && (
                 <p className="settings-status">{labels.noMatchingSettings}</p>
               )}
               {showAppearance && <fieldset className="settings-group">
@@ -426,6 +450,8 @@ export function SettingsTab() {
                   </div>;
                 })}
               </fieldset>}
+
+              {showUsage && <UsageSettings value={usage} language={language} onChange={setUsage} />}
             </>
           ) : (
             <label className="settings-json-field">
