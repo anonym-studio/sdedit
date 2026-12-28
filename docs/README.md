@@ -31,6 +31,7 @@
 | [テスト計画](quality/test_plan.md) | テストの構成、項目、実施の区切り |
 | [配色の出典とライセンス](third_party_themes.md) | 同梱する配色の出典 |
 | [v0.1.4 の手動確認](quality/manual_checks_v0.1.4.md) | macOS の未記録の項目と、同梱スキルをエージェントで実行する手順 |
+| [v0.1.6 の手動確認](quality/manual_checks_v0.1.6.md) | 公開前に macOS の画面で確かめる手順 |
 | [検証記録](test_results/) | 実施した確認の結果（日付と OS ごと） |
 
 ## 運用の決まり（`process/`）
