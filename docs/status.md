@@ -29,7 +29,7 @@
 
 ### 次の取り組み
 
-1. **`v0.1.5` の公開後**: 公開版の起動と、公開前に実施していない画面操作（[検証記録](test_results/2026-12-11_macOS.md) の「未実施」）を確認する。次の版（`v0.1.6`）は [開発計画](plans/plan_v0.1.6.md) の項目を実装した。PR #38 で `main` にマージし、Ubuntu と Windows の CI は成功した。残りは、手での確認、公開の判断、公開後のサイトの更新。
+1. **`v0.1.5` の公開後**: 公開版の起動と、公開前に実施していない画面操作（[検証記録](test_results/2026-12-11_macOS.md) の「未実施」）を確認する。次の版（`v0.1.6`）は [開発計画](plans/plan_v0.1.6.md) の項目を実装した。PR #38 で `main` にマージし、Ubuntu と Windows の CI は成功した。残りは、[手での確認](quality/manual_checks_v0.1.6.md)（未実施）、公開の判断、公開後のサイトの更新。
 2. **`v0.1.7` の計画**: [開発計画](plans/plan_v0.1.7.md) を作成した（2026-12-29）。範囲と優先度は確認済みで、実装は始めていない。GPUI への構成の変更（`v0.2` を想定）の試作を含む。移行する場合は、対応 OS を macOS（Apple Silicon と Intel）に絞る。
 3. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](process/release_signing.md)）。
 
