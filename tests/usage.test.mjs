@@ -96,8 +96,10 @@ test('US1: the wrapped command runs unchanged inside and outside sdedit', { skip
     assert.equal(run(merged, { PATH: `${directory}:${system}` }), direct);
     assert.equal(run(merged, { PATH: system, APP_PANE_ID: 'pane' }), direct);
     const empty = buildStatusLinePreview('', false).merged;
-    assert.equal(run(empty, inside), '[wsctl]');
-    assert.equal(run(empty, { PATH: system }), '');
+    // 標準入力を読まずに終わるので、入力を渡すと書き込みが EPIPE になることがある
+    const runWithoutInput = env => execFileSync('sh', ['-c', JSON.parse(empty).statusLine.command], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.equal(runWithoutInput(inside), '[wsctl]');
+    assert.equal(runWithoutInput({ PATH: system }), '');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
