@@ -7,8 +7,9 @@ use std::{ops::Range, path::PathBuf};
 
 use gpui::prelude::*;
 use gpui::{
-    div, list, px, rgb, AnyElement, App, Context, EventEmitter, FocusHandle, Focusable,
-    HighlightStyle, ListAlignment, ListOffset, ListState, StyledText, Window,
+    div, list, px, rgb, AnyElement, App, ClipboardItem, Context, EventEmitter, FocusHandle,
+    Focusable, HighlightStyle, KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton,
+    StyledText, WeakEntity, Window,
 };
 use gpui_kit::component::highlighter::{HighlightTheme, SyntaxHighlighter};
 use gpui_kit::component::{ActiveTheme as _, Rope};
@@ -70,6 +71,45 @@ fn colors(diff: &Diff, language: &str, theme: &HighlightTheme) -> Colors {
     found
 }
 
+/// 選んでいる文字。列は、左右表示の旧側（`Some(true)`）か新側、Unified なら `None`。
+/// 位置は、`Diff::lines` の番号とバイト位置。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Selection {
+    column: Option<bool>,
+    anchor: (usize, usize),
+    head: (usize, usize),
+}
+
+impl Selection {
+    /// `line` のうち、選んでいる範囲。
+    fn range(&self, line: usize, kind: Kind, length: usize) -> Option<Range<usize>> {
+        let shown = !matches!(
+            (self.column, kind),
+            (_, Kind::Hunk | Kind::Note) | (Some(true), Kind::Added) | (Some(false), Kind::Removed)
+        );
+        let (from, to) = (self.anchor.min(self.head), self.anchor.max(self.head));
+        if !shown || line < from.0 || line > to.0 {
+            return None;
+        }
+        let start = if line == from.0 { from.1 } else { 0 };
+        let end = if line == to.0 { to.1 } else { length };
+        Some(start.min(length)..end.min(length))
+    }
+
+    fn text(&self, diff: &Diff) -> String {
+        let lines: Vec<_> = diff
+            .lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, line)| {
+                let range = self.range(index, line.kind, line.text.len())?;
+                line.text.get(range)
+            })
+            .collect();
+        lines.join("\n")
+    }
+}
+
 #[derive(Debug)]
 pub enum DiffEvent {
     OpenFile(PathBuf),
@@ -80,6 +120,7 @@ pub struct DiffView {
     pub target: Target,
     pub diff: Diff,
     colors: Colors,
+    selection: Option<Selection>,
     pub side: bool,
     pub message: String,
     list: ListState,
@@ -96,6 +137,7 @@ impl DiffView {
             target,
             diff: Diff::default(),
             colors: Vec::new(),
+            selection: None,
             side: true,
             message: tr("Loading…", "読み込み中…").into(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
@@ -147,6 +189,7 @@ impl DiffView {
                         let path = &view.target.path;
                         let language = crate::document::language(path, "");
                         view.colors = colors(&found, language, &cx.theme().highlight_theme);
+                        view.selection = None;
                         view.diff = found;
                     }
                     Err(error) => {
@@ -177,6 +220,7 @@ impl DiffView {
 
     pub fn toggle_side(&mut self, cx: &mut Context<Self>) {
         self.side = !self.side;
+        self.selection = None;
         self.reset_rows(ListOffset::default());
         cx.notify();
     }
@@ -208,8 +252,37 @@ impl DiffView {
         }
     }
 
+    /// マウスの位置まで選ぶ。`start` なら、そこから選び直す。
+    fn select(&mut self, column: Option<bool>, at: (usize, usize), start: bool) {
+        match &mut self.selection {
+            _ if start => {
+                self.selection = Some(Selection {
+                    column,
+                    anchor: at,
+                    head: at,
+                })
+            }
+            Some(selection) if selection.column == column => selection.head = at,
+            _ => {}
+        }
+    }
+
+    fn copy(&self, cx: &mut App) {
+        let text = self.selection.map(|selection| selection.text(&self.diff));
+        if let Some(text) = text.filter(|text| !text.is_empty()) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
     /// 行番号と本文。`number` は、出す行番号。
-    fn cell(&self, line: Option<usize>, numbers: &[Option<u32>]) -> AnyElement {
+    fn cell(
+        &self,
+        line: Option<usize>,
+        column: Option<bool>,
+        numbers: &[Option<u32>],
+        view: &WeakEntity<Self>,
+    ) -> AnyElement {
+        let index = line.unwrap_or_default();
         let syntax = line.and_then(|line| self.colors.get(line)).cloned();
         let line: Option<&Line> = line.and_then(|line| self.diff.lines.get(line));
         let cell = div().flex_1().min_w_0().flex().gap_2().px_1();
@@ -237,6 +310,28 @@ impl DiffView {
                     };
                     (range, style)
                 });
+        let selected = self
+            .selection
+            .filter(|selection| selection.column == column)
+            .and_then(|selection| selection.range(index, line.kind, line.text.len()))
+            .filter(|range| !range.is_empty())
+            .map(|range| {
+                let style = HighlightStyle {
+                    background_color: Some(rgb(theme::terminal_selection()).into()),
+                    ..Default::default()
+                };
+                (range, style)
+            });
+        let styled = StyledText::new(line.text.clone()).with_highlights(gpui::combine_highlights(
+            gpui::combine_highlights(syntax.unwrap_or_default(), highlight),
+            selected,
+        ));
+        let layout = styled.layout().clone();
+        let pointed = move |position| match layout.index_for_position(position) {
+            Ok(at) | Err(at) => at,
+        };
+        let pointed_down = pointed.clone();
+        let (down, moved) = (view.clone(), view.clone());
         cell.when_some(background, |cell, color| cell.bg(rgb(color)))
             .children(numbers.iter().map(|number| {
                 div()
@@ -246,23 +341,42 @@ impl DiffView {
                     .child(number.map(|number| number.to_string()).unwrap_or_default())
             }))
             .child(div().w(px(8.)).flex_none().child(mark))
-            .child(div().flex_1().min_w_0().child(
-                StyledText::new(line.text.clone()).with_highlights(gpui::combine_highlights(
-                    syntax.unwrap_or_default(),
-                    highlight,
-                )),
-            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                        let at = (index, pointed_down(event.position));
+                        let _ = down.update(cx, |view, cx| {
+                            window.focus(&view.focus, cx);
+                            view.select(column, at, !event.modifiers.shift);
+                            cx.notify();
+                        });
+                    })
+                    .on_mouse_move(move |event, _, cx| {
+                        if event.pressed_button != Some(MouseButton::Left) {
+                            return;
+                        }
+                        let at = (index, pointed(event.position));
+                        let _ = moved.update(cx, |view, cx| {
+                            view.select(column, at, false);
+                            cx.notify();
+                        });
+                    })
+                    .child(styled),
+            )
             .into_any_element()
     }
 
-    fn row(&self, row: usize) -> AnyElement {
+    fn row(&self, row: usize, view: &WeakEntity<Self>) -> AnyElement {
         let row_of = |line: Option<usize>| line.and_then(|line| self.diff.lines.get(line));
         let full = div().w_full().flex();
         if !self.side {
             let line = self.diff.lines.get(row);
             let numbers = line.map(|line| [line.old, line.new]).unwrap_or_default();
             return full
-                .child(self.cell(line.map(|_| row), &numbers))
+                .child(self.cell(line.map(|_| row), None, &numbers, view))
                 .into_any_element();
         }
         let Some(&(left, right)) = self.diff.pairs.get(row) else {
@@ -273,12 +387,24 @@ impl DiffView {
         if left == right
             && left_line.is_some_and(|line| matches!(line.kind, Kind::Hunk | Kind::Note))
         {
-            return full.child(self.cell(left, &[])).into_any_element();
+            return full
+                .child(self.cell(left, Some(true), &[], view))
+                .into_any_element();
         }
-        full.child(self.cell(left, &[left_line.and_then(|line| line.old)]))
-            .child(div().w(px(1.)).bg(rgb(theme::line())))
-            .child(self.cell(right, &[right_line.and_then(|line| line.new)]))
-            .into_any_element()
+        full.child(self.cell(
+            left,
+            Some(true),
+            &[left_line.and_then(|line| line.old)],
+            view,
+        ))
+        .child(div().w(px(1.)).bg(rgb(theme::line())))
+        .child(self.cell(
+            right,
+            Some(false),
+            &[right_line.and_then(|line| line.new)],
+            view,
+        ))
+        .into_any_element()
     }
 }
 
@@ -307,6 +433,13 @@ impl Render for DiffView {
         };
         div()
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+                let key = &event.keystroke;
+                if key.modifiers.platform && key.key == "c" {
+                    view.copy(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -359,7 +492,7 @@ impl Render for DiffView {
             .child(
                 list(
                     self.list.clone(),
-                    cx.processor(|view, row, _, _| view.row(row)),
+                    cx.processor(|view, row, _, cx| view.row(row, &cx.entity().downgrade())),
                 )
                 .flex_1(),
             )
@@ -384,5 +517,22 @@ mod tests {
         assert!(colors(&diff, "plaintext", &HighlightTheme::default_dark())
             .iter()
             .all(Vec::is_empty));
+    }
+
+    #[test]
+    fn copies_the_selected_text_of_one_column() {
+        let diff = diff::parse("@@ -1,2 +1,2 @@\n abc\n-def\n+xyz\n");
+        let copy = |column, anchor, head| {
+            Selection {
+                column,
+                anchor,
+                head,
+            }
+            .text(&diff)
+        };
+        // 旧側は追加の行を、新側は削除の行を含めない。逆向きに選んでも同じ。
+        assert_eq!(copy(Some(true), (1, 1), (2, 2)), "bc\nde");
+        assert_eq!(copy(Some(false), (3, 2), (1, 1)), "bc\nxy");
+        assert_eq!(copy(None, (2, 1), (3, 1)), "ef\nx");
     }
 }
