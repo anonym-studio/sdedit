@@ -1,43 +1,26 @@
-//! sdedit の GPUI 版（`v0.2.0`、開発中）。今は指定したフォルダーで端末を1つ開くだけ。
+//! sdedit の GPUI 版（`v0.2.0`、開発中）。今は指定したフォルダーの端末を、分割とタブで並べる。
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
 mod startup;
 mod terminal;
+mod workspace;
 
-use gpui::prelude::*;
 use gpui::{
-    actions, div, px, rgb, size, App, Bounds, Context, Entity, Focusable, KeyBinding, Menu,
-    MenuItem, SharedString, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    actions, px, size, App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
+    WindowBounds, WindowOptions,
 };
-use gpui_platform::application;
+use gpui_kit::component::dock::ToggleZoom;
+use gpui_kit::component::{Theme, ThemeMode};
 use sdedit_core::pty_manager::PtyManager;
 
-use crate::terminal::{Copy, Find, Paste, SelectAll, TerminalView};
+use crate::terminal::{Copy, Find, Paste, SelectAll};
+use crate::workspace::{
+    CloseTerminal, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextPane, NextTab,
+    PreviousPane, PreviousTab, SplitDown, SplitRight, Workspace,
+};
 
 actions!(sdedit, [Quit]);
-
-struct Workspace {
-    /// フォルダーの指定がない場合は、その旨を表示する。
-    terminal: Option<Entity<TerminalView>>,
-}
-
-impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let base = div()
-            .flex()
-            .size_full()
-            .bg(rgb(0x1f2329))
-            .text_color(rgb(0xc9d1d9));
-        match &self.terminal {
-            Some(terminal) => base.child(terminal.clone()),
-            None => base
-                .items_center()
-                .justify_center()
-                .child(SharedString::from("No folder")),
-        }
-    }
-}
 
 fn main() {
     let cwd = std::env::current_dir().unwrap_or_else(|_| "/".into());
@@ -45,7 +28,11 @@ fn main() {
 
     let pty = PtyManager::default();
 
-    application().run(move |cx: &mut App| {
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    app.run(move |cx: &mut App| {
+        gpui_kit::init(cx);
+        // 今の版の初期値に合わせる。テーマの設定は未実装。
+        Theme::change(ThemeMode::Dark, None, cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
@@ -53,6 +40,16 @@ fn main() {
             KeyBinding::new("cmd-v", Paste, Some("Terminal")),
             KeyBinding::new("cmd-a", SelectAll, Some("Terminal")),
             KeyBinding::new("cmd-f", Find, Some("Terminal")),
+            // 今の版の既定の割り当て。設定での変更は未実装。
+            KeyBinding::new("cmd-shift-m", ToggleZoom, None),
+            KeyBinding::new("alt-shift-left", MoveLeft, None),
+            KeyBinding::new("alt-shift-right", MoveRight, None),
+            KeyBinding::new("alt-shift-up", MoveUp, None),
+            KeyBinding::new("alt-shift-down", MoveDown, None),
+            KeyBinding::new("alt-pageup", PreviousPane, None),
+            KeyBinding::new("alt-pagedown", NextPane, None),
+            KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+            KeyBinding::new("ctrl-tab", NextTab, None),
         ]);
         let children = pty.clone();
         cx.on_app_quit(move |_| {
@@ -60,11 +57,28 @@ fn main() {
             async {}
         })
         .detach();
-        cx.set_menus(vec![Menu {
-            name: "sdedit".into(),
-            items: vec![MenuItem::action("Quit sdedit", Quit)],
+        let menu = |name: &'static str, items| Menu {
+            name: name.into(),
+            items,
             disabled: false,
-        }]);
+        };
+        cx.set_menus(vec![
+            menu("sdedit", vec![MenuItem::action("Quit sdedit", Quit)]),
+            menu(
+                "ターミナル",
+                vec![
+                    MenuItem::action("新しい端末", NewTerminal),
+                    MenuItem::action("右に分割", SplitRight),
+                    MenuItem::action("下に分割", SplitDown),
+                    MenuItem::separator(),
+                    MenuItem::action("端末を閉じる", CloseTerminal),
+                ],
+            ),
+            menu(
+                "表示",
+                vec![MenuItem::action("ペインを最大化・復元", ToggleZoom)],
+            ),
+        ]);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
 
         let options = WindowOptions {
@@ -80,26 +94,10 @@ fn main() {
             ..Default::default()
         };
         let (pty, folder) = (pty.clone(), folder.clone());
-        let opening = cx.open_window(options, move |window, cx| {
-            let terminal = folder.map(|folder| {
-                cx.new(|cx| {
-                    TerminalView::new("term-1".into(), pty, &folder, window, cx)
-                        .expect("start a terminal")
-                })
-            });
-            if let Some(terminal) = &terminal {
-                let focus = terminal.read(cx).focus_handle(cx);
-                window.focus(&focus, cx);
-            }
-            cx.new(|_| Workspace { terminal })
-        });
-        cx.spawn(async move |cx| {
-            if let Err(error) = opening.await {
-                eprintln!("open the window: {error:#}");
-                std::process::exit(1);
-            }
-            cx.update(|cx| cx.activate(true));
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| Workspace::new(folder, pty, window, cx))
         })
         .detach();
+        cx.activate(true);
     });
 }

@@ -22,6 +22,7 @@ use libghostty_vt::{
 use sdedit_core::pty_manager::{PtyEvent, PtyLaunch, PtyManager};
 
 use super::{find, keys, links, screen::Screen, select};
+use crate::workspace::{CloseTerminal, SplitDown, SplitRight, Workspace};
 
 const FONT: &str = "Menlo";
 // 今の版の端末の初期値（14px、スクロールバック1000行）に合わせる。設定は未実装。
@@ -62,11 +63,14 @@ impl TerminalView {
         pty: PtyManager,
         folder: &Path,
         window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<Self, String> {
+        cx: &mut Context<Workspace>,
+    ) -> Result<Entity<Self>, String> {
         let grid = (80, 24);
         let screen = Screen::new(grid.0, grid.1, SCROLLBACK).map_err(|e| e.to_string())?;
 
+        let render_state = RenderState::new().map_err(|e| e.to_string())?;
+        let rows = RowIterator::new().map_err(|e| e.to_string())?;
+        let cells = CellIterator::new().map_err(|e| e.to_string())?;
         let (sender, receiver) = async_channel::bounded::<PtyEvent>(4);
         pty.create(
             id.clone(),
@@ -79,22 +83,13 @@ impl TerminalView {
         )
         .map_err(|e| format!("{e:?}"))?;
 
-        cx.spawn_in(window, async move |view, cx| {
-            while let Ok(event) = receiver.recv().await {
-                if view.update(cx, |view, cx| view.receive(event, cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
-        Ok(Self {
+        let view = cx.new(|cx| Self {
             id,
             pty,
             screen,
-            render_state: RenderState::new().map_err(|e| e.to_string())?,
-            rows: RowIterator::new().map_err(|e| e.to_string())?,
-            cells: CellIterator::new().map_err(|e| e.to_string())?,
+            render_state,
+            rows,
+            cells,
             focus: cx.focus_handle(),
             grid,
             cell_width: px(8.),
@@ -106,7 +101,18 @@ impl TerminalView {
             menu: None,
             find: None,
             hover: None,
-        })
+        });
+        view.update(cx, |_, cx| {
+            cx.spawn_in(window, async move |view, cx| {
+                while let Ok(event) = receiver.recv().await {
+                    if view.update(cx, |view, cx| view.receive(event, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        });
+        Ok(view)
     }
 
     fn receive(&mut self, event: PtyEvent, cx: &mut Context<Self>) {
@@ -289,6 +295,19 @@ impl TerminalView {
         cx.notify();
     }
 
+    /// 右クリックのメニューから、ウィンドウの操作を呼ぶ。
+    fn dispatch(
+        &mut self,
+        action: Box<dyn gpui::Action>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = None;
+        window.focus(&self.focus, cx);
+        window.dispatch_action(action, cx);
+        cx.notify();
+    }
+
     fn menu_items(&self, at: Point<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = matches!(self.screen.terminal.selection(), Ok(Some(_)));
         let item = |label: &'static str, enabled: bool| {
@@ -325,7 +344,23 @@ impl TerminalView {
                 )
                 .child(item("すべて選択  ⌘A", true).on_click(
                     cx.listener(|view, _, window, cx| view.select_all(&SelectAll, window, cx)),
-                )),
+                ))
+                .child(div().my_1().h(px(1.)).bg(rgb(0x454545)))
+                .child(
+                    item("右に分割", true).on_click(cx.listener(|view, _, window, cx| {
+                        view.dispatch(Box::new(SplitRight), window, cx)
+                    })),
+                )
+                .child(
+                    item("下に分割", true).on_click(cx.listener(|view, _, window, cx| {
+                        view.dispatch(Box::new(SplitDown), window, cx)
+                    })),
+                )
+                .child(
+                    item("端末を閉じる", true).on_click(cx.listener(|view, _, window, cx| {
+                        view.dispatch(Box::new(CloseTerminal), window, cx)
+                    })),
+                ),
         )
     }
 
