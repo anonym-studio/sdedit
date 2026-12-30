@@ -34,7 +34,9 @@ use super::{
     select,
 };
 use crate::color::Color;
-use crate::workspace::{CloseTab, RenameTerminal, SplitDown, SplitRight, ToggleEnter, Workspace};
+use crate::workspace::{
+    CloseTab, RenameTerminal, SendSelection, SplitDown, SplitRight, ToggleEnter, Workspace,
+};
 
 const FONT: &str = "Menlo";
 // 今の版の端末の初期値（14px、スクロールバック1000行）に合わせる。設定は未実装。
@@ -554,6 +556,15 @@ impl TerminalView {
                     cx.listener(|view, _, window, cx| view.select_all(&SelectAll, window, cx)),
                 ))
                 .child(div().my_1().h(px(1.)).bg(rgb(theme::line())))
+                .child(
+                    item(
+                        tr("Send Selection to Terminal…", "選択範囲を端末へ送る…"),
+                        selected,
+                    )
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.dispatch(Box::new(SendSelection), window, cx)
+                    })),
+                )
                 .child(
                     item(tr("Split Right", "右に分割"), true).on_click(cx.listener(
                         |view, _, window, cx| view.dispatch(Box::new(SplitRight), window, cx),

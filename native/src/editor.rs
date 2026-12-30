@@ -3,7 +3,9 @@
 use crate::i18n::tr;
 use crate::theme;
 use crate::trf;
-use crate::workspace::{FindReferences, FormatDocument, Save, ShowPreview};
+use crate::workspace::{
+    AddComment, FindReferences, FormatDocument, Save, SendSelection, ShowPreview,
+};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -15,9 +17,10 @@ use gpui::{
 use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent, PanelState},
     input::{
-        Editor, EditorState, GoToDefinition, InputEvent, LineDecoration, LineDecorationCollection,
-        LineDecorationProvider, Position, RangeDecoration, RangeDecorationCollection,
-        RangeDecorationStyle, TabSize, TextDecoration, TextDecorationCollection, ToggleCodeActions,
+        default_context_menu, Editor, EditorState, GoToDefinition, InputEvent, LineDecoration,
+        LineDecorationCollection, LineDecorationProvider, Position, RangeDecoration,
+        RangeDecorationCollection, RangeDecorationStyle, TabSize, TextDecoration,
+        TextDecorationCollection, ToggleCodeActions,
     },
 };
 
@@ -720,6 +723,34 @@ impl Render for EditorTab {
                     .when(!family.is_empty(), |view| view.font_family(family))
                     .child(
                         Editor::new(&self.state)
+                            .context_menu({
+                                let state = self.state.clone();
+                                move |menu, _, cx| {
+                                    let found = state.read(cx).context_menu_capabilities();
+                                    default_context_menu(menu, found)
+                                        .separator()
+                                        .menu(
+                                            tr("Find References", "参照を検索"),
+                                            Box::new(FindReferences),
+                                        )
+                                        .menu(
+                                            tr("Format Document", "ドキュメントの整形"),
+                                            Box::new(FormatDocument),
+                                        )
+                                        .separator()
+                                        .menu(
+                                            tr(
+                                                "Send Selection to Terminal…",
+                                                "選択範囲を端末へ送る…",
+                                            ),
+                                            Box::new(SendSelection),
+                                        )
+                                        .menu(
+                                            tr("Add Comment to Line", "行にコメント"),
+                                            Box::new(AddComment),
+                                        )
+                                }
+                            })
                             .disabled(self.document.read_only)
                             .h(relative(1.)),
                     ),

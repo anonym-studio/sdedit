@@ -205,6 +205,7 @@ pub fn language(path: &Path, content: &str) -> &'static str {
     match name.as_str() {
         "makefile" | "gnumakefile" => return "make",
         "cmakelists.txt" => return "cmake",
+        "dockerfile" | "containerfile" => return "bash",
         _ => {}
     }
     let extension = name.rsplit_once('.').map(|(_, extension)| extension);
@@ -219,10 +220,11 @@ pub fn language(path: &Path, content: &str) -> &'static str {
         "rb" => "ruby",
         "sh" | "bash" | "zsh" => "bash",
         "md" | "markdown" | "mdx" => "markdown",
-        "html" | "htm" | "vue" => "html",
-        "css" | "scss" => "css",
+        // 専用の色分けがない形式は、近い構文で色分けする。
+        "html" | "htm" | "vue" | "xml" | "svg" | "plist" => "html",
+        "css" | "scss" | "sass" | "less" => "css",
         "yaml" | "yml" => "yaml",
-        "toml" => "toml",
+        "toml" | "ini" | "cfg" | "conf" => "toml",
         "go" => "go",
         "c" | "h" => "c",
         "cpp" | "cc" | "cxx" | "hpp" => "cpp",
