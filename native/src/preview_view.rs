@@ -1,5 +1,6 @@
 //! Markdown と画像のプレビュー（PV1）。外部の内容は読み込まない。
 
+use std::hash::{Hash as _, Hasher as _};
 use std::path::{Component, Path, PathBuf};
 
 use gpui::prelude::*;
@@ -16,7 +17,37 @@ use sdedit_core::files;
 use crate::i18n::tr;
 use crate::theme;
 
-pub const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"];
+pub const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"];
+
+/// GPUI が読めない AVIF は、macOS の `sips` で PNG にして表示する。
+fn converted(path: &Path) -> Result<PathBuf, String> {
+    let avif = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("avif"));
+    if !avif {
+        return Ok(path.to_path_buf());
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (
+        path,
+        path.metadata().and_then(|found| found.modified()).ok(),
+    )
+        .hash(&mut hasher);
+    let out = std::env::temp_dir().join(format!("sdedit-preview-{:x}.png", hasher.finish()));
+    if !out.is_file() {
+        let done = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "png"])
+            .arg(path)
+            .arg("--out")
+            .arg(&out)
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !done.status.success() || !out.is_file() {
+            return Err(tr("Cannot read the image.", "画像を読み込めません。").into());
+        }
+    }
+    Ok(out)
+}
 
 pub fn is_image(path: &Path) -> bool {
     path.extension()
@@ -89,6 +120,8 @@ pub struct PreviewView {
     pub path: PathBuf,
     /// Markdown の内容。画像なら `None`。
     pub text: Option<SharedString>,
+    /// 表示に使う画像のファイル。AVIF は変換した PNG。
+    image: PathBuf,
     /// 画像の倍率（％）。`None` は枠に合わせる。
     zoom: Option<u32>,
     message: String,
@@ -104,6 +137,7 @@ impl PreviewView {
             root: root.clone(),
             path: PathBuf::new(),
             text: None,
+            image: PathBuf::new(),
             zoom: None,
             message: String::new(),
             focus: cx.focus_handle(),
@@ -127,6 +161,13 @@ impl PreviewView {
             None => files::read_image(&root, &path).err().unwrap_or_default(),
             Some(_) => String::new(),
         };
+        self.image = path.clone();
+        if text.is_none() && self.message.is_empty() {
+            match converted(&path) {
+                Ok(image) => self.image = image,
+                Err(error) => self.message = error,
+            }
+        }
         self.root = root;
         self.path = path;
         self.text = text.map(SharedString::from);
@@ -205,7 +246,7 @@ impl Render for PreviewView {
                 false => (current / 2).max(25),
             })
         };
-        let image = img(self.path.clone()).object_fit(ObjectFit::Contain);
+        let image = img(self.image.clone()).object_fit(ObjectFit::Contain);
         base.child(
             div()
                 .flex()
@@ -297,5 +338,24 @@ mod tests {
         ] {
             assert_eq!(resolve(href), None, "{href}");
         }
+    }
+
+    #[test]
+    fn converts_avif_images_for_display() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("a.png");
+        let avif = dir.path().join("a.avif");
+        std::fs::write(&png, include_bytes!("../../src-tauri/icons/32x32.png")).unwrap();
+        let made = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "avif"])
+            .arg(&png)
+            .arg("--out")
+            .arg(&avif)
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        let shown = converted(&avif).unwrap();
+        assert!(std::fs::read(shown).unwrap().starts_with(b"\x89PNG"));
+        assert_eq!(converted(&png).unwrap(), png);
     }
 }
