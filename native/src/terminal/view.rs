@@ -1,5 +1,6 @@
 //! 端末1つ分の表示と入力。
 
+use super::header;
 use super::paste;
 use crate::i18n::tr;
 use crate::theme;
@@ -73,8 +74,8 @@ pub struct TerminalView {
     exited: bool,
     /// `send --enter` を受け付けるか。右クリックのメニューの表示に使う。
     pub allow_enter: bool,
-    /// ウィンドウが調べた、状態の根拠と作業ディレクトリなど。
-    pub details: String,
+    /// ウィンドウが調べた、状態やブランチなど。
+    pub info: header::Info,
     /// 今の作業ディレクトリ。メニューからコピーする。
     pub cwd: PathBuf,
     /// 名前の入力中の文字列。入力した文字はここに入る。
@@ -138,7 +139,7 @@ impl TerminalView {
             marked: String::new(),
             exited: false,
             allow_enter: false,
-            details: String::new(),
+            info: header::Info::default(),
             cwd,
             rename: None,
             face,
@@ -658,34 +659,29 @@ impl TerminalView {
         links::at(&self.screen.terminal, cell, self.grid.0, &self.cwd).map(|link| (cell.1, link))
     }
 
-    fn header(&self) -> String {
-        let mut parts = vec![self.details.clone()];
-        if let Some(find) = &self.find {
-            parts = vec![trf!(
-                "Find: {}▏ {}",
-                "検索: {}▏ {}",
-                find.query,
-                find.status
-            )];
-        }
-        if let Some(name) = &self.rename {
-            parts = vec![trf!(
-                "Name: {name}▏ Return to save, Esc to cancel",
-                "名前: {name}▏ Return で保存、Esc で取り消し"
-            )];
-        }
+    /// 帯の代わりに出す文。入力中の検索語や名前、リンクの行き先。
+    fn prompt(&self) -> Option<String> {
         // 表示の文字と行き先が違うリンクもあるため、開く前に行き先を出す。
         if let Some((_, link)) = self.hovered_link() {
-            parts = vec![trf!(
+            return Some(trf!(
                 "⌘-click to open: {}",
                 "⌘クリックで開く: {}",
                 link.target.label()
-            )];
+            ));
         }
-        if self.exited {
-            parts.push("(exited)".into());
+        if let Some(name) = &self.rename {
+            return Some(trf!(
+                "Name: {name}▏ Return to save, Esc to cancel",
+                "名前: {name}▏ Return で保存、Esc で取り消し"
+            ));
         }
-        parts.join("  ")
+        let find = self.find.as_ref()?;
+        Some(trf!(
+            "Find: {}▏ {}",
+            "検索: {}▏ {}",
+            find.query,
+            find.status
+        ))
     }
 
     fn fit(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
@@ -1140,11 +1136,21 @@ impl Render for TerminalView {
             .bg(rgb(theme::terminal_bg()))
             .child(
                 div()
-                    .px_1()
+                    .flex_none()
+                    .px(px(10.))
+                    .py(px(4.))
+                    .border_b_1()
+                    .border_color(rgb(theme::line()))
                     .text_size(px(11.))
                     .text_color(rgb(theme::muted()))
                     .whitespace_nowrap()
-                    .child(self.header()),
+                    .overflow_hidden()
+                    .map(|bar| match self.prompt() {
+                        Some(text) => bar.child(text),
+                        None => {
+                            bar.child(header::render(&self.info, self.allow_enter, self.exited))
+                        }
+                    }),
             )
             .children(menu)
             .child(

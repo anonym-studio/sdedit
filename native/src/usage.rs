@@ -24,19 +24,33 @@ fn remaining(resets_at: i64, now: i64) -> String {
     }
 }
 
-/// `snapshot` の中の `agent` の枠を1行にする。値がなければ `None`。
-/// リセットの時刻を過ぎた割合は分からないので出さない。
-pub fn line(snapshot: &Value, agent: &str, now: i64) -> Option<String> {
-    let usage = snapshot
-        .as_array()?
-        .iter()
-        .find(|usage| usage["agent"] == agent)?;
-    let mut parts = Vec::new();
-    for group in usage["groups"].as_array()? {
-        for window in group["windows"].as_array()? {
+/// 枠1つ分の使用量。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub name: String,
+    pub percent: i64,
+    /// リセットまでの時間。
+    pub remaining: Option<String>,
+}
+
+/// `snapshot` の中の `agent` の枠。リセットの時刻を過ぎた割合は分からないので出さない。
+pub fn items(snapshot: &Value, agent: &str, now: i64) -> Vec<Item> {
+    let groups = snapshot
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|usage| usage["agent"] == agent)
+        .and_then(|usage| usage["groups"].as_array());
+    let windows = groups
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group["windows"].as_array())
+        .flatten();
+    windows
+        .filter_map(|window| {
             let resets = window["resetsAt"].as_i64();
             if resets.is_some_and(|at| at <= now) {
-                continue;
+                return None;
             }
             let name = match window["minutes"].as_u64() {
                 Some(300) => "5h".to_owned(),
@@ -48,13 +62,24 @@ pub fn line(snapshot: &Value, agent: &str, now: i64) -> Option<String> {
             };
             // 100% に達していない値を 100% と表示しないように、切り捨てる。
             let percent = (window["usedPercent"].as_f64()? + 1e-6).floor() as i64;
-            let mut part = format!("{name} {percent}%");
-            if let Some(at) = resets {
-                part.push_str(&format!(" ({})", remaining(at, now)));
-            }
-            parts.push(part);
-        }
-    }
+            Some(Item {
+                name,
+                percent,
+                remaining: resets.map(|at| remaining(at, now)),
+            })
+        })
+        .collect()
+}
+
+/// `items` をステータスバーの1行にする。値がなければ `None`。
+pub fn line(snapshot: &Value, agent: &str, now: i64) -> Option<String> {
+    let parts: Vec<_> = items(snapshot, agent, now)
+        .into_iter()
+        .map(|item| match item.remaining {
+            Some(left) => format!("{} {}% ({left})", item.name, item.percent),
+            None => format!("{} {}%", item.name, item.percent),
+        })
+        .collect();
     (!parts.is_empty()).then(|| parts.join("  "))
 }
 

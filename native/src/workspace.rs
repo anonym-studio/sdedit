@@ -164,7 +164,7 @@ pub struct TerminalTab {
     process: String,
     ports: Vec<u16>,
     /// 前面のエージェントの使用量。
-    usage: Option<String>,
+    usage: Vec<crate::usage::Item>,
     /// 作業ディレクトリのブランチと Worktree の名前。フォルダーを信頼している場合だけ調べる。
     branch: Option<String>,
     /// 見ていない間に届いた通知がある。
@@ -240,27 +240,15 @@ impl TerminalTab {
         }
     }
 
-    fn details(&self) -> String {
-        let mut parts = vec![
-            trf!(
-                "{} ({})",
-                "{}（{}）",
-                self.activity.state.label(),
-                self.activity.reason
-            ),
-            self.cwd.to_string_lossy().into_owned(),
-        ];
-        if let Some(usage) = &self.usage {
-            parts.push(usage.clone());
+    /// 端末の上の帯に出す内容。
+    fn info(&self) -> crate::terminal::header::Info {
+        crate::terminal::header::Info {
+            state: Some(self.activity.state),
+            reason: self.activity.reason.to_string(),
+            usage: self.usage.clone(),
+            branch: self.branch.clone(),
+            ports: self.ports.clone(),
         }
-        if let Some(branch) = &self.branch {
-            parts.insert(2, branch.clone());
-        }
-        if !self.ports.is_empty() {
-            let ports: Vec<_> = self.ports.iter().map(u16::to_string).collect();
-            parts.push(trf!("Ports {}", "ポート {}", ports.join(", ")));
-        }
-        parts.join("  ")
     }
 }
 
@@ -722,26 +710,38 @@ impl Workspace {
             return;
         };
         let settings = crate::settings::get(cx);
-        let usage = self.usage_line(tab.read(cx), &settings, |setting| setting.terminal);
+        let usage = self
+            .usage_agent(tab.read(cx), &settings, |setting| setting.terminal)
+            .map(|agent| crate::usage::items(&self.usage_snapshot, agent, crate::usage::now()))
+            .unwrap_or_default();
         tab.update(cx, |tab, _| tab.usage = usage);
     }
 
-    /// 端末の前面がエージェントで、表示する設定なら、その使用量。
-    fn usage_line(
+    /// 端末の前面がエージェントで、表示する設定なら、その名前。
+    fn usage_agent(
         &self,
         tab: &TerminalTab,
         settings: &crate::settings::Settings,
         shown: fn(&AgentSetting) -> bool,
-    ) -> Option<String> {
+    ) -> Option<&'static str> {
         let agent = crate::usage::agent_for_process(&tab.process)?;
         let setting = match agent {
             "claude" => &settings.usage.claude,
             "codex" => &settings.usage.codex,
             _ => &settings.usage.antigravity,
         };
-        (setting.enabled && shown(setting))
-            .then(|| crate::usage::line(&self.usage_snapshot, agent, crate::usage::now()))
-            .flatten()
+        (setting.enabled && shown(setting)).then_some(agent)
+    }
+
+    /// `usage_agent` の使用量を1行にする。
+    fn usage_line(
+        &self,
+        tab: &TerminalTab,
+        settings: &crate::settings::Settings,
+        shown: fn(&AgentSetting) -> bool,
+    ) -> Option<String> {
+        let agent = self.usage_agent(tab, settings, shown)?;
+        crate::usage::line(&self.usage_snapshot, agent, crate::usage::now())
     }
 
     fn open_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1064,7 +1064,7 @@ impl Workspace {
             process: String::new(),
             ports: Vec::new(),
             branch: None,
-            usage: None,
+            usage: Vec::new(),
             unread: false,
             since: 0,
             activity: Activity::new("Terminal started"),
@@ -1111,12 +1111,12 @@ impl Workspace {
         let Some(tab) = self.tab(session, cx) else {
             return;
         };
-        let (label, custom, details, cwd, view) = {
+        let (label, custom, info, cwd, view) = {
             let tab = tab.read(cx);
             (
                 tab.label(),
                 tab.custom.is_some(),
-                tab.details(),
+                tab.info(),
                 tab.cwd.clone(),
                 tab.view.clone(),
             )
@@ -1124,8 +1124,8 @@ impl Workspace {
         self.control.set_title(session, &label, custom);
         view.update(cx, |view, cx| {
             view.cwd = cwd;
-            if view.details != details {
-                view.details = details;
+            if view.info != info {
+                view.info = info;
                 cx.notify();
             }
         });
