@@ -88,6 +88,7 @@ fn main() {
     let app = gpui_kit::application().with_assets(assets::AppAssets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
+        document::register_languages();
         settings::init(startup::data_dir(), cx);
         theme::apply(&settings::get(cx), None, cx);
         // ウィンドウがない場合の終了。ウィンドウがあれば、未保存の確認を先にする。

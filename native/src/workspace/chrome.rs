@@ -339,7 +339,7 @@ impl Workspace {
 }
 
 /// 選べる色分けの言語。
-const LANGUAGES: [&str; 17] = [
+const LANGUAGES: [&str; 18] = [
     "text",
     "rust",
     "typescript",
@@ -357,6 +357,7 @@ const LANGUAGES: [&str; 17] = [
     "make",
     "cmake",
     "sql",
+    "powershell",
 ];
 
 /// 色分けの言語の、表示する名前。
@@ -379,6 +380,7 @@ fn language_name(id: &str) -> &str {
         "make" => "Makefile",
         "cmake" => "CMake",
         "sql" => "SQL",
+        "powershell" => "PowerShell",
         other => other,
     }
 }

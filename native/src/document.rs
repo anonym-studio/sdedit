@@ -4,6 +4,7 @@
 //! 自分の保存は版が一致するため、読み直さない。
 
 use crate::i18n::tr;
+use gpui_kit::component::highlighter::{GrammarConfig, LanguageRegistry};
 use std::path::{Path, PathBuf};
 
 use sdedit_core::files;
@@ -197,6 +198,21 @@ pub fn tidy(text: &str, trim: bool, final_newline: bool) -> String {
 }
 
 /// 色分けに使う言語の名前。拡張子で決め、なければ shebang を見る。
+/// GPUI Kit にない言語の文法を登録する。
+pub fn register_languages() {
+    LanguageRegistry::singleton().register(
+        "powershell",
+        &GrammarConfig::new(
+            "powershell",
+            tree_sitter_powershell::LANGUAGE.into(),
+            vec![],
+            tree_sitter_powershell::HIGHLIGHTS_QUERY,
+            "",
+            "",
+        ),
+    );
+}
+
 pub fn language(path: &Path, content: &str) -> &'static str {
     let name = path
         .file_name()
@@ -235,6 +251,7 @@ pub fn language(path: &Path, content: &str) -> &'static str {
         "php" => "php",
         "sql" => "sql",
         "lua" => "lua",
+        "ps1" | "psm1" | "psd1" => "powershell",
         "svelte" => "svelte",
         "diff" | "patch" => "diff",
         _ => "plaintext",
@@ -342,5 +359,17 @@ mod tests {
         assert_eq!(of("run", "#!/bin/sh\n"), "bash");
         assert_eq!(of("Makefile", ""), "make");
         assert_eq!(of("notes", "text"), "plaintext");
+    }
+
+    #[test]
+    fn highlights_powershell_with_the_registered_grammar() {
+        use gpui_kit::component::highlighter::{HighlightTheme, SyntaxHighlighter};
+        register_languages();
+        assert_eq!(language(Path::new("a.ps1"), ""), "powershell");
+        let text = "function Get-X { param($a) return \"x\" }";
+        let mut highlighter = SyntaxHighlighter::new("powershell");
+        highlighter.update(None, &text.into(), None);
+        let styles = highlighter.styles(&(0..text.len()), &*HighlightTheme::default_dark());
+        assert!(styles.iter().any(|(_, style)| style.color.is_some()));
     }
 }
