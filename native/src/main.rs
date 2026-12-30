@@ -9,6 +9,8 @@ mod document;
 mod editor;
 mod explorer;
 mod layout;
+mod quick_open;
+mod search_view;
 mod startup;
 mod status;
 mod terminal;
@@ -25,8 +27,8 @@ use sdedit_core::pty_manager::PtyManager;
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
     CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
-    NextTab, PreviousPane, PreviousTab, Quit, RenameTerminal, Save, SplitDown, SplitRight,
-    ToggleEnter, ToggleSidebar, Workspace,
+    NextTab, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, Save, SearchFolder,
+    ShowExplorer, SplitDown, SplitRight, ToggleEnter, ToggleSidebar, Workspace,
 };
 
 fn main() {
@@ -47,6 +49,9 @@ fn main() {
             KeyBinding::new("cmd-s", Save, None),
             KeyBinding::new("cmd-w", CloseTab, None),
             KeyBinding::new("cmd-b", ToggleSidebar, None),
+            KeyBinding::new("cmd-p", QuickOpenFile, None),
+            KeyBinding::new("cmd-shift-f", SearchFolder, None),
+            KeyBinding::new("cmd-shift-e", ShowExplorer, None),
             KeyBinding::new("cmd-c", Copy, Some("Terminal")),
             KeyBinding::new("cmd-v", Paste, Some("Terminal")),
             KeyBinding::new("cmd-a", SelectAll, Some("Terminal")),
@@ -76,7 +81,13 @@ fn main() {
         };
         cx.set_menus(vec![
             menu("sdedit", vec![MenuItem::action("Quit sdedit", Quit)]),
-            menu("ファイル", vec![MenuItem::action("保存", Save)]),
+            menu(
+                "ファイル",
+                vec![
+                    MenuItem::action("ファイル名で開く…", QuickOpenFile),
+                    MenuItem::action("保存", Save),
+                ],
+            ),
             menu(
                 "ターミナル",
                 vec![
@@ -94,7 +105,9 @@ fn main() {
             menu(
                 "表示",
                 vec![
-                    MenuItem::action("Explorer の表示を切り替え", ToggleSidebar),
+                    MenuItem::action("Explorer", ShowExplorer),
+                    MenuItem::action("フォルダー内を検索", SearchFolder),
+                    MenuItem::action("サイドバーの表示を切り替え", ToggleSidebar),
                     MenuItem::action("ペインを最大化・復元", ToggleZoom),
                 ],
             ),

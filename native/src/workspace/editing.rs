@@ -55,6 +55,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // 次のクイックオープンで、一覧を作り直す。
+        if let Some(root) = &self.folder {
+            files::invalidate_index(root);
+        }
         for editor in self.editors.clone() {
             // 上のフォルダーの移動と削除も含める。
             let path = editor.read(cx).document.path.clone();
@@ -125,6 +129,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let path = canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if path.is_file() {
+            self.remember(&path);
+        }
         let open = self
             .editors
             .iter()
@@ -214,6 +221,7 @@ impl Workspace {
                 return;
             }
         };
+        files::invalidate_index(&root);
         match result {
             Ok(expand) => {
                 if let Some(explorer) = &self.explorer {

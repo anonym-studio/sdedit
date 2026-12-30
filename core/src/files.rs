@@ -501,9 +501,9 @@ fn rename_without_replace(from: &Path, to: &Path) -> io::Result<()> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileMatch {
-    name: String,
-    path: PathBuf,
-    relative_path: String,
+    pub name: String,
+    pub path: PathBuf,
+    pub relative_path: String,
 }
 
 /// `.gitignore` に従ってフォルダーの中をたどる設定

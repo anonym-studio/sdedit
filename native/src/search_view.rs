@@ -1,0 +1,256 @@
+//! フォルダー内の全文検索（FS1）。今の版と同じ `core::search` を使う。置換はまだない。
+
+use std::path::PathBuf;
+
+use gpui::prelude::*;
+use gpui::{div, px, rgb, uniform_list, Context, Entity, EventEmitter, Window};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use sdedit_core::search::{self, SearchMatch};
+
+#[derive(Debug)]
+pub enum SearchEvent {
+    Open(PathBuf, u32, u32),
+    Close,
+}
+
+#[derive(Clone, Copy)]
+enum Flag {
+    Case,
+    Word,
+    Regex,
+}
+
+enum Row {
+    File(String),
+    Match(usize),
+}
+
+pub struct SearchView {
+    root: PathBuf,
+    pub query: Entity<InputState>,
+    include: Entity<InputState>,
+    exclude: Entity<InputState>,
+    case_sensitive: bool,
+    whole_word: bool,
+    regex: bool,
+    pub matches: Vec<SearchMatch>,
+    rows: Vec<Row>,
+    /// 結果の件数か、失敗の理由。
+    pub status: String,
+    /// 後から始めた検索だけを反映する。
+    generation: u64,
+}
+
+impl EventEmitter<SearchEvent> for SearchView {}
+
+impl SearchView {
+    pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut input = |placeholder: &'static str| {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+            cx.subscribe(&input, |view: &mut Self, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    view.search(cx);
+                }
+            })
+            .detach();
+            input
+        };
+        let query = input("検索（Return で実行）");
+        let include = input("対象（例: src, *.rs）");
+        let exclude = input("除外");
+        Self {
+            root,
+            query,
+            include,
+            exclude,
+            case_sensitive: false,
+            whole_word: false,
+            regex: false,
+            matches: Vec::new(),
+            rows: Vec::new(),
+            status: String::new(),
+            generation: 0,
+        }
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    fn toggle(&mut self, flag: Flag, cx: &mut Context<Self>) {
+        let value = match flag {
+            Flag::Case => &mut self.case_sensitive,
+            Flag::Word => &mut self.whole_word,
+            Flag::Regex => &mut self.regex,
+        };
+        *value = !*value;
+        if !self.status.is_empty() {
+            self.search(cx);
+        }
+        cx.notify();
+    }
+
+    fn search(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        let generation = self.generation;
+        self.matches.clear();
+        self.rows.clear();
+        let text = |input: &Entity<InputState>| input.read(cx).value().to_string();
+        let query = text(&self.query);
+        let (include, exclude) = (text(&self.include), text(&self.exclude));
+        if query.is_empty() {
+            self.status.clear();
+            cx.notify();
+            return;
+        }
+        self.status = "検索中…".into();
+        let root = self.root.clone();
+        let (regex, case, word) = (self.regex, self.case_sensitive, self.whole_word);
+        let found = cx.background_executor().spawn(async move {
+            search::search(
+                &root,
+                &query,
+                regex,
+                case,
+                word,
+                Some(&include),
+                Some(&exclude),
+                None,
+            )
+        });
+        cx.spawn(async move |view, cx| {
+            let found = found.await;
+            let _ = view.update(cx, |view, cx| {
+                if view.generation != generation {
+                    return;
+                }
+                match found {
+                    Ok(found) => view.show(found.matches, found.truncated),
+                    Err(error) => view.status = error,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn show(&mut self, matches: Vec<SearchMatch>, truncated: bool) {
+        let mut file = None;
+        for (index, found) in matches.iter().enumerate() {
+            if file != Some(&found.relative_path) {
+                file = Some(&found.relative_path);
+                self.rows.push(Row::File(found.relative_path.clone()));
+            }
+            self.rows.push(Row::Match(index));
+        }
+        self.status = match (matches.len(), truncated) {
+            (0, _) => "一致はありません".into(),
+            (count, true) => format!("先頭の{count}件"),
+            (count, false) => format!("{count}件"),
+        };
+        self.matches = matches;
+    }
+
+    pub fn open(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(found) = self.matches.get(index) {
+            cx.emit(SearchEvent::Open(
+                found.path.clone(),
+                found.line as u32,
+                found.column as u32,
+            ));
+        }
+    }
+
+    fn row(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let row = div().id(index).h(px(20.)).w_full().px_2().truncate();
+        match self.rows.get(index) {
+            Some(Row::File(path)) => row
+                .text_color(rgb(0x8b949e))
+                .child(path.clone())
+                .into_any_element(),
+            Some(&Row::Match(found)) => {
+                let text = &self.matches[found];
+                row.pl_4()
+                    .hover(|style| style.bg(rgb(0x333b45)))
+                    .on_click(cx.listener(move |view, _, _, cx| view.open(found, cx)))
+                    .child(format!("{}: {}", text.line, text.text))
+                    .into_any_element()
+            }
+            None => row.into_any_element(),
+        }
+    }
+}
+
+impl Render for SearchView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let flag = |id: &'static str, label: &'static str, on: bool| {
+            div()
+                .id(id)
+                .px_1()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(if on { 0x58a6ff } else { 0x333333 }))
+                .child(label)
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_size(px(12.))
+            .child(
+                div()
+                    .px_2()
+                    .pt_1()
+                    .flex()
+                    .justify_between()
+                    .text_color(rgb(0x999999))
+                    .child("検索")
+                    .child(
+                        div()
+                            .id("close-search")
+                            .px_1()
+                            .child("Explorer に戻る")
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Close))),
+                    ),
+            )
+            .child(div().px_2().child(Input::new(&self.query)))
+            .child(
+                div()
+                    .px_2()
+                    .flex()
+                    .gap_1()
+                    .child(
+                        flag("case", "大小を区別", self.case_sensitive)
+                            .on_click(cx.listener(|view, _, _, cx| view.toggle(Flag::Case, cx))),
+                    )
+                    .child(
+                        flag("word", "単語", self.whole_word)
+                            .on_click(cx.listener(|view, _, _, cx| view.toggle(Flag::Word, cx))),
+                    )
+                    .child(
+                        flag("regex", "正規表現", self.regex)
+                            .on_click(cx.listener(|view, _, _, cx| view.toggle(Flag::Regex, cx))),
+                    ),
+            )
+            .child(div().px_2().child(Input::new(&self.include)))
+            .child(div().px_2().child(Input::new(&self.exclude)))
+            .child(
+                div()
+                    .px_2()
+                    .text_color(rgb(0x8b949e))
+                    .child(self.status.clone()),
+            )
+            .child(
+                uniform_list(
+                    "matches",
+                    self.rows.len(),
+                    cx.processor(|view, range: std::ops::Range<usize>, _, cx| {
+                        range.map(|index| view.row(index, cx)).collect::<Vec<_>>()
+                    }),
+                )
+                .flex_1(),
+            )
+    }
+}

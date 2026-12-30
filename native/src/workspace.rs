@@ -32,10 +32,13 @@ use crate::control::{Command, Handler};
 use crate::editor::EditorTab;
 use crate::explorer::{Explorer, ExplorerEvent, FileOp};
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
+use crate::quick_open::QuickOpen;
+use crate::search_view::SearchView;
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
 
 mod editing;
+mod searching;
 
 const SIDEBAR_WIDTH: f32 = 240.;
 /// 前面のプロセスを調べる間隔。
@@ -50,6 +53,9 @@ actions!(
         Quit,
         Save,
         ToggleSidebar,
+        QuickOpenFile,
+        SearchFolder,
+        ShowExplorer,
         SplitRight,
         SplitDown,
         CloseTab,
@@ -216,6 +222,13 @@ pub struct Workspace {
     tabs: Vec<Entity<TerminalTab>>,
     editors: Vec<Entity<EditorTab>>,
     explorer: Option<Entity<Explorer>>,
+    search: Option<Entity<SearchView>>,
+    /// サイドバーに検索を出している。
+    searching: bool,
+    /// 表示中のクイックオープンと、閉じた時に戻すフォーカス。
+    quick_open: Option<(Entity<QuickOpen>, Option<FocusHandle>)>,
+    /// 最近開いたファイル（新しい順）。起動している間だけ持つ。
+    recent: Vec<PathBuf>,
     /// ごみ箱への移動。テストでは、利用者のごみ箱を使わないように差し替える。
     trash: fn(&std::path::Path, &std::path::Path) -> Result<(), String>,
     sidebar: bool,
@@ -321,6 +334,10 @@ impl Workspace {
             tabs: Vec::new(),
             editors: Vec::new(),
             explorer: None,
+            search: None,
+            searching: false,
+            quick_open: None,
+            recent: Vec::new(),
             trash: sdedit_core::files::move_to_trash,
             sidebar: true,
             watcher: None,
@@ -987,6 +1004,15 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| this.save_current(window, cx)))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &QuickOpenFile, window, cx| this.quick_open(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SearchFolder, window, cx| this.show_search(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
                 this.sidebar = !this.sidebar;
                 cx.notify();
@@ -1037,9 +1063,15 @@ impl Render for Workspace {
             };
             main.flex().items_center().justify_center().child(hint)
         };
-        let sidebar = self.explorer.clone().filter(|_| self.sidebar);
+        let sidebar: Option<gpui::AnyView> = match (&self.search, self.searching) {
+            (Some(search), true) => Some(search.clone().into()),
+            _ => self.explorer.clone().map(Into::into),
+        }
+        .filter(|_| self.sidebar);
+        let quick_open = self.quick_open.as_ref().map(|(panel, _)| panel.clone());
         base.flex()
-            .when_some(sidebar, |base, explorer| {
+            .relative()
+            .when_some(sidebar, |base, view| {
                 base.child(
                     div()
                         .w(px(SIDEBAR_WIDTH))
@@ -1047,10 +1079,33 @@ impl Render for Workspace {
                         .flex_none()
                         .border_r_1()
                         .border_color(rgb(0x333333))
-                        .child(explorer),
+                        .child(view),
                 )
             })
             .child(main)
+            .when_some(quick_open, |base, panel| {
+                base.child(
+                    div()
+                        .id("overlay")
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .justify_center()
+                        .items_start()
+                        .pt_8()
+                        // パネルの外を押すと閉じる。
+                        .occlude()
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.close_quick_open(window, cx)),
+                        )
+                        .child(
+                            div()
+                                .id("panel")
+                                .on_click(|_, _, cx| cx.stop_propagation())
+                                .child(panel),
+                        ),
+                )
+            })
     }
 }
 
@@ -1625,6 +1680,98 @@ mod tests {
         cx.run_until_parked();
         assert!(open(cx).is_empty());
         assert!(backups.under(&root).is_empty());
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn finds_files_and_text_and_opens_them_at_the_position(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/alpha.rs"), "one\n😀 needle\n").unwrap();
+        std::fs::write(root.join("src/beta.rs"), "needle\n").unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        let cursor = |cx: &mut VisualTestContext| {
+            workspace.update_in(cx, |workspace, window, cx| {
+                let id = workspace.current(window, cx).unwrap();
+                let tab = workspace.editor(id).unwrap();
+                let tab = tab.read(cx);
+                let position = tab.state.read(cx).cursor_position();
+                (tab.name(), position.line, position.character)
+            })
+        };
+        let panel = |cx: &mut VisualTestContext| {
+            workspace.read_with(cx, |workspace, _| {
+                workspace
+                    .quick_open
+                    .as_ref()
+                    .map(|(panel, _)| panel.clone())
+            })
+        };
+
+        // 名前と位置を指定して開く。列は UTF-16 の位置。
+        cx.dispatch_action(QuickOpenFile);
+        cx.run_until_parked();
+        cx.simulate_input("alpha:2:4");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(panel(cx).is_none());
+        assert_eq!(cursor(cx), ("alpha.rs".into(), 1, 2));
+
+        // 何も入力しなければ、最近のファイルが先頭。矢印で選ぶ。
+        cx.dispatch_action(QuickOpenFile);
+        cx.run_until_parked();
+        let shown = panel(cx).unwrap().read_with(cx, |panel, _| {
+            panel
+                .results
+                .iter()
+                .map(|found| (found.relative.clone(), found.recent))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            shown,
+            [("src/alpha.rs".into(), true), ("src/beta.rs".into(), false)]
+        );
+        cx.simulate_keystrokes("down");
+        assert_eq!(panel(cx).unwrap().read_with(cx, |panel, _| panel.active), 1);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(cursor(cx).0, "beta.rs");
+
+        // Esc で閉じ、元のエディタに戻る。
+        cx.dispatch_action(QuickOpenFile);
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(panel(cx).is_none());
+        assert_eq!(cursor(cx).0, "beta.rs");
+
+        // 全文検索の結果から、その位置を開く。
+        cx.dispatch_action(SearchFolder);
+        cx.run_until_parked();
+        cx.simulate_input("needle");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let search = workspace.read_with(cx, |w, _| w.search.clone().unwrap());
+        let status = search.read_with(cx, |search, _| search.status.clone());
+        assert_eq!(status, "2件");
+        search.update(cx, |search, cx| {
+            let index = search
+                .matches
+                .iter()
+                .position(|found| found.relative_path == "src/alpha.rs")
+                .unwrap();
+            search.open(index, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(cursor(cx), ("alpha.rs".into(), 1, 2));
+        cx.dispatch_action(ShowExplorer);
+        assert!(!workspace.read_with(cx, |w, _| w.searching));
         pty.kill_all();
     }
 }

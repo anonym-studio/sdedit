@@ -14,11 +14,12 @@ const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchMatch {
-    path: PathBuf,
-    relative_path: String,
-    line: usize,
-    column: usize,
-    text: String,
+    pub path: PathBuf,
+    pub relative_path: String,
+    pub line: usize,
+    /// UTF-16 の位置（1始まり）
+    pub column: usize,
+    pub text: String,
     replacement: Option<ReplacementPreview>,
 }
 
@@ -45,8 +46,8 @@ struct ReplacementFile {
 
 #[derive(Serialize)]
 pub struct SearchResult {
-    matches: Vec<SearchMatch>,
-    truncated: bool,
+    pub matches: Vec<SearchMatch>,
+    pub truncated: bool,
     replacements: Vec<ReplacementFile>,
 }
 

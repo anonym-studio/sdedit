@@ -180,10 +180,35 @@ impl EditorTab {
 
     /// 指定の行と列（1始まり）へ移る。
     pub fn go_to(&mut self, line: u32, column: u32, window: &mut Window, cx: &mut Context<Self>) {
-        let position = Position::new(line.saturating_sub(1), column.saturating_sub(1));
+        let line = line.saturating_sub(1);
+        let text = self.text(cx);
+        let row = text.split('\n').nth(line as usize).unwrap_or_default();
+        let position = Position::new(line, characters(row, column.saturating_sub(1)));
         self.state.update(cx, |state, cx| {
             state.set_cursor_position(position, window, cx)
         });
+    }
+}
+
+/// 列の指定は UTF-16 の位置（今の版と同じ）。エディタの部品は文字数で数える。
+fn characters(row: &str, utf16: u32) -> u32 {
+    let mut seen = 0;
+    row.chars()
+        .take_while(|character| {
+            seen += character.len_utf16() as u32;
+            seen <= utf16
+        })
+        .count() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn counts_characters_up_to_a_utf16_column() {
+        assert_eq!(super::characters("abc", 2), 2);
+        assert_eq!(super::characters("😀ab", 3), 2);
+        assert_eq!(super::characters("日本", 1), 1);
+        assert_eq!(super::characters("a", 9), 1);
     }
 }
 
