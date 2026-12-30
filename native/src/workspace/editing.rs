@@ -629,10 +629,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match editor.update(cx, |editor, cx| {
+        let saved = editor.update(cx, |editor, cx| {
             editor.tidy(window, cx);
             editor.save(false, cx)
-        }) {
+        });
+        if saved.is_ok() && !then_close && editor.read(cx).blame {
+            self.load_blame(editor.clone(), window, cx);
+        }
+        match saved {
             Ok(()) if then_close => self.remove_editor(editor, window, cx),
             Ok(()) | Err(SaveError::Failed(_)) => {}
             Err(SaveError::Conflict) => {

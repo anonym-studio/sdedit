@@ -110,6 +110,33 @@ fn load(root: &std::path::Path, subject: &Subject) -> Result<Vec<Row>, String> {
     }
 }
 
+/// 行内に出す blame。
+pub fn blame(
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> Result<crate::blame::Blame, String> {
+    let found = serde_json::to_value(history::blame(root, path)?).map_err(|e| e.to_string())?;
+    let saved = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let commits = &found["commits"];
+    let lines = found["lines"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|index| {
+            let commit = &commits[index.as_u64().unwrap_or(0) as usize];
+            (commit["uncommitted"].as_bool() != Some(true)).then(|| {
+                format!(
+                    "{}, {}  {}",
+                    field(commit, "author"),
+                    field(commit, "shortHash"),
+                    field(commit, "summary")
+                )
+            })
+        })
+        .collect();
+    Ok(crate::blame::Blame { saved, lines })
+}
+
 /// `skip` 件より後のコミット。
 fn commits(root: &std::path::Path, subject: &Subject, skip: usize) -> Result<Vec<Row>, String> {
     let file = match subject {

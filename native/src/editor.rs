@@ -61,6 +61,8 @@ pub struct EditorTab {
     marks: LineDecorationCollection,
     depths: TextDecorationCollection,
     sides: RangeDecorationCollection,
+    /// 行内に blame を出しているか。
+    pub blame: bool,
     /// コメントのある行（0始まり）。
     commented: Vec<usize>,
     backups: Option<Backups>,
@@ -178,6 +180,7 @@ impl EditorTab {
                 marks,
                 depths,
                 sides,
+                blame: false,
                 commented: Vec::new(),
                 backups,
                 pending: false,
@@ -219,6 +222,16 @@ impl EditorTab {
             self.mark(cx);
             cx.notify();
         }
+    }
+
+    /// 行の末尾の blame を出すか、消す。
+    pub fn set_blame(&mut self, blame: Option<crate::blame::Blame>, cx: &mut Context<Self>) {
+        self.blame = blame.is_some();
+        let hints = crate::blame::Hints(blame.map(Rc::new));
+        self.state.update(cx, |state, cx| {
+            state.lsp_mut().inlay_hint_provider = Some(Rc::new(hints));
+            state.refresh(cx);
+        });
     }
 
     pub fn set_commented(&mut self, rows: Vec<usize>, cx: &mut Context<Self>) {

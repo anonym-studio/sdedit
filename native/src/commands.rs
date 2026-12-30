@@ -96,7 +96,8 @@ commands! {
     "diff", "Git Changes", "Git の変更", ShowGit, None, ["cmd-shift-g"];
     "git-history", "Commit History", "コミットの履歴", ShowLog, None, [];
     "file-history", "File History", "ファイルの履歴", ShowFileHistory, None, [];
-    "toggle-blame", "Blame", "Blame", ShowBlame, None, [];
+    "toggle-blame", "Toggle Blame in Editor", "行内の Blame を切り替え", ShowBlame, None, [];
+    "blame-list", "Blame List", "Blame の一覧", ShowBlameList, None, [];
     "revert-change", "Revert Change at Cursor", "カーソル位置の変更を戻す", RevertChange, None, [];
     "terminal", "New Terminal", "新しい端末", NewTerminal, None, [];
     "rename-terminal", "Rename Terminal…", "端末の名前を変更…", RenameTerminal, None, [];

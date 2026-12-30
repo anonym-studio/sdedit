@@ -76,6 +76,49 @@ impl Workspace {
         self.open_tool(tools::HISTORY, view, window, cx);
     }
 
+    /// 今のエディタの blame を、出すか消す。`git` は信頼したフォルダーだけで実行する。
+    pub(super) fn toggle_blame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.current_editor(window, cx) else {
+            return;
+        };
+        if editor.read(cx).blame {
+            editor.update(cx, |editor, cx| editor.set_blame(None, cx));
+            return;
+        }
+        if !self.git.as_ref().is_some_and(|git| git.read(cx).trusted) {
+            self.show_git(window, cx);
+            return;
+        }
+        self.load_blame(editor, window, cx);
+    }
+
+    /// blame を読み直す。保存の後にも呼ぶ。
+    pub(super) fn load_blame(
+        &mut self,
+        editor: Entity<EditorTab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.folder.clone() else {
+            return;
+        };
+        let path = editor.read(cx).document.path.clone();
+        let found = cx
+            .background_executor()
+            .spawn(async move { crate::history_view::blame(&root, &path) });
+        cx.spawn_in(window, async move |workspace, cx| {
+            let found = found.await;
+            let _ = workspace.update_in(cx, |_, window, cx| match found {
+                Ok(blame) => editor.update(cx, |editor, cx| editor.set_blame(Some(blame), cx)),
+                Err(error) => {
+                    editor.update(cx, |editor, cx| editor.set_blame(None, cx));
+                    editing::report("Blame", &error, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Explorer で選んだ2つのファイルを比べる。
     pub(super) fn compare_files(
         &mut self,

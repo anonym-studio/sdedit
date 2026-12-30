@@ -107,6 +107,7 @@ actions!(
         ShowLog,
         ShowFileHistory,
         ShowBlame,
+        ShowBlameList,
         GoToLine,
         NextGroup,
         PreviousGroup,
@@ -1653,7 +1654,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ShowFileHistory, window, cx| {
                 this.show_history(Some(Subject::File), window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ShowBlame, window, cx| {
+            .on_action(cx.listener(|this, _: &ShowBlame, window, cx| this.toggle_blame(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowBlameList, window, cx| {
                 this.show_history(Some(Subject::Blame), window, cx)
             }))
             .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.ask_line(window, cx)))
@@ -3413,6 +3415,17 @@ mod tests {
         history.update(cx, |history, cx| history.choose(0, cx));
         history.update(cx, |history, cx| history.choose(1, cx));
         assert!(history.read_with(cx, |h, _| h.rows.len() == 2 && !h.patch.is_empty()));
+        workspace.update_in(cx, |w, window, cx| {
+            w.focus_panel(PanelId::from(editor.entity_id()), window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(ShowBlame);
+        cx.run_until_parked();
+        assert!(editor.read_with(cx, |e, _| e.blame));
+        let blame = crate::history_view::blame(&root, &file).unwrap();
+        assert!(blame.lines[0].as_ref().unwrap().starts_with("t, "));
+        cx.dispatch_action(ShowBlame);
+        assert!(editor.read_with(cx, |e, _| !e.blame));
         pty.kill_all();
     }
 

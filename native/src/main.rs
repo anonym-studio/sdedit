@@ -8,6 +8,7 @@ mod agents_view;
 mod app;
 mod assets;
 mod backup;
+mod blame;
 mod brackets;
 mod changes;
 mod color;
@@ -245,7 +246,11 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action(tr("Format Document", "ドキュメントの整形"), FormatDocument),
                 MenuItem::action(tr("Commit History", "コミットの履歴"), ShowLog),
                 MenuItem::action(tr("File History", "ファイルの履歴"), ShowFileHistory),
-                MenuItem::action("Blame", ShowBlame),
+                MenuItem::action(
+                    tr("Toggle Blame in Editor", "行内の Blame を切り替え"),
+                    ShowBlame,
+                ),
+                MenuItem::action(tr("Blame List", "Blame の一覧"), ShowBlameList),
                 MenuItem::action(
                     tr("Revert Change at Cursor", "カーソル位置の変更を戻す"),
                     RevertChange,
