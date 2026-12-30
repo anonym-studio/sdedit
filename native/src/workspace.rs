@@ -547,6 +547,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.area.update(cx, |area, cx| {
+            // 最大化している間は、別のペインに開くと隠れる。
+            if area.is_zoomed() && (split.is_some() || target != area.zoomed_group()) {
+                area.set_zoomed_out(window, cx);
+            }
             area.add_panel_view(panel, DockPlacement::Center, None, window, cx);
             match (target, split) {
                 (Some(node), Some(placement)) => {
