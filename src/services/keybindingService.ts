@@ -63,6 +63,7 @@ export const paletteCommands = [
   { id: 'help-report-issue', category: 'help', availability: 'global' },
   { id: 'help-error-log', category: 'help', availability: 'global' },
   { id: 'about', category: 'help', availability: 'global' },
+  { id: 'export-data', category: 'help', availability: 'global' },
   { id: 'new-file', category: 'file', availability: 'workspace', mac: 'Meta+KeyN', other: 'Control+KeyN', terminal: 'never' },
   { id: 'quick-open', category: 'file', availability: 'workspace', mac: 'Meta+KeyP', other: 'Control+KeyP', terminal: 'mac' },
   { id: 'toggle-explorer', category: 'view', availability: 'workspace', mac: 'Meta+KeyB', other: 'Control+KeyB', terminal: 'mac' },

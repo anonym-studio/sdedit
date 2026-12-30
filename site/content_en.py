@@ -178,6 +178,7 @@ sdedit /path/to/project
 <li>Double-click the file or its tab, or edit the file, to keep the tab.</li>
 <li>A tab’s context menu splits, pins, or closes it; closes other, left, right, saved, or all tabs; copies paths; and <a href="#tab-groups">moves the tab to another group</a>. Pinned tabs are skipped by the bulk close actions.</li>
 <li>Reopen a closed tab with <strong>Restore Closed Tab</strong> in the command palette or context menu.</li>
+<li><strong>Export Data for the Next Version</strong> in the command palette writes settings, layouts, recent folders, trust, and unsaved text to <code>export-v1.json</code> in the app settings folder, readable only by you.</li>
 <li>Closing an unsaved file asks whether to save it; closing a running terminal asks for confirmation.</li>
 </ul>'''),
                 ('tab-groups', 'Tab groups', '''<p>Tab groups keep separate sets of tabs and split layouts for different tasks. The bar is shown even with a single group.</p>

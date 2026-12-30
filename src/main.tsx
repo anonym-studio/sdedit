@@ -1,4 +1,5 @@
 import { ChevronRight, FilePlus2, FileText, Folder, FolderOpen, FolderPlus, PanelLeft, Search } from 'lucide-react';
+import { collectAppData } from './services/migrationExport';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContextMenu, copyText, menuAt, type ContextMenuState } from './components/workspace/ContextMenu';
@@ -565,6 +566,9 @@ function App() {
     else if (id === 'help-report-issue') { openHelpPage('https://github.com/anonym-studio/sdedit/issues'); }
     else if (id === 'help-error-log') { void invoke('reveal_error_log').catch(error => setError(errorMessage(error))); }
     else if (id === 'about') { setAboutOpen(true); }
+    else if (id === 'export-data') {
+      void invoke('migration_export', { items: collectAppData(localStorage) }).catch(error => setError(errorMessage(error)));
+    }
     else if (id === 'install-agent-skill') { setSkillDialogOpen(true); }
     else if (id === 'install-sdedit-command') { setCommandDialogOpen(true); }
     else if (id === 'go-to-line') { if (getStatusBarSnapshot().editor) setGoToLineOpen(true); }

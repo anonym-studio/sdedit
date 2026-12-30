@@ -136,6 +136,7 @@ Click to enlarge.
 
 - Add terminals with **New Terminal** on the toolbar, the menu, or the command palette, and run agents such as Claude Code, Codex, or Gemini CLI in parallel.
 - The top of a terminal shows the branch and worktree of its working directory (only in trusted folders) and, when processes started in the terminal listen on ports, `Listening ports: 8000, 5173`. Clicking a port copies `http://localhost:PORT`.
+- **Export Data for the Next Version** in the command palette writes settings, layouts, recent folders, trust, and unsaved text to `export-v1.json` in the app settings folder, readable only by you.
 - **Send to Terminal** types text into a terminal after you check the text and the destination. It is available for an entry in `Problems`, a selection in the editor, and a selection in terminal output, and adds the file and line. It does not press Enter. Multi-line text is not sent to programs that would run each line as a command.
 - **Comments**: right-click a line in the editor or in a diff to add a comment. The `Comments` tab lists the comments of the folder and sends the chosen ones to a terminal together. Comments are stored in the app's data, not in the project.
 - The context menu of the terminal body offers **scrollback search** (also `Cmd+F` on macOS; assign a key in Settings elsewhere), **split and close**, **rename and tab colors** (six, including the default), and copying the terminal ID or working directory.
