@@ -4,6 +4,7 @@ use super::*;
 
 use std::path::Path;
 
+use crate::backup::Backups;
 use crate::document::SaveError;
 
 impl Workspace {
@@ -68,6 +69,29 @@ impl Workspace {
             .cloned()
     }
 
+    fn backups(&self) -> Option<Backups> {
+        self.store.as_ref().map(|store| Backups::new(store.dir()))
+    }
+
+    pub(super) fn back_up(&mut self, cx: &mut Context<Self>) {
+        for editor in &self.editors {
+            editor.update(cx, |editor, cx| editor.back_up(cx));
+        }
+    }
+
+    /// 配置に含まれなかった退避も開く。内容を失わないため。
+    pub(super) fn reopen_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(backups), Some(root)) = (self.backups(), self.folder.clone()) else {
+            return;
+        };
+        for path in backups.under(&root) {
+            let open = |tab: &Entity<EditorTab>| tab.read(cx).document.path == path;
+            if !self.editors.iter().any(open) {
+                self.open_file(&path, None, window, cx);
+            }
+        }
+    }
+
     /// エディタのタブを用意する。ドックには呼び出し側が入れる。
     pub(super) fn create_editor(
         &mut self,
@@ -76,7 +100,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<Entity<EditorTab>, String> {
         let root = self.folder.clone().ok_or("No folder")?;
-        let tab = EditorTab::new(generate_session_id(), &root, path, window, cx)?;
+        let backups = self.backups();
+        let tab = EditorTab::new(generate_session_id(), &root, path, backups, window, cx)?;
         // タブの帯はドックが描くため、ドックにも描き直しを伝える。
         cx.observe(&tab, |workspace, _, cx| {
             workspace.area.update(cx, |_, cx| cx.notify())
@@ -208,7 +233,10 @@ impl Workspace {
             let answer = answer.await;
             let _ = workspace.update_in(cx, |workspace, window, cx| match answer {
                 Ok(0) => workspace.save_editor(editor, true, window, cx),
-                Ok(1) => workspace.remove_editor(editor, window, cx),
+                Ok(1) => {
+                    editor.update(cx, |editor, _| editor.discard());
+                    workspace.remove_editor(editor, window, cx)
+                }
                 _ => {}
             });
         })
@@ -243,6 +271,7 @@ impl Workspace {
 
     /// 閉じてよければ `true`。未保存のファイルがあれば確認して、後で閉じる。
     pub(super) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.back_up(cx);
         self.save(cx);
         let unsaved = self.unsaved(cx);
         if unsaved.is_empty() {
@@ -268,7 +297,12 @@ impl Workspace {
                         }
                         saved
                     }
-                    Ok(1) => true,
+                    Ok(1) => {
+                        for tab in &unsaved {
+                            tab.update(cx, |tab, _| tab.discard());
+                        }
+                        true
+                    }
                     _ => false,
                 };
                 if close {

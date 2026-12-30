@@ -2,6 +2,7 @@
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
+mod backup;
 mod color;
 mod control;
 mod document;

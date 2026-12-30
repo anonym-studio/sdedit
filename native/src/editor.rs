@@ -11,6 +11,7 @@ use gpui_kit::component::{
     input::{Editor, EditorState, InputEvent, Position},
 };
 
+use crate::backup::{Backups, Draft};
 use crate::document::{self, Document, SaveError, Stale, Update};
 use crate::layout::{SavedEditor, EDITOR_PANEL};
 
@@ -20,19 +21,47 @@ pub struct EditorTab {
     pub document: Document,
     pub state: Entity<EditorState>,
     pub dirty: bool,
+    backups: Option<Backups>,
+    /// 退避していない変更がある。
+    pending: bool,
     /// 直近の失敗。
     error: Option<String>,
 }
 
 impl EditorTab {
+    /// 退避した内容があれば、それを開く。
     pub fn new(
         key: String,
         root: &Path,
         path: &Path,
+        backups: Option<Backups>,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<Self>, String> {
-        let (document, text) = Document::open(root, path)?;
+        let draft = backups.as_ref().and_then(|backups| backups.load(path));
+        let (mut document, disk) = match Document::open(root, path) {
+            Ok(opened) => opened,
+            // ファイルが削除されていても、退避した内容は開く。
+            Err(error) if draft.is_some() && !path.exists() && path.starts_with(root) => {
+                eprintln!("{}: {error}", path.display());
+                (Document::deleted(root, path), String::new())
+            }
+            Err(error) => return Err(error),
+        };
+        let restored = draft.filter(|draft| !document.read_only && draft.content != disk);
+        let text = match restored {
+            Some(draft) => {
+                document.restore(&draft.base);
+                draft.content
+            }
+            None => {
+                if let Some(backups) = &backups {
+                    backups.remove(&document.path);
+                }
+                disk
+            }
+        };
+        let dirty = document.dirty(&text);
         let language = document::language(&document.path, &text);
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
@@ -52,7 +81,9 @@ impl EditorTab {
                 key,
                 document,
                 state,
-                dirty: false,
+                dirty,
+                backups,
+                pending: false,
                 error: None,
             }
         }))
@@ -72,7 +103,39 @@ impl EditorTab {
 
     fn check(&mut self, cx: &mut Context<Self>) {
         self.dirty = self.document.dirty(&self.text(cx));
+        // 変更がなくなった時の退避は、すぐに消す。
+        match self.dirty {
+            true => self.pending = true,
+            false => self.discard(),
+        }
         cx.notify();
+    }
+
+    /// 退避していない変更を書き出す。入力のたびには書かず、ウィンドウが間隔を置いて呼ぶ。
+    pub fn back_up(&mut self, cx: &mut Context<Self>) {
+        let Some(backups) = self.backups.as_ref().filter(|_| self.pending) else {
+            return;
+        };
+        let draft = Draft {
+            path: self.document.path.clone(),
+            content: self.text(cx),
+            base: self.document.revision().to_owned(),
+        };
+        match backups.save(&draft) {
+            Ok(()) => self.pending = false,
+            Err(error) => {
+                self.error = Some(format!("未保存の内容を退避できません: {error}"));
+                cx.notify();
+            }
+        }
+    }
+
+    /// 保存したか、利用者が破棄した内容の退避を消す。
+    pub fn discard(&mut self) {
+        self.pending = false;
+        if let Some(backups) = &self.backups {
+            backups.remove(&self.document.path);
+        }
     }
 
     /// ディスクの変更を反映する。

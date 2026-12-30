@@ -55,6 +55,31 @@ impl Document {
         Ok((document, file.content))
     }
 
+    /// 削除されたファイルの、退避した内容を開くための状態。
+    pub fn deleted(root: &Path, path: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            path: path.to_path_buf(),
+            revision: String::new(),
+            saved: String::new(),
+            read_only: false,
+            stale: Some(Stale::Deleted),
+        }
+    }
+
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
+
+    /// 退避した内容を開く時に呼ぶ。退避した後にディスクが変わっていれば競合にする。
+    pub fn restore(&mut self, base: &str) {
+        if self.stale.is_none() && base != self.revision {
+            // 版は退避の時のままにする。次の通知で競合を取り消さないため。
+            self.revision = base.to_owned();
+            self.stale = Some(Stale::Changed);
+        }
+    }
+
     pub fn dirty(&self, text: &str) -> bool {
         self.stale == Some(Stale::Deleted) || text != self.saved
     }
@@ -232,6 +257,23 @@ mod tests {
         document.save("one", false).unwrap();
         assert!(!document.dirty("one"));
         assert_eq!(fs::read_to_string(&document.path).unwrap(), "one");
+    }
+
+    #[test]
+    fn a_restored_draft_conflicts_when_the_file_changed_meanwhile() {
+        let (_folder, mut document) = fixture("one");
+        let base = document.revision().to_owned();
+        document.restore(&base);
+        assert_eq!(document.stale, None);
+        fs::write(&document.path, "two").unwrap();
+        let root = document.root.clone();
+        let (mut reopened, _) = Document::open(&root, &document.path).unwrap();
+        reopened.restore(&base);
+        assert_eq!(reopened.stale, Some(Stale::Changed));
+        // 後の通知でも、競合のまま。
+        assert_eq!(reopened.refresh("draft"), Update::Conflict);
+        assert_eq!(reopened.save("draft", false), Err(SaveError::Conflict));
+        assert_eq!(fs::read_to_string(&reopened.path).unwrap(), "two");
     }
 
     #[test]

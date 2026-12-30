@@ -330,10 +330,13 @@ impl Workspace {
         };
         window.focus(&workspace.focus, cx);
         workspace.watch_folder(window, cx);
-        if !workspace.restore(window, cx) {
+        let restored = workspace.restore(window, cx);
+        workspace.reopen_drafts(window, cx);
+        if !restored && workspace.editors.is_empty() {
             workspace.open(None, window, cx);
         }
         cx.on_app_quit(|workspace, cx| {
+            workspace.back_up(cx);
             workspace.save(cx);
             async {}
         })
@@ -644,6 +647,7 @@ impl Workspace {
             self.advance(&session, Event::Tick, cx);
             self.follow_process(&session, cx);
         }
+        self.back_up(cx);
         self.save(cx);
     }
 
@@ -1050,6 +1054,8 @@ impl Render for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backup::Backups;
+    use crate::document::Stale;
     use gpui::{TestAppContext, VisualTestContext};
     use gpui_kit::component::tree::TreeEvent;
     use std::time::{Duration, Instant};
@@ -1402,9 +1408,113 @@ mod tests {
             let editor = workspace.editors[0].read(cx);
             (editor.document.path.clone(), editor.dirty)
         });
-        // 保存していない内容は、まだ退避しない。
-        assert_eq!(restored, (path, false));
+        // 保存していない内容は、退避から戻る。
+        assert_eq!(restored, (path, true));
         assert_eq!(sizes(&second, cx), [1, 1]);
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn unsaved_edits_come_back_after_the_app_stops(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let (changed, gone) = (root.join("changed"), root.join("gone"));
+        std::fs::write(&changed, "one").unwrap();
+        std::fs::write(&gone, "two").unwrap();
+        let store = Store::new(data.path());
+        let backups = Backups::new(data.path());
+
+        // 保存せず、確認もせずに止まる。
+        let window = |cx: &mut TestAppContext| {
+            let (root, store) = (root.clone(), store.clone());
+            let pty = PtyManager::default();
+            let window = cx.add_window(|window, cx| {
+                Workspace::new(Some(root), pty.clone(), Some(store), window, cx)
+            });
+            (window, pty)
+        };
+        let (first, pty) = window(cx);
+        {
+            let mut cx = VisualTestContext::from_window(first.into(), cx);
+            cx.run_until_parked();
+            for path in [&changed, &gone] {
+                first
+                    .update(&mut cx, |workspace, window, cx| {
+                        workspace.open_file(path, None, window, cx)
+                    })
+                    .unwrap();
+                cx.run_until_parked();
+                cx.simulate_input("mine ");
+            }
+            first
+                .update(&mut cx, |workspace, window, cx| workspace.watch(window, cx))
+                .unwrap();
+        }
+        pty.kill_all();
+        assert_eq!(backups.under(&root), [changed.clone(), gone.clone()]);
+        std::fs::write(&changed, "outside").unwrap();
+        std::fs::remove_file(&gone).unwrap();
+
+        let (second, pty) = window(cx);
+        let mut cx = VisualTestContext::from_window(second.into(), cx);
+        cx.run_until_parked();
+        let mut restored = second
+            .update(&mut cx, |workspace, _, cx| {
+                workspace
+                    .editors
+                    .iter()
+                    .map(|editor| {
+                        let editor = editor.read(cx);
+                        (
+                            editor.name(),
+                            editor.state.read(cx).value().to_string(),
+                            editor.dirty,
+                            editor.document.stale,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        restored.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            restored,
+            [
+                (
+                    "changed".into(),
+                    "mine one".into(),
+                    true,
+                    Some(Stale::Changed)
+                ),
+                ("gone".into(), "mine two".into(), true, Some(Stale::Deleted)),
+            ]
+        );
+        assert_eq!(std::fs::read_to_string(&changed).unwrap(), "outside");
+
+        // 破棄して閉じると、退避も消える。
+        second
+            .update(&mut cx, |workspace, window, cx| {
+                workspace.open_file(&changed, None, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.dispatch_action(CloseTab);
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("破棄する");
+        cx.run_until_parked();
+        assert_eq!(backups.under(&root), std::slice::from_ref(&gone));
+        // 保存すると、作り直して退避を消す。
+        second
+            .update(&mut cx, |workspace, window, cx| {
+                workspace.open_file(&gone, None, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.dispatch_action(Save);
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&gone).unwrap(), "mine two");
+        assert!(backups.under(&root).is_empty());
         pty.kill_all();
     }
 }

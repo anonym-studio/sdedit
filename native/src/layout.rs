@@ -147,6 +147,11 @@ impl Store {
         }
     }
 
+    /// このアプリのデータを置くフォルダー。
+    pub fn dir(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new("."))
+    }
+
     fn read(&self) -> BTreeMap<String, DockAreaState> {
         fs::read(&self.path)
             .ok()
