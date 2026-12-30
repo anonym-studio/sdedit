@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use gpui::prelude::*;
 use gpui::{
-    div, px, rgb, uniform_list, App, Context, EventEmitter, FocusHandle, Focusable, Window,
+    div, px, rgb, uniform_list, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window,
 };
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use lsp_types::Position;
 use sdedit_core::lsp::Language;
 
@@ -53,6 +54,8 @@ pub struct LanguageView {
     pub mode: Mode,
     pub rows: Vec<Row>,
     pub servers: Vec<ServerRow>,
+    /// 行の絞り込み。
+    filter: Entity<InputState>,
     focus: FocusHandle,
 }
 
@@ -60,8 +63,16 @@ impl EventEmitter<PanelEvent> for LanguageView {}
 impl EventEmitter<LanguageEvent> for LanguageView {}
 
 impl LanguageView {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Filter", "絞り込み")));
+        cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
+            filter,
             mode: Mode::Problems,
             rows: Vec::new(),
             servers: Vec::new(),
@@ -80,6 +91,16 @@ impl LanguageView {
         self.rows = rows;
         self.servers = servers;
         cx.notify();
+    }
+}
+
+impl LanguageView {
+    /// 絞り込みに合う行の番号。
+    pub fn shown(&self, cx: &App) -> Vec<usize> {
+        let filter = self.filter.read(cx).value().to_lowercase();
+        (0..self.rows.len())
+            .filter(|index| self.rows[*index].text.to_lowercase().contains(&filter))
+            .collect()
     }
 }
 
@@ -108,7 +129,7 @@ impl Render for LanguageView {
             (Mode::Output, "output", tr("Output", "出力")),
         ];
         let mode = self.mode;
-        let count = self.rows.len();
+        let count = self.shown(cx).len();
         div()
             .track_focus(&self.focus)
             .size_full()
@@ -129,7 +150,9 @@ impl Render for LanguageView {
                                     cx.emit(LanguageEvent::Show(target))
                                 }),
                             )
-                    })),
+                    }))
+                    .child(div().flex_1())
+                    .child(div().w(px(220.)).child(Input::new(&self.filter))),
             )
             .children(self.servers.iter().enumerate().map(|(index, server)| {
                 let language = server.language;
@@ -166,8 +189,9 @@ impl Render for LanguageView {
                     "language-rows",
                     count,
                     cx.processor(|view, range: std::ops::Range<usize>, _, cx| {
+                        let shown = view.shown(cx);
                         range
-                            .filter_map(|index| view.rows.get(index).map(|row| (index, row)))
+                            .filter_map(|index| shown.get(index).map(|at| (index, &view.rows[*at])))
                             .map(|(index, row)| {
                                 let target = row.target.clone();
                                 div()

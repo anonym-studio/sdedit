@@ -162,7 +162,7 @@ pub struct TerminalTab {
     ports: Vec<u16>,
     /// 前面のエージェントの使用量。
     usage: Option<String>,
-    /// 作業ディレクトリのブランチ。フォルダーを信頼している場合だけ調べる。
+    /// 作業ディレクトリのブランチと Worktree の名前。フォルダーを信頼している場合だけ調べる。
     branch: Option<String>,
     /// 見ていない間に届いた通知がある。
     unread: bool,
@@ -478,7 +478,12 @@ impl Workspace {
                             let branch = root
                                 .as_ref()
                                 .filter(|root| cwd.starts_with(root))
-                                .and_then(|_| sdedit_core::git::worktree(&cwd).0);
+                                .and_then(|_| match sdedit_core::git::worktree(&cwd) {
+                                    (Some(branch), Some(name)) => {
+                                        Some(format!("{branch} · {name}"))
+                                    }
+                                    (branch, name) => branch.or(name),
+                                });
                             Some((session, metadata.ports.unwrap_or_default(), branch))
                         })
                         .collect::<Vec<_>>()

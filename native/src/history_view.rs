@@ -39,6 +39,8 @@ pub enum Row {
         kind: Kind,
         text: String,
     },
+    /// 続きのコミットを読む。
+    More,
 }
 
 pub struct HistoryView {
@@ -74,19 +76,7 @@ fn commit_row(commit: &Value) -> Row {
 fn load(root: &std::path::Path, subject: &Subject) -> Result<Vec<Row>, String> {
     let value = |result: Result<Value, serde_json::Error>| result.map_err(|e| e.to_string());
     match subject {
-        Subject::Repository | Subject::File(_) => {
-            let file = match subject {
-                Subject::File(path) => Some(path.as_path()),
-                _ => None,
-            };
-            let found = value(serde_json::to_value(history::log(root, file, 0)?))?;
-            Ok(found["commits"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(commit_row)
-                .collect())
-        }
+        Subject::Repository | Subject::File(_) => commits(root, subject, 0),
         Subject::Blame(path) => {
             let found = value(serde_json::to_value(history::blame(root, path)?))?;
             let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -118,6 +108,25 @@ fn load(root: &std::path::Path, subject: &Subject) -> Result<Vec<Row>, String> {
                 .collect())
         }
     }
+}
+
+/// `skip` 件より後のコミット。
+fn commits(root: &std::path::Path, subject: &Subject, skip: usize) -> Result<Vec<Row>, String> {
+    let file = match subject {
+        Subject::File(path) => Some(path.as_path()),
+        _ => None,
+    };
+    let found = serde_json::to_value(history::log(root, file, skip)?).map_err(|e| e.to_string())?;
+    let mut rows: Vec<_> = found["commits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(commit_row)
+        .collect();
+    if found["hasMore"].as_bool() == Some(true) {
+        rows.push(Row::More);
+    }
+    Ok(rows)
 }
 
 impl HistoryView {
@@ -165,6 +174,23 @@ impl HistoryView {
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// 末尾の「続きを読む」を、次のコミットに置き換える。
+    fn more(&mut self, cx: &mut Context<Self>) {
+        let skip = self
+            .rows
+            .iter()
+            .filter(|row| matches!(row, Row::Commit { .. }))
+            .count();
+        match commits(&self.root, &self.subject, skip) {
+            Ok(rows) => {
+                self.rows.retain(|row| !matches!(row, Row::More));
+                self.rows.extend(rows);
+            }
+            Err(error) => self.message = error,
+        }
         cx.notify();
     }
 
@@ -221,6 +247,7 @@ impl HistoryView {
                 }
                 Err(error) => self.message = error,
             },
+            Some(Row::More) => self.more(cx),
             _ => {}
         }
         cx.notify();
@@ -249,6 +276,11 @@ impl HistoryView {
                             .font_family("Menlo")
                             .text_size(px(12.));
                         match row {
+                            Row::More => base
+                                .text_color(rgb(theme::accent()))
+                                .hover(|style| style.bg(rgb(theme::raised())))
+                                .on_click(cx.listener(move |view, _, _, cx| view.choose(index, cx)))
+                                .child(tr("Load more…", "続きを読む…")),
                             Row::Commit { text, .. } | Row::File { text, .. } => base
                                 .hover(|style| style.bg(rgb(theme::raised())))
                                 .on_click(cx.listener(move |view, _, _, cx| view.choose(index, cx)))

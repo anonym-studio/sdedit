@@ -213,7 +213,7 @@ impl Workspace {
         if let Some(view) = &self.language_view {
             return view.clone();
         }
-        let view = cx.new(LanguageView::new);
+        let view = cx.new(|cx| LanguageView::new(window, cx));
         cx.subscribe_in(
             &view,
             window,
