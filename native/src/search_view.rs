@@ -1,10 +1,13 @@
 //! フォルダー内の全文検索（FS1）。今の版と同じ `core::search` を使う。置換はまだない。
 
 use crate::theme;
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use std::path::PathBuf;
 
 use gpui::prelude::*;
-use gpui::{div, px, rgb, uniform_list, Context, Entity, EventEmitter, Window};
+use gpui::{
+    div, px, rgb, uniform_list, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window,
+};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use sdedit_core::search::{self, SearchMatch};
 
@@ -39,9 +42,39 @@ pub struct SearchView {
     pub status: String,
     /// 後から始めた検索だけを反映する。
     generation: u64,
+    /// タブ全体のフォーカス。入力欄や結果にある間も、このタブと分かる。
+    tab_focus: FocusHandle,
 }
 
 impl EventEmitter<SearchEvent> for SearchView {}
+impl EventEmitter<PanelEvent> for SearchView {}
+
+impl Focusable for SearchView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.tab_focus.clone()
+    }
+}
+
+impl BasePanel for SearchView {
+    fn panel_name(&self) -> &'static str {
+        "Search"
+    }
+
+    // 閉じる操作は `CloseTab` にそろえる。
+    fn closable(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Panel for SearchView {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        "検索"
+    }
+
+    fn inner_padding(&self, _: &App) -> bool {
+        false
+    }
+}
 
 impl SearchView {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -59,6 +92,7 @@ impl SearchView {
         let include = input("対象（例: src, *.rs）");
         let exclude = input("除外");
         Self {
+            tab_focus: cx.focus_handle(),
             root,
             query,
             include,
@@ -194,6 +228,7 @@ impl Render for SearchView {
                 .child(label)
         };
         div()
+            .track_focus(&self.tab_focus)
             .size_full()
             .flex()
             .flex_col()

@@ -148,7 +148,6 @@ impl Workspace {
     }
 
     pub(super) fn toolbar(&self) -> impl IntoElement {
-        let side = self.sidebar.then_some(self.side);
         let divider = || div().w(px(1.)).h(px(14.)).mx(px(2.)).bg(rgb(theme::LINE));
         controls()
             .flex_none()
@@ -170,14 +169,14 @@ impl Workspace {
                 "search",
                 IconName::Search,
                 "",
-                side == Some(Side::Search),
+                self.search.is_some(),
                 SearchFolder,
             ))
             .child(tool(
                 "git-changes",
                 IconName::FileDiff,
                 "",
-                side == Some(Side::Git),
+                self.git_panel.is_some(),
                 ShowGit,
             ))
             .child(tool(
@@ -203,28 +202,6 @@ impl Workspace {
                     }),
             )
             .child(tool("zoom", IconName::Maximize2, "", false, ToggleZoom))
-    }
-
-    /// サイドバーの見出し。`close` なら、Explorer に戻るボタンを付ける。
-    pub(super) fn side_header(title: &'static str) -> impl IntoElement {
-        div()
-            .flex_none()
-            .h(px(31.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .pl(px(11.))
-            .pr(px(6.))
-            .border_b_1()
-            .border_color(rgb(theme::LINE))
-            .child(
-                div()
-                    .text_size(px(10.5))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(theme::MUTED))
-                    .child(title),
-            )
-            .child(controls().child(tool("close-side", IconName::X, "", false, ShowExplorer)))
     }
 
     pub(super) fn status_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {

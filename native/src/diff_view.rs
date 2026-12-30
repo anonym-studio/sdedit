@@ -8,12 +8,9 @@ use gpui::{
     div, list, px, rgb, AnyElement, App, Context, EventEmitter, FocusHandle, Focusable,
     HighlightStyle, ListAlignment, ListOffset, ListState, StyledText, Window,
 };
-use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use sdedit_core::git;
 
 use crate::diff::{self, Diff, Kind, Line};
-
-pub const DIFF_PANEL: &str = "Diff";
 
 /// 表示する差分。
 #[derive(Clone, Debug, PartialEq)]
@@ -40,7 +37,6 @@ pub struct DiffView {
     generation: u64,
 }
 
-impl EventEmitter<PanelEvent> for DiffView {}
 impl EventEmitter<DiffEvent> for DiffView {}
 
 impl DiffView {
@@ -152,14 +148,6 @@ impl DiffView {
             });
             cx.notify();
         }
-    }
-
-    fn name(&self) -> String {
-        self.target
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default()
     }
 
     /// 行番号と本文。`number` は、出す行番号。
@@ -308,22 +296,5 @@ impl Render for DiffView {
                 )
                 .flex_1(),
             )
-    }
-}
-
-impl BasePanel for DiffView {
-    fn panel_name(&self) -> &'static str {
-        DIFF_PANEL
-    }
-
-    // 閉じる操作は `CloseTab` にそろえる。
-    fn closable(&self, _: &App) -> bool {
-        false
-    }
-}
-
-impl Panel for DiffView {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        format!("差分: {}", self.name())
     }
 }

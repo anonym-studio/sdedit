@@ -52,7 +52,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// サイドバーを検索に切り替え、入力欄に移る。
+    /// 検索のタブを開き、入力欄に移る。
     pub(super) fn show_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.folder.clone() else {
             return;
@@ -73,15 +73,29 @@ impl Workspace {
                 view
             }
         };
-        self.sidebar = true;
-        self.side = Side::Search;
+        let id = PanelId::from(view.entity_id());
+        if self.node_of(id, cx).is_none() {
+            let (node, split) = self.editor_place(window, cx);
+            let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(view.clone()));
+            self.insert(panel, id, node, split, window, cx);
+        } else {
+            self.focus_panel(id, window, cx);
+        }
         view.update(cx, |view, cx| view.focus(window, cx));
         cx.notify();
     }
 
+    pub(super) fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.search.take() else {
+            return;
+        };
+        self.area
+            .update(cx, |area, cx| area.remove_panel(view, window, cx));
+        self.focus_remaining(window, cx);
+    }
+
     pub(super) fn show_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar = true;
-        self.side = Side::Explorer;
         window.focus(&self.focus, cx);
         self.focus_remaining(window, cx);
     }

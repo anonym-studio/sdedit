@@ -33,6 +33,7 @@ use crate::control::{Command, Handler};
 use crate::diff_view::DiffView;
 use crate::editor::EditorTab;
 use crate::explorer::{Explorer, ExplorerEvent, FileOp};
+use crate::git_panel::GitPanel;
 use crate::git_view::GitView;
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::quick_open::QuickOpen;
@@ -80,14 +81,6 @@ actions!(
         PreviousTab
     ]
 );
-
-/// サイドバーに出している内容。
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Side {
-    Explorer,
-    Search,
-    Git,
-}
 
 /// 配置を読み込む間、用意した端末をドックに渡すための置き場。
 #[derive(Default)]
@@ -239,9 +232,11 @@ pub struct Workspace {
     editors: Vec<Entity<EditorTab>>,
     explorer: Option<Entity<Explorer>>,
     search: Option<Entity<SearchView>>,
+    /// 変更の一覧。ステータスバーに出すため、タブを開く前に作る。
     git: Option<Entity<GitView>>,
+    /// 「Git の変更」のタブと、その中の差分。
+    git_panel: Option<Entity<GitPanel>>,
     diff: Option<Entity<DiffView>>,
-    side: Side,
     /// 表示中のクイックオープンと、閉じた時に戻すフォーカス。
     quick_open: Option<(Entity<QuickOpen>, Option<FocusHandle>)>,
     /// 最近開いたファイル（新しい順）。起動している間だけ持つ。
@@ -353,8 +348,8 @@ impl Workspace {
             explorer: None,
             search: None,
             git: None,
+            git_panel: None,
             diff: None,
-            side: Side::Explorer,
             quick_open: None,
             recent: Vec::new(),
             trash: sdedit_core::files::move_to_trash,
@@ -858,11 +853,15 @@ impl Workspace {
             let handle = Focusable::focus_handle(tab.read(cx), cx);
             (PanelId::from(tab.entity_id()), handle)
         });
-        let diff = self.diff.iter().map(|tab| {
+        let git = self.git_panel.iter().map(|tab| {
             let handle = Focusable::focus_handle(tab.read(cx), cx);
             (PanelId::from(tab.entity_id()), handle)
         });
-        terminals.chain(editors).chain(diff).collect()
+        let search = self.search.iter().map(|tab| {
+            let handle = Focusable::focus_handle(tab.read(cx), cx);
+            (PanelId::from(tab.entity_id()), handle)
+        });
+        terminals.chain(editors).chain(git).chain(search).collect()
     }
 
     /// フォーカスのある端末かエディタ。
@@ -954,11 +953,19 @@ impl Workspace {
             return;
         };
         if self
-            .diff
+            .git_panel
             .as_ref()
-            .is_some_and(|diff| PanelId::from(diff.entity_id()) == current)
+            .is_some_and(|tab| PanelId::from(tab.entity_id()) == current)
         {
-            self.close_diff(window, cx);
+            self.close_git(window, cx);
+            return;
+        }
+        if self
+            .search
+            .as_ref()
+            .is_some_and(|tab| PanelId::from(tab.entity_id()) == current)
+        {
+            self.close_search(window, cx);
             return;
         }
         if let Some(editor) = self.editor(current) {
@@ -1092,7 +1099,11 @@ impl Render for Workspace {
             .text_color(rgb(theme::TEXT))
             .text_size(px(12.5));
         let main = div().flex_1().min_h_0();
-        let main = if !self.tabs.is_empty() || !self.editors.is_empty() || self.diff.is_some() {
+        let main = if !self.tabs.is_empty()
+            || !self.editors.is_empty()
+            || self.git_panel.is_some()
+            || self.search.is_some()
+        {
             main.child(self.area.clone())
         } else {
             let (heading, hint) = if self.folder.is_some() {
@@ -1119,18 +1130,7 @@ impl Render for Workspace {
                 )
                 .child(div().text_color(rgb(theme::MUTED)).child(hint))
         };
-        let side = self.side;
-        let sidebar: Option<gpui::AnyElement> = match side {
-            Side::Explorer => self.explorer.clone().map(|view| view.into_any_element()),
-            Side::Search => self.search.clone().map(|view| view.into_any_element()),
-            Side::Git => self.git.clone().map(|view| view.into_any_element()),
-        }
-        .filter(|_| self.sidebar);
-        let header = match side {
-            Side::Explorer => None,
-            Side::Search => Some(Self::side_header("検索")),
-            Side::Git => Some(Self::side_header("GIT の変更")),
-        };
+        let sidebar = self.explorer.clone().filter(|_| self.sidebar);
         let quick_open = self.quick_open.as_ref().map(|(panel, _)| panel.clone());
         let title = self.title_bar(cx);
         let status = self.status_bar(window, cx);
@@ -1154,7 +1154,6 @@ impl Render for Workspace {
                                 .border_r_1()
                                 .border_color(rgb(theme::LINE))
                                 .bg(rgb(theme::SIDEBAR))
-                                .children(header)
                                 .child(div().flex_1().min_h_0().child(view)),
                         )
                     })
@@ -1863,7 +1862,7 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(cursor(cx), ("alpha.rs".into(), 1, 2));
         cx.dispatch_action(ShowExplorer);
-        assert!(workspace.read_with(cx, |w, _| w.side == Side::Explorer));
+        assert!(workspace.read_with(cx, |w, _| w.sidebar));
         pty.kill_all();
     }
 
@@ -2253,9 +2252,12 @@ mod tests {
         press(cx, "zoom");
         assert_eq!(focused(cx), before);
         press(cx, "search");
-        assert!(workspace.read_with(cx, |w, _| w.side == Side::Search));
-        press(cx, "close-side");
-        assert!(workspace.read_with(cx, |w, _| w.side == Side::Explorer));
+        assert!(workspace.read_with(cx, |w, _| w.search.is_some()));
+        // 閉じると、端末に戻る。
+        cx.dispatch_action(CloseTab);
+        cx.run_until_parked();
+        assert!(workspace.read_with(cx, |w, _| w.search.is_none()));
+        assert_eq!(focused(cx), before);
         press(cx, "toggle-sidebar");
         assert!(workspace.read_with(cx, |w, _| !w.sidebar));
         press(cx, "new-terminal");

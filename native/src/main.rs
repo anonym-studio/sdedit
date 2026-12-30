@@ -11,6 +11,7 @@ mod diff_view;
 mod document;
 mod editor;
 mod explorer;
+mod git_panel;
 mod git_view;
 mod layout;
 mod quick_open;

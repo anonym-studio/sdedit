@@ -1,8 +1,9 @@
-//! Git の一覧と差分のタブ（GT1）。
+//! 「Git の変更」のタブ（GT1）。
 
 use super::*;
 
 use crate::diff_view::{DiffEvent, DiffView, Target};
+use crate::git_panel::GitPanel;
 use crate::git_view::{GitEvent, GitView};
 
 impl Workspace {
@@ -14,8 +15,26 @@ impl Workspace {
             Some(view) => view.clone().update(cx, |view, cx| view.refresh(cx)),
             None => self.create_git(window, cx),
         }
-        self.sidebar = true;
-        self.side = Side::Git;
+        self.open_git(window, cx);
+    }
+
+    /// 「Git の変更」のタブを開くか、そこに移る。
+    fn open_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(list) = self.git.clone() else {
+            return;
+        };
+        let panel = self
+            .git_panel
+            .get_or_insert_with(|| cx.new(|cx| GitPanel::new(list, cx)))
+            .clone();
+        let id = PanelId::from(panel.entity_id());
+        if self.node_of(id, cx).is_none() {
+            let (node, split) = self.editor_place(window, cx);
+            let view: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(panel));
+            self.insert(view, id, node, split, window, cx);
+        } else {
+            self.focus_panel(id, window, cx);
+        }
         cx.notify();
     }
 
@@ -36,7 +55,7 @@ impl Workspace {
                     if view.read(cx).trusted {
                         workspace.reload_diff(cx);
                     } else {
-                        workspace.close_diff(window, cx);
+                        workspace.close_diff(cx);
                     }
                 }
             },
@@ -55,12 +74,11 @@ impl Workspace {
         if !self.git.as_ref().is_some_and(|git| git.read(cx).trusted) {
             return;
         }
-        if let Some(diff) = self.diff.clone() {
+        self.open_git(window, cx);
+        if let Some(diff) = &self.diff {
             diff.update(cx, |diff, cx| diff.show(target, cx));
-            self.focus_panel(PanelId::from(diff.entity_id()), window, cx);
             return;
         }
-        let (node, split) = self.editor_place(window, cx);
         let diff = cx.new(|cx| DiffView::new(root, target, cx));
         cx.subscribe_in(
             &diff,
@@ -71,9 +89,9 @@ impl Workspace {
         )
         .detach();
         self.diff = Some(diff.clone());
-        let id = PanelId::from(diff.entity_id());
-        let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(diff));
-        self.insert(panel, id, node, split, window, cx);
+        if let Some(panel) = &self.git_panel {
+            panel.update(cx, |panel, cx| panel.show_diff(Some(diff), cx));
+        }
     }
 
     /// エディタと差分を置く場所。なければ、最初の端末の左に作る。
@@ -86,7 +104,12 @@ impl Workspace {
             .editors
             .iter()
             .map(|tab| PanelId::from(tab.entity_id()))
-            .chain(self.diff.iter().map(|tab| PanelId::from(tab.entity_id())))
+            .chain(
+                self.git_panel
+                    .iter()
+                    .map(|tab| PanelId::from(tab.entity_id())),
+            )
+            .chain(self.search.iter().map(|tab| PanelId::from(tab.entity_id())))
             .collect();
         let current = self.current(window, cx).filter(|id| held.contains(id));
         match current.or_else(|| held.first().copied()) {
@@ -107,12 +130,21 @@ impl Workspace {
         }
     }
 
-    pub(super) fn close_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(diff) = self.diff.take() else {
+    /// 差分を消す。信頼を取り消した時に使う。
+    pub(super) fn close_diff(&mut self, cx: &mut Context<Self>) {
+        self.diff = None;
+        if let Some(panel) = &self.git_panel {
+            panel.update(cx, |panel, cx| panel.show_diff(None, cx));
+        }
+    }
+
+    pub(super) fn close_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_diff(cx);
+        let Some(panel) = self.git_panel.take() else {
             return;
         };
         self.area
-            .update(cx, |area, cx| area.remove_panel(diff, window, cx));
+            .update(cx, |area, cx| area.remove_panel(panel, window, cx));
         self.focus_remaining(window, cx);
     }
 }
