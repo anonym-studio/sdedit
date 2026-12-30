@@ -10,6 +10,8 @@ use gpui::{
     div, list, px, rgb, AnyElement, App, Context, EventEmitter, FocusHandle, Focusable,
     HighlightStyle, ListAlignment, ListOffset, ListState, StyledText, Window,
 };
+use gpui_kit::component::highlighter::{HighlightTheme, SyntaxHighlighter};
+use gpui_kit::component::{ActiveTheme as _, Rope};
 use sdedit_core::git;
 
 use crate::diff::{self, Diff, Kind, Line};
@@ -23,6 +25,51 @@ pub struct Target {
     pub untracked: bool,
 }
 
+/// 行ごとの、言語の色分け。
+type Colors = Vec<Vec<(Range<usize>, HighlightStyle)>>;
+
+/// 追加した側と削除した側を、それぞれ1つの内容にまとめて色分けする。前後の行は
+/// 追加した側で色分けする。
+fn colors(diff: &Diff, language: &str, theme: &HighlightTheme) -> Colors {
+    let mut found = vec![Vec::new(); diff.lines.len()];
+    if language == "plaintext" {
+        return found;
+    }
+    for old in [true, false] {
+        let mut text = String::new();
+        let mut places = Vec::new();
+        for (index, line) in diff.lines.iter().enumerate() {
+            let taken = match line.kind {
+                Kind::Removed => old,
+                Kind::Added => !old,
+                Kind::Context => true,
+                Kind::Hunk | Kind::Note => false,
+            };
+            if taken {
+                places.push((index, text.len()..text.len() + line.text.len()));
+                text.push_str(&line.text);
+                text.push('\n');
+            }
+        }
+        let mut highlighter = SyntaxHighlighter::new(language);
+        highlighter.update(None, &Rope::from(text.as_str()), None);
+        let styles = highlighter.styles(&(0..text.len()), theme);
+        for (index, place) in places {
+            // 両方に入れた行は、後で処理する追加した側を使う。
+            found[index] = styles
+                .iter()
+                .filter_map(|(range, style)| {
+                    let start = range.start.max(place.start);
+                    let end = range.end.min(place.end);
+                    (start < end && *style != HighlightStyle::default())
+                        .then(|| (start - place.start..end - place.start, *style))
+                })
+                .collect();
+        }
+    }
+    found
+}
+
 #[derive(Debug)]
 pub enum DiffEvent {
     OpenFile(PathBuf),
@@ -32,6 +79,7 @@ pub struct DiffView {
     root: PathBuf,
     pub target: Target,
     pub diff: Diff,
+    colors: Colors,
     pub side: bool,
     pub message: String,
     list: ListState,
@@ -47,6 +95,7 @@ impl DiffView {
             root,
             target,
             diff: Diff::default(),
+            colors: Vec::new(),
             side: true,
             message: tr("Loading…", "読み込み中…").into(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
@@ -95,6 +144,9 @@ impl DiffView {
                             .into(),
                             (false, false) => String::new(),
                         };
+                        let path = &view.target.path;
+                        let language = crate::document::language(path, "");
+                        view.colors = colors(&found, language, &cx.theme().highlight_theme);
                         view.diff = found;
                     }
                     Err(error) => {
@@ -157,7 +209,9 @@ impl DiffView {
     }
 
     /// 行番号と本文。`number` は、出す行番号。
-    fn cell(line: Option<&Line>, numbers: &[Option<u32>]) -> AnyElement {
+    fn cell(&self, line: Option<usize>, numbers: &[Option<u32>]) -> AnyElement {
+        let syntax = line.and_then(|line| self.colors.get(line)).cloned();
+        let line: Option<&Line> = line.and_then(|line| self.diff.lines.get(line));
         let cell = div().flex_1().min_w_0().flex().gap_2().px_1();
         let Some(line) = line else {
             return cell.bg(rgb(theme::sidebar())).into_any_element();
@@ -192,12 +246,12 @@ impl DiffView {
                     .child(number.map(|number| number.to_string()).unwrap_or_default())
             }))
             .child(div().w(px(8.)).flex_none().child(mark))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(StyledText::new(line.text.clone()).with_highlights(highlight)),
-            )
+            .child(div().flex_1().min_w_0().child(
+                StyledText::new(line.text.clone()).with_highlights(gpui::combine_highlights(
+                    syntax.unwrap_or_default(),
+                    highlight,
+                )),
+            ))
             .into_any_element()
     }
 
@@ -207,7 +261,9 @@ impl DiffView {
         if !self.side {
             let line = self.diff.lines.get(row);
             let numbers = line.map(|line| [line.old, line.new]).unwrap_or_default();
-            return full.child(Self::cell(line, &numbers)).into_any_element();
+            return full
+                .child(self.cell(line.map(|_| row), &numbers))
+                .into_any_element();
         }
         let Some(&(left, right)) = self.diff.pairs.get(row) else {
             return full.into_any_element();
@@ -217,18 +273,12 @@ impl DiffView {
         if left == right
             && left_line.is_some_and(|line| matches!(line.kind, Kind::Hunk | Kind::Note))
         {
-            return full.child(Self::cell(left_line, &[])).into_any_element();
+            return full.child(self.cell(left, &[])).into_any_element();
         }
-        full.child(Self::cell(
-            left_line,
-            &[left_line.and_then(|line| line.old)],
-        ))
-        .child(div().w(px(1.)).bg(rgb(theme::line())))
-        .child(Self::cell(
-            right_line,
-            &[right_line.and_then(|line| line.new)],
-        ))
-        .into_any_element()
+        full.child(self.cell(left, &[left_line.and_then(|line| line.old)]))
+            .child(div().w(px(1.)).bg(rgb(theme::line())))
+            .child(self.cell(right, &[right_line.and_then(|line| line.new)]))
+            .into_any_element()
     }
 }
 
@@ -313,5 +363,26 @@ impl Render for DiffView {
                 )
                 .flex_1(),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_each_side_of_the_diff_as_code() {
+        let diff = diff::parse("@@ -1,2 +1,2 @@\n fn main() {\n-let a = \"x\";\n+let b = 1;\n");
+        let found = colors(&diff, "rust", &HighlightTheme::default_dark());
+        assert_eq!(found.len(), diff.lines.len());
+        // 見出しには色を付けず、ほかの行にはキーワードなどの色が付く。
+        assert!(found[0].is_empty());
+        assert!(found[1..].iter().all(|line| !line.is_empty()), "{found:?}");
+        for (colors, line) in found.iter().zip(&diff.lines) {
+            assert!(colors.iter().all(|(range, _)| range.end <= line.text.len()));
+        }
+        assert!(colors(&diff, "plaintext", &HighlightTheme::default_dark())
+            .iter()
+            .all(Vec::is_empty));
     }
 }
