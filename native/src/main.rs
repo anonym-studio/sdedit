@@ -3,6 +3,7 @@
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
 mod agents_view;
+mod app;
 mod assets;
 mod backup;
 mod color;
@@ -30,27 +31,41 @@ mod usage;
 mod workspace;
 
 use crate::i18n::tr;
-use gpui::{
-    px, App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
-    WindowOptions,
-};
+use gpui::{App, KeyBinding, Menu, MenuItem};
 use gpui_kit::component::dock::ToggleZoom;
-use sdedit_core::pty_manager::PtyManager;
+use sdedit_core::{
+    instance_lock::{try_forward_at, InstanceServer},
+    open_request::parse_args,
+};
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
-    CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NavigateBack, NavigateForward, NewTerminal,
-    NextNotification, NextPane, NextTab, OpenSettings, PreviousPane, PreviousTab, QuickOpenFile,
-    Quit, RenameTerminal, ReopenClosed, Save, SearchFolder, ShowAgents, ShowExplorer, ShowGit,
-    ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin,
-    ToggleSidebar, Workspace,
+    CloseTab, CloseWindow, MoveDown, MoveLeft, MoveRight, MoveUp, NavigateBack, NavigateForward,
+    NewTerminal, NewWindow, NextNotification, NextPane, NextTab, OpenFolder, OpenSettings,
+    PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, ReopenClosed, Save,
+    SearchFolder, ShowAgents, ShowExplorer, ShowGit, ShowTerminals, SplitDown, SplitLeft,
+    SplitRight, SplitUp, ToggleEnter, TogglePin, ToggleSidebar,
 };
 
 fn main() {
     let cwd = std::env::current_dir().unwrap_or_else(|_| "/".into());
-    let folder = startup::folder(std::env::args_os().skip(1), &cwd);
-
-    let pty = PtyManager::default();
+    let request = parse_args(std::env::args_os().skip(1), &cwd);
+    // 起動中のアプリがあれば指定を渡して終了する。今の版とは別の待ち受けを使う。
+    let socket = startup::data_dir().map(|dir| dir.join("instance/open.sock"));
+    if socket
+        .as_deref()
+        .is_some_and(|socket| try_forward_at(socket, &request))
+    {
+        return;
+    }
+    let (sender, requests) = async_channel::unbounded();
+    let _server = socket.and_then(|socket| {
+        InstanceServer::start_at(socket, move |request| {
+            let _ = sender.send_blocking(request);
+        })
+        .map_err(|error| eprintln!("accept later launches: {error}"))
+        .ok()
+    });
 
     let app = gpui_kit::application().with_assets(assets::AppAssets);
     app.run(move |cx: &mut App| {
@@ -64,6 +79,9 @@ fn main() {
             KeyBinding::new("cmd-,", OpenSettings, None),
             KeyBinding::new("cmd-s", Save, None),
             KeyBinding::new("cmd-w", CloseTab, None),
+            KeyBinding::new("cmd-shift-w", CloseWindow, None),
+            KeyBinding::new("cmd-shift-n", NewWindow, None),
+            KeyBinding::new("cmd-o", OpenFolder, None),
             KeyBinding::new("cmd-b", ToggleSidebar, None),
             KeyBinding::new("cmd-p", QuickOpenFile, None),
             KeyBinding::new("cmd-shift-f", SearchFolder, None),
@@ -88,36 +106,35 @@ fn main() {
             KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
             KeyBinding::new("ctrl-tab", NextTab, None),
         ]);
-        let children = pty.clone();
-        cx.on_app_quit(move |_| {
-            children.kill_all();
+        app::init(startup::data_dir(), cx);
+        cx.on_app_quit(|cx| {
+            app::end_all(cx);
             async {}
         })
         .detach();
         set_menus(cx);
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
-
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                startup::window_size(std::env::var("SDEDIT_WINDOW_SIZE").ok().as_deref()),
-                cx,
-            ))),
-            // 今の版と同じく、タイトルバーの中身はアプリが描く。
-            titlebar: Some(TitlebarOptions {
-                title: Some(startup::window_title(folder.as_deref()).into()),
-                appears_transparent: true,
-                traffic_light_position: Some(gpui::point(px(14.), px(12.))),
-            }),
-            app_owns_titlebar_drag: true,
-            ..Default::default()
-        };
-        let (pty, folder) = (pty.clone(), folder.clone());
-        let store = startup::data_dir().map(|dir| layout::Store::new(&dir));
-        gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| Workspace::new(folder, pty, store, window, cx))
+        cx.on_window_closed(|cx, _| app::window_closed(cx)).detach();
+        cx.spawn(async move |cx| {
+            while let Ok(request) = requests.recv().await {
+                cx.update(|cx| app::open_request(request, cx));
+            }
         })
         .detach();
+        // 指定のない起動は、前回のウィンドウを開き直す。
+        let saved = match request.is_empty() && settings::get(cx).restore_windows {
+            true => app::saved_windows(cx),
+            false => Vec::new(),
+        };
+        if saved.is_empty() {
+            if request.is_empty() {
+                app::open_window(None, Vec::new(), None, cx);
+            } else {
+                app::open_request(request.clone(), cx);
+            }
+        }
+        for window in &saved {
+            app::open_window(window.folder.clone(), Vec::new(), Some(window), cx);
+        }
         cx.activate(true);
     });
 }
@@ -141,6 +158,9 @@ pub fn set_menus(cx: &mut App) {
         menu(
             tr("File", "ファイル"),
             vec![
+                MenuItem::action(tr("New Window", "新しいウィンドウ"), NewWindow),
+                MenuItem::action(tr("Open Folder…", "フォルダーを開く…"), OpenFolder),
+                MenuItem::action(tr("Close Window", "ウィンドウを閉じる"), CloseWindow),
                 MenuItem::action(tr("Quick Open…", "ファイル名で開く…"), QuickOpenFile),
                 MenuItem::action(tr("Save", "保存"), Save),
                 MenuItem::action(

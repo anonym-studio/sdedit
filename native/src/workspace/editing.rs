@@ -584,12 +584,6 @@ impl Workspace {
             .collect()
     }
 
-    pub(super) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.may_close(window, cx) {
-            cx.quit();
-        }
-    }
-
     /// 実行中の端末があれば確認して、後で閉じる。
     fn may_end_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let busy = self.tabs.iter().any(|tab| {
@@ -612,10 +606,12 @@ impl Workspace {
         );
         cx.spawn_in(window, async move |workspace, cx| {
             if answer.await == Ok(0) {
-                let _ = workspace.update_in(cx, |workspace, _, cx| {
+                let _ = workspace.update_in(cx, |workspace, _, _| {
                     workspace.quit_confirmed = true;
-                    cx.quit();
                 });
+                let _ = cx.update(|window, _| window.remove_window());
+            } else {
+                let _ = cx.update(|_, cx| crate::app::cancel_quit(cx));
             }
         })
         .detach();
@@ -623,7 +619,7 @@ impl Workspace {
     }
 
     /// 閉じてよければ `true`。未保存のファイルがあれば確認して、後で閉じる。
-    pub(super) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.back_up(cx);
         self.save(cx);
         let unsaved = self.unsaved(cx);
@@ -664,6 +660,8 @@ impl Workspace {
                 };
                 if close {
                     window.remove_window();
+                } else {
+                    crate::app::cancel_quit(cx);
                 }
             });
         })

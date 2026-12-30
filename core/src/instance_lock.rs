@@ -162,6 +162,10 @@ mod imp {
 
     pub struct InstanceServer;
 
+    pub fn try_forward_at(_socket_path: &std::path::Path, _request: &OpenRequest) -> bool {
+        false
+    }
+
     pub fn try_forward_to_existing(_request: &OpenRequest) -> bool {
         false
     }
@@ -173,7 +177,7 @@ mod imp {
     }
 }
 
-pub use imp::{try_forward_to_existing, InstanceServer};
+pub use imp::{try_forward_at, try_forward_to_existing, InstanceServer};
 
 #[cfg(all(test, unix))]
 mod tests {

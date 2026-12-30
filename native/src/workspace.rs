@@ -4,6 +4,7 @@ use crate::i18n::tr;
 use crate::theme;
 use crate::trf;
 use std::collections::HashMap;
+use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -11,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    actions, div, px, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Global,
-    PromptLevel, Window,
+    actions, div, px, rgb, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    Global, PathPromptOptions, Pixels, PromptLevel, SharedString, Window,
 };
 use gpui_kit::component::dock::{
     register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockPlacement, DockSkin,
@@ -68,6 +69,9 @@ actions!(
         OpenSettings,
         ShowTerminals,
         ShowAgents,
+        NewWindow,
+        OpenFolder,
+        CloseWindow,
         NavigateBack,
         NavigateForward,
         ReopenClosed,
@@ -314,6 +318,8 @@ pub struct Workspace {
     tools: Vec<tools::Tool>,
     agents: Option<Entity<AgentsView>>,
     history: History,
+    /// このウィンドウの位置と大きさ。終了時に記録する。
+    pub bounds: Bounds<Pixels>,
     /// エージェントの使用量の収集。
     usage: Arc<Usage>,
     usage_snapshot: serde_json::Value,
@@ -450,6 +456,7 @@ impl Workspace {
             quit_confirmed: false,
             agents: None,
             history: History::default(),
+            bounds: window.bounds(),
             usage,
             usage_snapshot: serde_json::Value::Null,
             quick_open: None,
@@ -484,11 +491,106 @@ impl Workspace {
         })
         .detach();
         let this = cx.weak_entity();
+        cx.observe_window_bounds(window, |workspace, window, _| {
+            workspace.bounds = window.bounds()
+        })
+        .detach();
         window.on_window_should_close(cx, move |window, cx| {
+            crate::app::remember_session(cx);
             this.update(cx, |workspace, cx| workspace.may_close(window, cx))
                 .unwrap_or(true)
         });
         workspace
+    }
+
+    /// 開始画面の操作。フォルダーの選択と、最近開いたフォルダー。
+    fn start_actions(cx: &mut Context<Self>) -> impl IntoElement {
+        let row = |id: SharedString, label: SharedString| {
+            div()
+                .id(id)
+                .px_3()
+                .py_1()
+                .rounded(px(5.))
+                .hover(|style| style.bg(rgb(theme::raised())))
+                .child(label)
+        };
+        let recent = crate::app::recent_folders(cx)
+            .into_iter()
+            .filter(|folder| folder.is_dir())
+            .map(|folder| {
+                let label: SharedString = folder.display().to_string().into();
+                row(label.clone(), label)
+                    .text_color(rgb(theme::muted()))
+                    .on_click(cx.listener(move |_, _, window, cx| {
+                        Self::open_in_place(folder.clone(), window, cx)
+                    }))
+            })
+            .collect::<Vec<_>>();
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                row(
+                    "open-folder".into(),
+                    tr("Open Folder…", "フォルダーを開く…").into(),
+                )
+                .border_1()
+                .border_color(rgb(theme::line()))
+                .on_click(cx.listener(|this, _, window, cx| this.choose_folder(window, cx))),
+            )
+            .children(recent)
+    }
+
+    /// フォルダーを新しいウィンドウで開く。何も開いていないウィンドウは閉じる。
+    fn open_in_place(folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let empty = cx.entity().read(cx).folder.is_none();
+        let handle = window.window_handle();
+        cx.defer(move |cx| {
+            crate::app::open_window(Some(folder), Vec::new(), None, cx);
+            if empty {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+        });
+    }
+
+    fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |workspace, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            if let Some(folder) = paths.into_iter().next() {
+                let _ = workspace
+                    .update_in(cx, |_, window, cx| Self::open_in_place(folder, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+
+    pub fn open_path(
+        &mut self,
+        path: &Path,
+        position: Option<(u32, u32)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_file(path, position, window, cx);
+    }
+
+    /// ウィンドウを閉じた後に、このウィンドウの端末を終える。
+    pub fn end(&mut self) {
+        self.usage.shutdown();
+        self.pty.kill_all();
     }
 
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1316,7 +1418,26 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| this.save_current(window, cx)))
-            .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| {
+                // アプリが管理していないウィンドウは、自身の確認だけをする。
+                if crate::app::manages_windows(cx) {
+                    cx.defer(crate::app::quit);
+                } else if this.may_close(window, cx) {
+                    cx.quit();
+                }
+            }))
+            .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
+                cx.defer(|cx| crate::app::open_window(None, Vec::new(), None, cx))
+            }))
+            .on_action(
+                cx.listener(|this, _: &OpenFolder, window, cx| this.choose_folder(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
+                crate::app::remember_session(cx);
+                if this.may_close(window, cx) {
+                    window.remove_window();
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &QuickOpenFile, window, cx| this.quick_open(window, cx)),
             )
@@ -1402,8 +1523,8 @@ impl Render for Workspace {
                 (
                     tr("Open a workspace", "ワークスペースを開く"),
                     tr(
-                        "Start the app with a folder as its argument.",
-                        "フォルダーを引数に指定して起動してください。",
+                        "Choose a folder to work in.",
+                        "作業するフォルダーを選んでください。",
                     ),
                 )
             };
@@ -1419,6 +1540,7 @@ impl Render for Workspace {
                         .child(heading),
                 )
                 .child(div().text_color(rgb(theme::muted())).child(hint))
+                .children(self.folder.is_none().then(|| Self::start_actions(cx)))
         };
         let sidebar = self.explorer.clone().filter(|_| self.sidebar);
         let quick_open = self.quick_open.as_ref().map(|(panel, _)| panel.clone());
