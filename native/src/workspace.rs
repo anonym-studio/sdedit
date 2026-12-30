@@ -1,5 +1,6 @@
 //! ウィンドウの中身。端末をドックに並べ、分割、タブ、最大化、フォーカスの移動を扱う（LY1）。
 
+use crate::theme;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -39,6 +40,7 @@ use crate::search_view::SearchView;
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
 
+mod chrome;
 mod editing;
 mod searching;
 mod source_control;
@@ -60,7 +62,9 @@ actions!(
         SearchFolder,
         ShowExplorer,
         ShowGit,
+        SplitLeft,
         SplitRight,
+        SplitUp,
         SplitDown,
         CloseTab,
         ToggleEnter,
@@ -1016,7 +1020,7 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let base = div()
             .size_full()
             .track_focus(&self.focus)
@@ -1024,6 +1028,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewTerminal, window, cx| this.open(None, window, cx)))
             .on_action(cx.listener(|this, _: &SplitRight, window, cx| {
                 this.open(Some(Placement::Right), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SplitLeft, window, cx| {
+                this.open(Some(Placement::Left), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SplitUp, window, cx| {
+                this.open(Some(Placement::Top), window, cx)
             }))
             .on_action(cx.listener(|this, _: &SplitDown, window, cx| {
                 this.open(Some(Placement::Bottom), window, cx)
@@ -1078,65 +1088,88 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NextNotification, window, cx| {
                 this.next_notification(window, cx)
             }))
-            .bg(rgb(0x1f2329))
-            .text_color(rgb(0xc9d1d9));
-        let main = div().flex_1().min_w_0().h_full();
+            .bg(rgb(theme::CANVAS))
+            .text_color(rgb(theme::TEXT))
+            .text_size(px(12.5));
+        let main = div().flex_1().min_h_0();
         let main = if !self.tabs.is_empty() || !self.editors.is_empty() || self.diff.is_some() {
             main.child(self.area.clone())
         } else {
-            let hint = if self.folder.is_some() {
-                "Explorer からファイルを開くか、メニューの「ターミナル」から端末を開きます"
+            let (heading, hint) = if self.folder.is_some() {
+                (
+                    "ファイルまたは端末を開きます",
+                    "Explorer からファイルを開くか、上の「ターミナル」を押します。",
+                )
             } else {
-                "No folder"
+                (
+                    "ワークスペースを開く",
+                    "フォルダーを引数に指定して起動してください。",
+                )
             };
-            main.flex().items_center().justify_center().child(hint)
+            main.flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .child(
+                    div()
+                        .text_size(px(20.))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .child(heading),
+                )
+                .child(div().text_color(rgb(theme::MUTED)).child(hint))
         };
-        let sidebar: Option<gpui::AnyView> = match self.side {
-            Side::Explorer => self.explorer.clone().map(Into::into),
-            Side::Search => self.search.clone().map(Into::into),
-            Side::Git => self.git.clone().map(Into::into),
+        let side = self.side;
+        let sidebar: Option<gpui::AnyElement> = match side {
+            Side::Explorer => self.explorer.clone().map(|view| view.into_any_element()),
+            Side::Search => self.search.clone().map(|view| view.into_any_element()),
+            Side::Git => self.git.clone().map(|view| view.into_any_element()),
         }
         .filter(|_| self.sidebar);
-        let side = self.side;
-        let switch = |of: Side, label: &'static str, action: fn() -> Box<dyn gpui::Action>| {
-            div()
-                .id(label)
-                .px_2()
-                .py_1()
-                .text_size(px(12.))
-                .text_color(rgb(if side == of { 0xffffff } else { 0x8b949e }))
-                .when(side == of, |tab| {
-                    tab.border_b_1().border_color(rgb(0x58a6ff))
-                })
-                .child(label)
-                .on_click(move |_, window, cx| window.dispatch_action(action(), cx))
+        let header = match side {
+            Side::Explorer => None,
+            Side::Search => Some(Self::side_header("検索")),
+            Side::Git => Some(Self::side_header("GIT の変更")),
         };
-        let switches = div()
-            .flex()
-            .flex_none()
-            .child(switch(Side::Explorer, "ファイル", || {
-                Box::new(ShowExplorer)
-            }))
-            .child(switch(Side::Search, "検索", || Box::new(SearchFolder)))
-            .child(switch(Side::Git, "Git", || Box::new(ShowGit)));
         let quick_open = self.quick_open.as_ref().map(|(panel, _)| panel.clone());
+        let title = self.title_bar(cx);
+        let status = self.status_bar(window, cx);
         base.flex()
+            .flex_col()
             .relative()
-            .when_some(sidebar, |base, view| {
-                base.child(
-                    div()
-                        .w(px(SIDEBAR_WIDTH))
-                        .h_full()
-                        .flex_none()
-                        .border_r_1()
-                        .border_color(rgb(0x333333))
-                        .flex()
-                        .flex_col()
-                        .child(switches)
-                        .child(div().flex_1().min_h_0().child(view)),
-                )
-            })
-            .child(main)
+            .child(title)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when_some(sidebar, |body, view| {
+                        body.child(
+                            div()
+                                .w(px(SIDEBAR_WIDTH))
+                                .h_full()
+                                .flex_none()
+                                .flex()
+                                .flex_col()
+                                .border_r_1()
+                                .border_color(rgb(theme::LINE))
+                                .bg(rgb(theme::SIDEBAR))
+                                .children(header)
+                                .child(div().flex_1().min_h_0().child(view)),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .when(self.folder.is_some(), |column| column.child(self.toolbar()))
+                            .child(main),
+                    ),
+            )
+            .child(status)
             .when_some(quick_open, |base, panel| {
                 base.child(
                     div()
@@ -1146,7 +1179,8 @@ impl Render for Workspace {
                         .flex()
                         .justify_center()
                         .items_start()
-                        .pt_8()
+                        .pt(px(100.))
+                        .bg(gpui::rgba(0x101017a8))
                         // パネルの外を押すと閉じる。
                         .occlude()
                         .on_click(
@@ -1171,7 +1205,7 @@ mod tests {
     use crate::document::Stale;
     use crate::explorer::Ask;
     use crate::git_view::GitEvent;
-    use gpui::{TestAppContext, VisualTestContext};
+    use gpui::{Modifiers, TestAppContext, VisualTestContext};
     use gpui_kit::component::tree::TreeEvent;
     use sdedit_core::git::remote::Operation;
     use sdedit_core::trusted_folders;
@@ -2192,6 +2226,40 @@ mod tests {
         cx.run_until_parked();
         assert!(notice(cx).contains("not a valid branch name"));
         assert!(view.read_with(cx, |view, _| view.syncing.is_none()));
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn toolbar_buttons_act_on_the_focused_terminal(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let pty = PtyManager::default();
+        let root = canonicalize(folder.path()).unwrap();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        let focused = |cx: &mut VisualTestContext| {
+            workspace.update_in(cx, |workspace, window, cx| workspace.current(window, cx))
+        };
+        let press = |cx: &mut VisualTestContext, id: &'static str| {
+            let bounds = cx.debug_bounds(id).unwrap();
+            cx.simulate_click(bounds.center(), Modifiers::none());
+            cx.run_until_parked();
+        };
+        let before = focused(cx);
+        assert!(before.is_some());
+        // ボタンを押しても、端末のフォーカスは移らない。
+        press(cx, "zoom");
+        assert_eq!(focused(cx), before);
+        press(cx, "search");
+        assert!(workspace.read_with(cx, |w, _| w.side == Side::Search));
+        press(cx, "close-side");
+        assert!(workspace.read_with(cx, |w, _| w.side == Side::Explorer));
+        press(cx, "toggle-sidebar");
+        assert!(workspace.read_with(cx, |w, _| !w.sidebar));
+        press(cx, "new-terminal");
+        assert_eq!(workspace.read_with(cx, |w, _| w.tabs.len()), 2);
         pty.kill_all();
     }
 }

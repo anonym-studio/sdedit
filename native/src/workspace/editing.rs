@@ -26,6 +26,7 @@ impl Workspace {
         )
         .detach();
         self.explorer = Some(explorer);
+        self.create_git(window, cx);
         let (sender, changes) = async_channel::unbounded();
         self.watcher = file_watcher::watch_workspace(&root, move |notice| {
             let _ = sender.send_blocking(notice);
@@ -120,6 +121,9 @@ impl Workspace {
         let root = self.folder.clone().ok_or("No folder")?;
         let backups = self.backups();
         let tab = EditorTab::new(generate_session_id(), &root, path, backups, window, cx)?;
+        // ステータスバーの行と列を更新する。
+        let state = tab.read(cx).state.clone();
+        cx.observe(&state, |_, _, cx| cx.notify()).detach();
         // タブの帯はドックが描くため、ドックにも描き直しを伝える。
         cx.observe(&tab, |workspace, _, cx| {
             workspace.area.update(cx, |_, cx| cx.notify())

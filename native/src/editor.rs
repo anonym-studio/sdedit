@@ -1,5 +1,6 @@
 //! エディタのタブ（ED1）。
 
+use crate::theme;
 use std::path::Path;
 
 use gpui::prelude::*;
@@ -179,6 +180,19 @@ impl EditorTab {
     }
 
     /// 指定の行と列（1始まり）へ移る。
+    /// ステータスバーに出す内容。行と列は1始まり。
+    pub fn summary(&self, cx: &App) -> Summary {
+        let state = self.state.read(cx);
+        let position = state.cursor_position();
+        let text = state.value();
+        Summary {
+            line: position.line + 1,
+            column: position.character + 1,
+            newline: if text.contains("\r\n") { "CRLF" } else { "LF" },
+            language: document::language(&self.document.path, &text),
+        }
+    }
+
     pub fn go_to(&mut self, line: u32, column: u32, window: &mut Window, cx: &mut Context<Self>) {
         let line = line.saturating_sub(1);
         let text = self.text(cx);
@@ -212,6 +226,13 @@ mod tests {
     }
 }
 
+pub struct Summary {
+    pub line: u32,
+    pub column: u32,
+    pub newline: &'static str,
+    pub language: &'static str,
+}
+
 impl EventEmitter<PanelEvent> for EditorTab {}
 
 impl Focusable for EditorTab {
@@ -241,8 +262,8 @@ impl Render for EditorTab {
                     div()
                         .px_2()
                         .py_1()
-                        .bg(rgb(0x4d3800))
-                        .text_color(rgb(0xffe08a))
+                        .bg(rgb(theme::NOTICE_BG))
+                        .text_color(rgb(theme::NOTICE_FG))
                         .child(notice),
                 )
             })

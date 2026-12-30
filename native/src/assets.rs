@@ -1,0 +1,78 @@
+//! GPUI Kit の既定のアイコンに、画面で使う Lucide のアイコンを加える。
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Result, SharedString};
+use gpui_kit::assets::{icon_assets, Assets as Default};
+
+icon_assets!(
+    Added,
+    [
+        BellRing,
+        ChevronDown,
+        ChevronRight,
+        FileDiff,
+        FilePlus,
+        FileText,
+        Folder,
+        FolderOpen,
+        FolderPlus,
+        GitBranch,
+        Maximize2,
+        PanelLeft,
+        PanelsTopLeft,
+        Search,
+        SquareTerminal,
+        X,
+    ]
+);
+
+pub struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        match Added.load(path)? {
+            Some(found) => Ok(Some(found)),
+            None => Default.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut found = Default.list(path)?;
+        found.extend(Added.list(path)?);
+        found.sort();
+        found.dedup();
+        Ok(found)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::assets::IconName;
+
+    #[test]
+    fn every_icon_on_screen_is_embedded() {
+        for icon in [
+            IconName::BellRing,
+            IconName::ChevronDown,
+            IconName::ChevronRight,
+            IconName::FileDiff,
+            IconName::FilePlus,
+            IconName::FileText,
+            IconName::Folder,
+            IconName::FolderOpen,
+            IconName::FolderPlus,
+            IconName::GitBranch,
+            IconName::Maximize2,
+            IconName::PanelLeft,
+            IconName::PanelsTopLeft,
+            IconName::Search,
+            IconName::SquareTerminal,
+            IconName::X,
+        ] {
+            let path = icon.path();
+            assert!(AppAssets.load(&path).unwrap().is_some(), "{path}");
+        }
+    }
+}

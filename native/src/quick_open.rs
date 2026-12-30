@@ -1,5 +1,6 @@
 //! ファイル名で開くパネル（FS1）。`path:行:列` で位置も指定できる。
 
+use crate::theme;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
@@ -190,8 +191,8 @@ impl Render for QuickOpen {
             .p_2()
             .rounded_md()
             .border_1()
-            .border_color(rgb(0x454c56))
-            .bg(rgb(0x252a31))
+            .border_color(rgb(theme::LINE))
+            .bg(rgb(theme::CHROME))
             .text_size(px(12.))
             // 入力欄のカーソル移動の代わりに、一覧の選択を動かす。
             .capture_action(cx.listener(|panel, _: &MoveUp, _, cx| {
@@ -219,12 +220,12 @@ impl Render for QuickOpen {
                     .px_2()
                     .py_1()
                     .rounded_sm()
-                    .when(index == self.active, |row| row.bg(rgb(0x37404b)))
-                    .hover(|style| style.bg(rgb(0x333b45)))
+                    .when(index == self.active, |row| row.bg(rgb(theme::ACCENT_BG)))
+                    .hover(|style| style.bg(rgb(theme::RAISED)))
                     .on_click(cx.listener(move |panel, _, _, cx| panel.choose(index, cx)))
                     .child(div().truncate().child(found.relative.clone()))
                     .when(found.recent, |row| {
-                        row.child(div().text_color(rgb(0x8b949e)).child("最近"))
+                        row.child(div().text_color(rgb(theme::MUTED)).child("最近"))
                     })
             }))
     }

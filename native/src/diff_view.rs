@@ -1,5 +1,6 @@
 //! 1ファイルの差分のタブ（GT1）。左右と Unified を切り替え、変更箇所を前後に移動する。
 
+use crate::theme;
 use std::{ops::Range, path::PathBuf};
 
 use gpui::prelude::*;
@@ -165,12 +166,12 @@ impl DiffView {
     fn cell(line: Option<&Line>, numbers: &[Option<u32>]) -> AnyElement {
         let cell = div().flex_1().min_w_0().flex().gap_2().px_1();
         let Some(line) = line else {
-            return cell.bg(rgb(0x1b1f24)).into_any_element();
+            return cell.bg(rgb(theme::SIDEBAR)).into_any_element();
         };
         let (mark, background, strong) = match line.kind {
-            Kind::Added => ("+", Some(0x12291b), 0x1f5c33),
-            Kind::Removed => ("-", Some(0x2d1618), 0x6e2b30),
-            Kind::Hunk => ("", Some(0x17263a), 0),
+            Kind::Added => ("+", Some(theme::DIFF_ADDED), theme::DIFF_ADDED_STRONG),
+            Kind::Removed => ("-", Some(theme::DIFF_REMOVED), theme::DIFF_REMOVED_STRONG),
+            Kind::Hunk => ("", Some(theme::SIDEBAR), 0),
             Kind::Context | Kind::Note => ("", None, 0),
         };
         let highlight =
@@ -189,7 +190,7 @@ impl DiffView {
                 div()
                     .w(px(36.))
                     .flex_none()
-                    .text_color(rgb(0x6e7681))
+                    .text_color(rgb(theme::MUTED))
                     .child(number.map(|number| number.to_string()).unwrap_or_default())
             }))
             .child(div().w(px(8.)).flex_none().child(mark))
@@ -224,7 +225,7 @@ impl DiffView {
             left_line,
             &[left_line.and_then(|line| line.old)],
         ))
-        .child(div().w(px(1.)).bg(rgb(0x333333)))
+        .child(div().w(px(1.)).bg(rgb(theme::LINE)))
         .child(Self::cell(
             right_line,
             &[right_line.and_then(|line| line.new)],
@@ -247,8 +248,8 @@ impl Render for DiffView {
                 .px_2()
                 .rounded_sm()
                 .border_1()
-                .border_color(rgb(0x454c56))
-                .hover(|style| style.bg(rgb(0x333b45)))
+                .border_color(rgb(theme::LINE))
+                .hover(|style| style.bg(rgb(theme::RAISED)))
                 .child(label)
         };
         let kind = match (self.target.staged, self.target.untracked) {
@@ -296,7 +297,7 @@ impl Render for DiffView {
                 view.child(
                     div()
                         .px_2()
-                        .text_color(rgb(0x8b949e))
+                        .text_color(rgb(theme::MUTED))
                         .child(self.message.clone()),
                 )
             })

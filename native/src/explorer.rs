@@ -1,5 +1,6 @@
 //! フォルダーの一覧（FS1）。開いたフォルダーの中身だけを読む。
 
+use crate::theme;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -10,11 +11,13 @@ use gpui::{
     div, px, rgb, App, ClipboardItem, Context, Entity, EventEmitter, SharedString, WeakEntity,
     Window,
 };
+use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     list::ListItem,
     menu::{PopupMenu, PopupMenuItem},
     tree::{tree, TreeEntry, TreeEvent, TreeItem, TreeState},
+    Icon, Sizable as _,
 };
 use sdedit_core::files;
 
@@ -46,6 +49,9 @@ pub enum ExplorerEvent {
 }
 
 impl EventEmitter<ExplorerEvent> for Explorer {}
+
+/// 階層1つ分の字下げ。
+const INDENT: f32 = 15.;
 
 /// 名前を入力して行う操作。
 #[derive(Clone)]
@@ -319,13 +325,16 @@ impl Render for Explorer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let explorer = cx.weak_entity();
         let menu_explorer = explorer.clone();
-        let header_button = |id: &'static str, label: &'static str| {
+        let header_button = |id: &'static str, icon: IconName| {
             div()
                 .id(id)
-                .px_1()
-                .rounded_sm()
-                .hover(|style| style.bg(rgb(0x333333)))
-                .child(label)
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .hover(|style| style.bg(rgb(theme::RAISED)))
+                .child(Icon::new(icon).with_size(px(14.)))
         };
         let prompt = self.prompt.as_ref().map(|prompt| {
             let title = match prompt.ask {
@@ -336,7 +345,7 @@ impl Render for Explorer {
             div()
                 .px_2()
                 .pb_1()
-                .child(div().text_color(rgb(0x999999)).child(title))
+                .child(div().text_color(rgb(theme::MUTED)).child(title))
                 .child(Input::new(&prompt.input))
         });
         div()
@@ -351,17 +360,24 @@ impl Render for Explorer {
             }))
             .child(
                 div()
-                    .px_2()
-                    .py_1()
+                    .flex_none()
+                    .h(px(31.))
                     .flex()
-                    .gap_1()
-                    .text_color(rgb(0x999999))
+                    .items_center()
+                    .gap(px(1.))
+                    .pl(px(11.))
+                    .pr(px(6.))
+                    .border_b_1()
+                    .border_color(rgb(theme::LINE))
                     // 見出しを押すと選択を外し、次の作成先をルートにする。
                     .child(
                         div()
                             .id("title")
                             .flex_1()
-                            .child("EXPLORER")
+                            .text_size(px(10.5))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(rgb(theme::MUTED))
+                            .child("エクスプローラー")
                             .on_click(cx.listener(|explorer, _, _, cx| {
                                 explorer
                                     .tree
@@ -369,42 +385,72 @@ impl Render for Explorer {
                             })),
                     )
                     .child(
-                        header_button("new-file", "＋ファイル").on_click(cx.listener(
+                        header_button("new-file", IconName::FilePlus).on_click(cx.listener(
                             |explorer, _, window, cx| {
                                 let dir = explorer.target_folder(cx);
                                 explorer.ask(Ask::NewFile(dir), window, cx)
                             },
                         )),
                     )
-                    .child(
-                        header_button("new-folder", "＋フォルダー").on_click(cx.listener(
-                            |explorer, _, window, cx| {
-                                let dir = explorer.target_folder(cx);
-                                explorer.ask(Ask::NewFolder(dir), window, cx)
-                            },
-                        )),
-                    ),
+                    .child(header_button("new-folder", IconName::FolderPlus).on_click(
+                        cx.listener(|explorer, _, window, cx| {
+                            let dir = explorer.target_folder(cx);
+                            explorer.ask(Ask::NewFolder(dir), window, cx)
+                        }),
+                    )),
             )
             .when_some(prompt, |view, prompt| view.child(prompt))
             .child(
                 div().flex_1().min_h_0().child(
                     tree(&self.tree, move |ix, entry, _, _, _| {
                         let item = entry.item();
-                        let mark = match (entry.is_folder(), entry.is_expanded()) {
-                            (true, true) => "▾",
-                            (true, false) => "▸",
-                            _ => "",
+                        let chevron = entry.is_folder().then(|| match entry.is_expanded() {
+                            true => IconName::ChevronDown,
+                            false => IconName::ChevronRight,
+                        });
+                        let (icon, tint) = match (entry.is_folder(), entry.is_expanded()) {
+                            (true, true) => (IconName::FolderOpen, theme::ACCENT),
+                            (true, false) => (IconName::Folder, theme::ACCENT),
+                            _ => (IconName::FileText, theme::MUTED),
                         };
+                        let depth = entry.depth();
                         let (explorer, id, folder) =
                             (explorer.clone(), item.id.clone(), entry.is_folder());
+                        // 階層の線。親の矢印の下に引く。
+                        let guides = (0..depth).map(|level| {
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .left(px(15. + INDENT * level as f32))
+                                .w(px(1.))
+                                .bg(rgb(theme::LINE))
+                        });
                         ListItem::new(ix)
-                            .pl(px(8. + 12. * entry.depth() as f32))
+                            .h(px(24.))
+                            .px_0()
+                            .py_0()
                             .child(
                                 div()
+                                    .relative()
+                                    .h(px(24.))
+                                    .w_full()
                                     .flex()
-                                    .gap_1()
-                                    .child(div().w(px(10.)).child(mark))
-                                    .child(item.label.clone()),
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .pl(px(10. + INDENT * depth as f32))
+                                    .pr(px(5.))
+                                    .text_size(px(12.5))
+                                    .children(guides)
+                                    .child(div().w(px(11.)).flex_none().children(chevron.map(
+                                        |chevron| {
+                                            Icon::new(chevron)
+                                                .with_size(px(11.))
+                                                .text_color(rgb(theme::MUTED))
+                                        },
+                                    )))
+                                    .child(Icon::new(icon).with_size(px(14.)).text_color(rgb(tint)))
+                                    .child(div().min_w_0().truncate().child(item.label.clone())),
                             )
                             .on_click(move |_, _, cx| {
                                 if !folder {

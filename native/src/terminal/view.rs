@@ -1,5 +1,6 @@
 //! 端末1つ分の表示と入力。
 
+use crate::theme;
 use std::{
     ops::Range,
     path::{Path, PathBuf},
@@ -37,7 +38,6 @@ const FONT: &str = "Menlo";
 const FONT_SIZE: f32 = 14.;
 const SCROLLBACK: usize = 1000;
 const LINE_HEIGHT: f32 = 17.;
-const SELECTION: u32 = 0x2f5a8f;
 
 actions!(terminal, [Copy, Paste, SelectAll, Find]);
 
@@ -422,7 +422,7 @@ impl TerminalView {
                     .size(px(14.))
                     .rounded_full()
                     .border_1()
-                    .border_color(rgb(0x888888))
+                    .border_color(rgb(theme::MUTED))
                     .when_some(color, |dot, color| dot.bg(rgb(color.rgb())))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.menu = None;
@@ -440,7 +440,7 @@ impl TerminalView {
                 .px_3()
                 .py_1()
                 .text_color(rgb(if enabled { 0xeeeeee } else { 0x666666 }))
-                .hover(|style| style.bg(rgb(SELECTION)))
+                .hover(|style| style.bg(rgb(theme::TERMINAL_SELECTION)))
                 .child(label)
         };
         anchored().position(at).snap_to_window().child(
@@ -449,9 +449,9 @@ impl TerminalView {
                 .w(px(200.))
                 .py_1()
                 .text_size(px(12.))
-                .bg(rgb(0x252526))
+                .bg(rgb(theme::CHROME))
                 .border_1()
-                .border_color(rgb(0x454545))
+                .border_color(rgb(theme::LINE))
                 .rounded_md()
                 .on_mouse_down_out(cx.listener(|view, _, _, cx| {
                     view.menu = None;
@@ -469,7 +469,7 @@ impl TerminalView {
                 .child(item("すべて選択  ⌘A", true).on_click(
                     cx.listener(|view, _, window, cx| view.select_all(&SelectAll, window, cx)),
                 ))
-                .child(div().my_1().h(px(1.)).bg(rgb(0x454545)))
+                .child(div().my_1().h(px(1.)).bg(rgb(theme::LINE)))
                 .child(
                     item("右に分割", true).on_click(cx.listener(|view, _, window, cx| {
                         view.dispatch(Box::new(SplitRight), window, cx)
@@ -493,7 +493,7 @@ impl TerminalView {
                         view.dispatch(Box::new(ToggleEnter), window, cx)
                     })),
                 )
-                .child(div().my_1().h(px(1.)).bg(rgb(0x454545)))
+                .child(div().my_1().h(px(1.)).bg(rgb(theme::LINE)))
                 .child(
                     item("名前を変更…", true).on_click(cx.listener(|view, _, window, cx| {
                         view.dispatch(Box::new(RenameTerminal), window, cx)
@@ -508,7 +508,7 @@ impl TerminalView {
                 .child(item("作業ディレクトリをコピー", true).on_click(cx.listener(
                     |view, _, _, cx| view.copy_value(view.cwd.to_string_lossy().into_owned(), cx),
                 )))
-                .child(div().my_1().h(px(1.)).bg(rgb(0x454545)))
+                .child(div().my_1().h(px(1.)).bg(rgb(theme::LINE)))
                 .child(
                     item("端末を閉じる", true).on_click(cx.listener(|view, _, window, cx| {
                         view.dispatch(Box::new(CloseTab), window, cx)
@@ -606,7 +606,7 @@ impl TerminalView {
                 }
                 let width = if wide == CellWide::Wide { 2. } else { 1. };
                 let bg = if cell.is_selected()? {
-                    Some(rgb(SELECTION).into())
+                    Some(rgb(theme::TERMINAL_SELECTION).into())
                 } else {
                     bg.map(color)
                 };
@@ -938,9 +938,9 @@ impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view: Entity<Self> = cx.entity();
         let border = if self.focus.is_focused(window) {
-            rgb(0x4c8dff)
+            rgb(theme::ACCENT_BG)
         } else {
-            rgb(0x333333)
+            rgb(theme::CANVAS)
         };
         let menu = self.menu.map(|at| deferred(self.menu_items(at, cx)));
         div()
@@ -958,12 +958,12 @@ impl Render for TerminalView {
             .overflow_hidden()
             .border_1()
             .border_color(border)
-            .bg(rgb(0x000000))
+            .bg(rgb(theme::CANVAS))
             .child(
                 div()
                     .px_1()
                     .text_size(px(11.))
-                    .text_color(rgb(0x999999))
+                    .text_color(rgb(theme::MUTED))
                     .whitespace_nowrap()
                     .child(self.header()),
             )
@@ -971,6 +971,8 @@ impl Render for TerminalView {
             .child(
                 div()
                     .id("screen")
+                    .mx(px(9.))
+                    .mb(px(7.))
                     .flex_1()
                     .when(self.hovered_link().is_some(), |screen| {
                         screen.cursor_pointer()

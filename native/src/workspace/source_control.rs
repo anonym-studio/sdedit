@@ -7,35 +7,44 @@ use crate::git_view::{GitEvent, GitView};
 
 impl Workspace {
     pub(super) fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.folder.clone() else {
+        if self.folder.is_none() {
             return;
-        };
+        }
         match &self.git {
             Some(view) => view.clone().update(cx, |view, cx| view.refresh(cx)),
-            None => {
-                let data_dir = self.store.as_ref().map(|store| store.dir().to_path_buf());
-                let view = cx.new(|cx| GitView::new(root, data_dir, window, cx));
-                cx.subscribe_in(
-                    &view,
-                    window,
-                    |workspace, view, event: &GitEvent, window, cx| match event {
-                        GitEvent::Show(target) => workspace.show_diff(target.clone(), window, cx),
-                        GitEvent::Changed => {
-                            if view.read(cx).trusted {
-                                workspace.reload_diff(cx);
-                            } else {
-                                workspace.close_diff(window, cx);
-                            }
-                        }
-                    },
-                )
-                .detach();
-                self.git = Some(view);
-            }
+            None => self.create_git(window, cx),
         }
         self.sidebar = true;
         self.side = Side::Git;
         cx.notify();
+    }
+
+    /// ステータスバーにブランチを出すため、フォルダーを開いた時に作る。
+    /// 信頼していなければ、`git` は実行しない。
+    pub(super) fn create_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.folder.clone() else {
+            return;
+        };
+        let data_dir = self.store.as_ref().map(|store| store.dir().to_path_buf());
+        let view = cx.new(|cx| GitView::new(root, data_dir, window, cx));
+        cx.subscribe_in(
+            &view,
+            window,
+            |workspace, view, event: &GitEvent, window, cx| match event {
+                GitEvent::Show(target) => workspace.show_diff(target.clone(), window, cx),
+                GitEvent::Changed => {
+                    if view.read(cx).trusted {
+                        workspace.reload_diff(cx);
+                    } else {
+                        workspace.close_diff(window, cx);
+                    }
+                }
+            },
+        )
+        .detach();
+        self.git = Some(view);
+        cx.observe(self.git.as_ref().unwrap(), |_, _, cx| cx.notify())
+            .detach();
     }
 
     fn show_diff(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {

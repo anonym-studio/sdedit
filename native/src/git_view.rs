@@ -2,6 +2,7 @@
 
 mod branches;
 
+use crate::theme;
 use std::path::PathBuf;
 
 use gpui::prelude::*;
@@ -414,8 +415,12 @@ impl GitView {
                 .flex_none()
                 .px_1()
                 .rounded_sm()
-                .text_color(rgb(0x8b949e))
-                .hover(|style| style.bg(rgb(0x454c56)).text_color(rgb(0xffffff)))
+                .text_color(rgb(theme::MUTED))
+                .hover(|style| {
+                    style
+                        .bg(rgb(theme::LINE))
+                        .text_color(rgb(theme::SELECTED_FG))
+                })
                 .child(label)
         };
         let all = button(
@@ -438,7 +443,7 @@ impl GitView {
                     .px_2()
                     .pt_1()
                     .flex()
-                    .text_color(rgb(0x8b949e))
+                    .text_color(rgb(theme::MUTED))
                     .child(
                         div()
                             .flex_1()
@@ -452,10 +457,9 @@ impl GitView {
                     .enumerate()
                     .map(|(index, (mark, target))| {
                         let color = match mark {
-                            'A' | '?' => 0x3fb950,
-                            'D' => 0xf85149,
-                            'U' => 0xd2a8ff,
-                            _ => 0xd29922,
+                            'A' | '?' => theme::ADDED_MARK,
+                            'D' | 'U' => theme::DANGER,
+                            _ => theme::MODIFIED_MARK,
                         };
                         let file = target.path.clone();
                         let toggle = button(
@@ -485,7 +489,7 @@ impl GitView {
                             .px_2()
                             .flex()
                             .gap_1()
-                            .hover(|style| style.bg(rgb(0x333b45)))
+                            .hover(|style| style.bg(rgb(theme::RAISED)))
                             .child(
                                 div()
                                     .w(px(12.))
@@ -562,7 +566,7 @@ impl Render for GitView {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .hover(|style| style.bg(rgb(0x333b45)))
+                        .hover(|style| style.bg(rgb(theme::RAISED)))
                         .child(format!("{} ▾", head.unwrap_or_default()))
                         .on_click(
                             cx.listener(|view, _, window, cx| view.toggle_branches(window, cx)),
@@ -586,7 +590,7 @@ impl Render for GitView {
             view.child(
                 div()
                     .px_2()
-                    .text_color(rgb(0x8b949e))
+                    .text_color(rgb(theme::MUTED))
                     .child(self.notice.clone()),
             )
         })
@@ -598,7 +602,7 @@ impl Render for GitView {
                 .child(
                     div().px_2().flex().child(
                         button("commit", "コミット")
-                            .when(!ready, |button| button.text_color(rgb(0x6e7681)))
+                            .when(!ready, |button| button.text_color(rgb(theme::MUTED)))
                             .on_click(cx.listener(|view, _, window, cx| view.commit(window, cx))),
                     ),
                 )
@@ -614,7 +618,7 @@ fn bordered(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> 
         .px_2()
         .rounded_sm()
         .border_1()
-        .border_color(rgb(0x454c56))
-        .hover(|style| style.bg(rgb(0x333b45)))
+        .border_color(rgb(theme::LINE))
+        .hover(|style| style.bg(rgb(theme::RAISED)))
         .child(label)
 }

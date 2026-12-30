@@ -71,6 +71,13 @@ impl Screen {
     pub fn new(cols: u16, rows: u16, scrollback: usize) -> Result<Self> {
         let mut terminal = Terminal::new(cols, rows)?;
         terminal.set_scrollback_max_lines(Some(scrollback))?;
+        let color = |value: u32| {
+            let [_, r, g, b] = value.to_be_bytes();
+            libghostty_vt::color::Rgb { r, g, b }
+        };
+        terminal.set_default_bg_color(Some(color(crate::theme::CANVAS)))?;
+        terminal.set_default_fg_color(Some(color(crate::theme::TERMINAL_FG)))?;
+        terminal.set_default_cursor_color(Some(color(crate::theme::ACCENT)))?;
         terminal
             .register_effects(Effects::default())
             .and_then(|effects| effects.with_on_pty_write())

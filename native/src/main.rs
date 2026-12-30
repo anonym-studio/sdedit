@@ -2,6 +2,7 @@
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
+mod assets;
 mod backup;
 mod color;
 mod control;
@@ -17,10 +18,11 @@ mod search_view;
 mod startup;
 mod status;
 mod terminal;
+mod theme;
 mod workspace;
 
 use gpui::{
-    App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
+    px, App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
     WindowOptions,
 };
 use gpui_kit::component::dock::ToggleZoom;
@@ -31,7 +33,8 @@ use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
     CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
     NextTab, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, Save, SearchFolder,
-    ShowExplorer, ShowGit, SplitDown, SplitRight, ToggleEnter, ToggleSidebar, Workspace,
+    ShowExplorer, ShowGit, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, ToggleSidebar,
+    Workspace,
 };
 
 fn main() {
@@ -40,11 +43,12 @@ fn main() {
 
     let pty = PtyManager::default();
 
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = gpui_kit::application().with_assets(assets::AppAssets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
         // 今の版の初期値に合わせる。テーマの設定は未実装。
         Theme::change(ThemeMode::Dark, None, cx);
+        theme::apply(cx);
         // ウィンドウがない場合の終了。ウィンドウがあれば、未保存の確認を先にする。
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([
@@ -96,7 +100,9 @@ fn main() {
                 "ターミナル",
                 vec![
                     MenuItem::action("新しい端末", NewTerminal),
+                    MenuItem::action("左に分割", SplitLeft),
                     MenuItem::action("右に分割", SplitRight),
+                    MenuItem::action("上に分割", SplitUp),
                     MenuItem::action("下に分割", SplitDown),
                     MenuItem::separator(),
                     MenuItem::action("名前を変更…", RenameTerminal),
@@ -125,10 +131,13 @@ fn main() {
                 startup::window_size(std::env::var("SDEDIT_WINDOW_SIZE").ok().as_deref()),
                 cx,
             ))),
+            // 今の版と同じく、タイトルバーの中身はアプリが描く。
             titlebar: Some(TitlebarOptions {
                 title: Some(startup::window_title(folder.as_deref()).into()),
-                ..Default::default()
+                appears_transparent: true,
+                traffic_light_position: Some(gpui::point(px(14.), px(12.))),
             }),
+            app_owns_titlebar_drag: true,
             ..Default::default()
         };
         let (pty, folder) = (pty.clone(), folder.clone());

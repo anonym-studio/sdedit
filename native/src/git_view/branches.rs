@@ -2,6 +2,7 @@
 //! 強制 push はしない。
 
 use super::*;
+use crate::theme;
 
 use std::sync::atomic::AtomicBool;
 
@@ -258,7 +259,7 @@ impl GitView {
         let create = (!typed.is_empty() && found.is_some() && !names.contains(&typed)).then(|| {
             let name = typed.clone();
             row("create", 0)
-                .text_color(rgb(0x58a6ff))
+                .text_color(rgb(theme::ACCENT))
                 .child(format!("「{typed}」を作成"))
                 .on_click(cx.listener(move |view, _, _, cx| view.create(name.clone(), cx)))
         });
@@ -272,7 +273,7 @@ impl GitView {
             .flex_col()
             .pb_1()
             .border_b_1()
-            .border_color(rgb(0x333333))
+            .border_color(rgb(theme::LINE))
             .child(div().px_2().py_1().child(Input::new(&self.filter)))
             .child(
                 div()
@@ -302,7 +303,7 @@ impl GitView {
             .child(
                 div()
                     .px_2()
-                    .text_color(rgb(0x8b949e))
+                    .text_color(rgb(theme::MUTED))
                     .child(upstream.unwrap_or_default()),
             )
     }
@@ -334,5 +335,5 @@ fn row(id: &'static str, index: usize) -> gpui::Stateful<gpui::Div> {
         .px_2()
         .flex()
         .gap_1()
-        .hover(|style| style.bg(rgb(0x333b45)))
+        .hover(|style| style.bg(rgb(theme::RAISED)))
 }
