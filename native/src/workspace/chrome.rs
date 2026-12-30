@@ -217,6 +217,13 @@ impl Workspace {
             .child(tool("zoom", IconName::Maximize2, "", false, ToggleZoom))
             .child(div().flex_1())
             .child(tool(
+                "agents",
+                IconName::Bot,
+                "",
+                self.has_tool(tools::AGENTS),
+                ShowAgents,
+            ))
+            .child(tool(
                 "settings",
                 IconName::Settings2,
                 "",
@@ -240,6 +247,14 @@ impl Workspace {
         let editor = current
             .and_then(|panel| self.editor(panel))
             .map(|editor| editor.read(cx).summary(cx));
+        let settings = crate::settings::get(cx);
+        let agent_usage = current
+            .and_then(|panel| {
+                self.tabs
+                    .iter()
+                    .find(|tab| PanelId::from(tab.entity_id()) == panel)
+            })
+            .and_then(|tab| self.usage_line(tab.read(cx), &settings, |setting| setting.status_bar));
         let item = |text: SharedString| div().child(text);
         div()
             .flex_none()
@@ -269,6 +284,7 @@ impl Workspace {
                     ),
                 )
             })
+            .when_some(agent_usage, |bar, usage| bar.child(item(usage.into())))
             .child(div().flex_1())
             .when_some(editor, |bar, editor| {
                 bar.child(item(

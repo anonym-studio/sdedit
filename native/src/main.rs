@@ -2,6 +2,7 @@
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
+mod agents_view;
 mod assets;
 mod backup;
 mod color;
@@ -24,6 +25,7 @@ mod status;
 mod terminal;
 mod terminal_list;
 mod theme;
+mod usage;
 mod workspace;
 
 use crate::i18n::tr;
@@ -38,8 +40,8 @@ use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
     CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
     NextTab, OpenSettings, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, Save,
-    SearchFolder, ShowExplorer, ShowGit, ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp,
-    ToggleEnter, ToggleSidebar, Workspace,
+    SearchFolder, ShowAgents, ShowExplorer, ShowGit, ShowTerminals, SplitDown, SplitLeft,
+    SplitRight, SplitUp, ToggleEnter, ToggleSidebar, Workspace,
 };
 
 fn main() {
@@ -153,6 +155,7 @@ pub fn set_menus(cx: &mut App) {
                     NextNotification,
                 ),
                 MenuItem::action(tr("Terminal Status", "端末の状態"), ShowTerminals),
+                MenuItem::action(tr("Agent Integration", "エージェント連携"), ShowAgents),
                 MenuItem::separator(),
                 MenuItem::action(
                     tr("Toggle Enter Sending", "Enter 送信の許可を切り替え"),

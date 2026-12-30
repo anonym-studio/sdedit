@@ -9,6 +9,7 @@ use sdedit_core::{
     paths::canonicalize,
     pty_manager::PtyManager,
     terminal_control::{generate_session_id, resolve_sender_session, TerminalControl},
+    usage::Usage,
 };
 
 use crate::status::State;
@@ -44,6 +45,7 @@ pub struct Handler {
     pub control: Arc<TerminalControl>,
     pub root: PathBuf,
     pub commands: Sender<Command>,
+    pub usage: Arc<Usage>,
 }
 
 const ENDED: &str = "Terminal session has ended or does not exist.";
@@ -196,7 +198,18 @@ impl Handler {
                 })?;
                 Ok(Response::ok())
             }
-            Request::Usage { .. } => Err("Usage is not implemented yet.".into()),
+            Request::Usage {
+                pane,
+                five_hour,
+                seven_day,
+            } => {
+                self.pane(&pane)?;
+                let value = |window: Option<sdedit_control::UsageWindow>| {
+                    window.map(|window| (window.used_percent, window.resets_at))
+                };
+                self.usage.report_claude(value(five_hour), value(seven_day));
+                Ok(Response::ok())
+            }
         }
     }
 }
@@ -243,6 +256,14 @@ mod tests {
             control: Arc::default(),
             root,
             commands: sender,
+            usage: Arc::new(Usage::new(sdedit_core::usage::Host {
+                home: None,
+                codex_home: None,
+                search_path: || None,
+                roots: Box::new(Vec::new),
+                visible: Box::new(|| false),
+                changed: Box::new(|_| {}),
+            })),
         };
         Fixture {
             handler,

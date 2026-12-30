@@ -42,6 +42,39 @@ pub const AUTO_SAVE: [&str; 3] = ["off", "onFocusChange", "afterDelay"];
 pub const FONT_SIZES: (u32, u32) = (8, 48);
 pub const SCROLLBACK: (u32, u32) = (0, 100_000);
 
+pub const USAGE_MINUTES: [u32; 4] = [5, 15, 30, 0];
+
+/// エージェント1つ分の使用量の設定。`path` と `minutes` は使うものだけが読む。
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentSetting {
+    pub enabled: bool,
+    pub status_bar: bool,
+    pub terminal: bool,
+    pub path: String,
+    pub minutes: u32,
+}
+
+impl Default for AgentSetting {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            status_bar: true,
+            terminal: true,
+            path: String::new(),
+            minutes: 15,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UsageSettings {
+    pub claude: AgentSetting,
+    pub codex: AgentSetting,
+    pub antigravity: AgentSetting,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -67,6 +100,7 @@ pub struct Settings {
     pub terminal_pane_shortcuts: bool,
     pub terminal_control_enabled: bool,
     pub restore_windows: bool,
+    pub usage: UsageSettings,
 }
 
 impl Default for Settings {
@@ -94,6 +128,7 @@ impl Default for Settings {
             terminal_pane_shortcuts: true,
             terminal_control_enabled: true,
             restore_windows: true,
+            usage: UsageSettings::default(),
         }
     }
 }
@@ -112,6 +147,18 @@ impl Settings {
         self.font_size = size(self.font_size, defaults.font_size);
         self.editor_font_size = size(self.editor_font_size, defaults.editor_font_size);
         self.scrollback = self.scrollback.min(SCROLLBACK.1);
+        for agent in [
+            &mut self.usage.claude,
+            &mut self.usage.codex,
+            &mut self.usage.antigravity,
+        ] {
+            if !USAGE_MINUTES.contains(&agent.minutes) {
+                agent.minutes = 15;
+            }
+            if !agent.path.is_empty() && !Path::new(&agent.path).is_absolute() {
+                agent.path = String::new();
+            }
+        }
         if !UI_THEMES.contains(&self.ui_theme.as_str()) {
             self.ui_theme = defaults.ui_theme;
         }

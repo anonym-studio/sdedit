@@ -16,6 +16,7 @@ pub(super) const SEARCH: &str = "search";
 pub(super) const GIT: &str = "git";
 pub(super) const SETTINGS: &str = "settings";
 pub(super) const TERMINALS: &str = "terminals";
+pub(super) const AGENTS: &str = "agents";
 
 impl Workspace {
     /// タブを開くか、開いていればそこに移る。
@@ -72,6 +73,7 @@ impl Workspace {
             }
             SETTINGS => self.settings_tab = None,
             TERMINALS => self.terminal_list = None,
+            AGENTS => self.agents = None,
             _ => {}
         }
         self.area

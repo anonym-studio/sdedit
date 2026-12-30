@@ -28,8 +28,10 @@ use sdedit_core::{
     paths::canonicalize,
     pty_manager::{PtyLaunch, PtyManager},
     terminal_control::{generate_session_id, TerminalControl},
+    usage::{Host, Usage},
 };
 
+use crate::agents_view::{AgentsEvent, AgentsView};
 use crate::color::Color;
 use crate::control::{Command, Handler};
 use crate::diff_view::DiffView;
@@ -40,6 +42,7 @@ use crate::git_view::GitView;
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::quick_open::QuickOpen;
 use crate::search_view::SearchView;
+use crate::settings::AgentSetting;
 use crate::settings_view::SettingsView;
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
@@ -63,6 +66,7 @@ actions!(
         NewTerminal,
         OpenSettings,
         ShowTerminals,
+        ShowAgents,
         Quit,
         Save,
         ToggleSidebar,
@@ -103,6 +107,8 @@ pub struct TerminalTab {
     /// 前面のプロセスの名前。
     process: String,
     ports: Vec<u16>,
+    /// 前面のエージェントの使用量。
+    usage: Option<String>,
     /// 作業ディレクトリのブランチ。フォルダーを信頼している場合だけ調べる。
     branch: Option<String>,
     /// 見ていない間に届いた通知がある。
@@ -188,6 +194,9 @@ impl TerminalTab {
             ),
             self.cwd.to_string_lossy().into_owned(),
         ];
+        if let Some(usage) = &self.usage {
+            parts.push(usage.clone());
+        }
         if let Some(branch) = &self.branch {
             parts.insert(2, branch.clone());
         }
@@ -255,6 +264,22 @@ fn notify_in_background(state: State) {
     });
 }
 
+/// 使用量の収集。開いているフォルダーの中の実行ファイルは使わない。
+fn collect_usage(folder: Option<PathBuf>) -> Usage {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    Usage::new(Host {
+        home,
+        codex_home: std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute()),
+        search_path: sdedit_core::pty_manager::program_search_path,
+        roots: Box::new(move || folder.clone().into_iter().collect()),
+        visible: Box::new(|| true),
+        // 値はウィンドウが間隔を置いて読む。
+        changed: Box::new(|_| {}),
+    })
+}
+
 /// 開く端末の指定。
 struct Open {
     target: Option<PanelId>,
@@ -282,6 +307,10 @@ pub struct Workspace {
     terminal_list: Option<Entity<TerminalList>>,
     /// 開いている道具のタブ。
     tools: Vec<tools::Tool>,
+    agents: Option<Entity<AgentsView>>,
+    /// エージェントの使用量の収集。
+    usage: Arc<Usage>,
+    usage_snapshot: serde_json::Value,
     /// 実行中の端末があっても終了すると、利用者が答えた。
     quit_confirmed: bool,
     /// 表示中のクイックオープンと、閉じた時に戻すフォーカス。
@@ -317,12 +346,14 @@ impl Workspace {
         let folder = folder.map(|folder| canonicalize(&folder).unwrap_or(folder));
         let control: Arc<TerminalControl> = Arc::default();
         let (commands, received) = async_channel::unbounded();
+        let usage = Arc::new(collect_usage(folder.clone()));
         let server = folder.as_ref().and_then(|root| {
             let handler = Handler {
                 pty: pty.clone(),
                 control: control.clone(),
                 root: root.clone(),
                 commands,
+                usage: usage.clone(),
             };
             ControlServer::start(move |request, peer| handler.handle(request, peer))
                 .map_err(|error| eprintln!("start the control server: {error}"))
@@ -411,6 +442,9 @@ impl Workspace {
             terminal_list: None,
             tools: Vec::new(),
             quit_confirmed: false,
+            agents: None,
+            usage,
+            usage_snapshot: serde_json::Value::Null,
             quick_open: None,
             recent: Vec::new(),
             trash: sdedit_core::files::move_to_trash,
@@ -427,6 +461,7 @@ impl Workspace {
         workspace
             .control
             .set_enabled(crate::settings::get(cx).terminal_control_enabled);
+        workspace.configure_usage(&crate::settings::get(cx));
         crate::settings::observe(cx, window, Workspace::apply_settings).detach();
         workspace.watch_folder(window, cx);
         let restored = workspace.restore(window, cx);
@@ -435,6 +470,7 @@ impl Workspace {
             workspace.open(None, window, cx);
         }
         cx.on_app_quit(|workspace, cx| {
+            workspace.usage.shutdown();
             workspace.back_up(cx);
             workspace.save(cx);
             async {}
@@ -454,6 +490,84 @@ impl Workspace {
             .get_or_insert_with(|| cx.new(|cx| SettingsView::new(window, cx)))
             .clone();
         self.open_tool(tools::SETTINGS, view, window, cx);
+    }
+
+    fn configure_usage(&self, settings: &crate::settings::Settings) {
+        let value = serde_json::to_value(&settings.usage).unwrap_or_default();
+        match serde_json::from_value(value) {
+            Ok(settings) => self.usage.configure(settings),
+            Err(error) => eprintln!("configure the usage: {error}"),
+        }
+    }
+
+    /// 値が変わっていれば、表示に反映する。
+    fn update_usage(&mut self, cx: &mut Context<Self>) {
+        let snapshot = serde_json::to_value(self.usage.snapshot()).unwrap_or_default();
+        if snapshot == self.usage_snapshot {
+            return;
+        }
+        self.usage_snapshot = snapshot.clone();
+        if let Some(view) = &self.agents {
+            view.update(cx, |view, cx| view.show(snapshot, cx));
+        }
+        for tab in &self.tabs {
+            let id = tab.read(cx).id.clone();
+            self.refresh_usage(&id, cx);
+        }
+        cx.notify();
+    }
+
+    /// 端末の見出しに出す使用量。
+    fn refresh_usage(&self, session: &str, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab(session, cx) else {
+            return;
+        };
+        let settings = crate::settings::get(cx);
+        let usage = self.usage_line(tab.read(cx), &settings, |setting| setting.terminal);
+        tab.update(cx, |tab, _| tab.usage = usage);
+    }
+
+    /// 端末の前面がエージェントで、表示する設定なら、その使用量。
+    fn usage_line(
+        &self,
+        tab: &TerminalTab,
+        settings: &crate::settings::Settings,
+        shown: fn(&AgentSetting) -> bool,
+    ) -> Option<String> {
+        let agent = crate::usage::agent_for_process(&tab.process)?;
+        let setting = match agent {
+            "claude" => &settings.usage.claude,
+            "codex" => &settings.usage.codex,
+            _ => &settings.usage.antigravity,
+        };
+        (setting.enabled && shown(setting))
+            .then(|| crate::usage::line(&self.usage_snapshot, agent, crate::usage::now()))
+            .flatten()
+    }
+
+    fn open_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.folder.clone() else {
+            return;
+        };
+        let view = match &self.agents {
+            Some(view) => view.clone(),
+            None => {
+                let home = std::env::var_os("HOME").map(PathBuf::from);
+                let snapshot = self.usage_snapshot.clone();
+                let view = cx.new(|cx| {
+                    let mut view = AgentsView::new(root, home, cx);
+                    view.show(snapshot, cx);
+                    view
+                });
+                cx.subscribe(&view, |workspace, _, AgentsEvent::Refresh, _| {
+                    workspace.usage.refresh()
+                })
+                .detach();
+                self.agents = Some(view.clone());
+                view
+            }
+        };
+        self.open_tool(tools::AGENTS, view, window, cx);
     }
 
     fn open_terminal_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -509,6 +623,7 @@ impl Workspace {
     fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = crate::settings::get(cx);
         self.control.set_enabled(settings.terminal_control_enabled);
+        self.configure_usage(&settings);
         crate::theme::apply(&settings, Some(window), cx);
         crate::set_menus(cx);
         for tab in self.tabs.clone() {
@@ -715,6 +830,7 @@ impl Workspace {
             process: String::new(),
             ports: Vec::new(),
             branch: None,
+            usage: None,
             unread: false,
             since: 0,
             activity: Activity::new("Terminal started"),
@@ -830,6 +946,7 @@ impl Workspace {
 
     /// 前面のプロセスを調べ、待ち時間の経過を確かめる。
     fn watch(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.update_usage(cx);
         // 表示してフォーカスのある端末の通知は、見たものとする。
         if window.is_window_active() {
             if let Some(current) = self.current(window, cx) {
@@ -860,6 +977,7 @@ impl Workspace {
             changed
         });
         if changed {
+            self.refresh_usage(session, cx);
             self.refresh(session, cx);
         }
     }
@@ -1204,6 +1322,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &ShowAgents, window, cx| this.open_agents(window, cx)))
             .on_action(cx.listener(|this, _: &ShowTerminals, window, cx| {
                 this.open_terminal_list(window, cx)
             }))
@@ -2510,6 +2629,41 @@ mod tests {
             workspace.update_in(cx, |workspace, window, cx| workspace.current(window, cx));
         let terminal = workspace.read_with(cx, |w, _| PanelId::from(w.tabs[0].entity_id()));
         assert_eq!(current, Some(terminal));
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn installs_the_bundled_skill_from_the_integration_tab(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(ShowAgents);
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.agents.clone().unwrap());
+        let installed = root.join(".claude/skills/wsctl-terminals/SKILL.md");
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| view.install("workspace-claude", window, cx))
+        });
+        cx.run_until_parked();
+        assert!(
+            installed.is_file(),
+            "{}",
+            view.read_with(cx, |v, _| v.message.clone())
+        );
+        // 変更したファイルは、確認せずに上書きしない。
+        std::fs::write(&installed, "mine").unwrap();
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| view.install("workspace-claude", window, cx))
+        });
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("キャンセル");
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&installed).unwrap(), "mine");
         pty.kill_all();
     }
 }

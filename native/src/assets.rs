@@ -9,6 +9,7 @@ icon_assets!(
     Added,
     [
         BellRing,
+        Bot,
         ChevronDown,
         ChevronRight,
         FileDiff,
@@ -56,6 +57,7 @@ mod tests {
     fn every_icon_on_screen_is_embedded() {
         for icon in [
             IconName::BellRing,
+            IconName::Bot,
             IconName::ChevronDown,
             IconName::ChevronRight,
             IconName::FileDiff,
