@@ -6657,11 +6657,13 @@ dependencies = [
 name = "sdedit-native"
 version = "0.1.7"
 dependencies = [
+ "anyhow",
  "async-channel",
  "gpui",
  "gpui-kit",
  "gpui_platform",
  "libghostty-vt",
+ "lsp-types",
  "notify 8.2.2",
  "regex",
  "sdedit-control",

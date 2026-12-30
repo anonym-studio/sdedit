@@ -4,6 +4,7 @@ use crate::i18n::tr;
 use crate::theme;
 use crate::trf;
 use std::path::Path;
+use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
@@ -123,6 +124,9 @@ impl EditorTab {
                 .indent_guides(settings.editor_indent_guides)
                 .show_whitespaces(settings.editor_render_whitespace)
                 .default_value(text)
+        });
+        state.update(cx, |state, _| {
+            state.lsp_mut().completion_provider = Some(Rc::new(crate::words::Words));
         });
         cx.new(|cx| {
             cx.subscribe(&state, |tab: &mut Self, _, event: &InputEvent, cx| {

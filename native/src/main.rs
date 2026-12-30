@@ -30,6 +30,7 @@ mod terminal;
 mod terminal_list;
 mod theme;
 mod usage;
+mod words;
 mod workspace;
 
 use crate::i18n::tr;
