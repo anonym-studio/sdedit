@@ -76,10 +76,12 @@ lipo -create $compilers -output "$app/Contents/Resources/typescript/lib/tsc"
 
 cp src-tauri/icons/icon.icns "$app/Contents/Resources/icon.icns"
 cp LICENSE "$app/Contents/Resources/LICENSE"
-# Names and licenses of the Rust dependencies that are linked into the app.
+# The Rust dependencies and Ghostty linked into the app, with their license texts.
+# shellcheck disable=SC2046 # the paths have no spaces
 cargo metadata --locked --format-version 1 --manifest-path native/Cargo.toml |
-  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const p of JSON.parse(s).packages)console.log(`${p.name} ${p.version}: ${p.license??p.license_file??"see repository"}`)})' \
-  >"$app/Contents/Resources/THIRD_PARTY_LICENSES.txt"
+  node scripts/third-party-licenses.mjs \
+    $(find native/target/*/release/build -name 'LICENSE*' -type f -path '*libghostty-vt-sys*/out/src/*') \
+    >"$app/Contents/Resources/THIRD_PARTY_LICENSES.txt"
 
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

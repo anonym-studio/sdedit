@@ -54,23 +54,34 @@ impl Workspace {
             std::env::consts::ARCH,
             log.as_deref().unwrap_or_default(),
         );
-        let answer = window.prompt(
-            PromptLevel::Info,
-            "sdedit",
-            Some(&detail),
-            &[
-                tr("Close", "閉じる"),
-                tr("Copy", "コピー"),
-                tr("Project Page", "プロジェクトのページ"),
-            ],
-            cx,
-        );
-        cx.spawn(async move |_, cx| match answer.await {
+        // 依存の一覧は、`.app` の中にだけある。
+        let licenses = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources")))
+            .map(|resources| resources.join("THIRD_PARTY_LICENSES.txt"))
+            .filter(|file| file.is_file());
+        let mut buttons = vec![
+            tr("Close", "閉じる"),
+            tr("Copy", "コピー"),
+            tr("Project Page", "プロジェクトのページ"),
+        ];
+        if licenses.is_some() {
+            buttons.push(tr("Licenses", "ライセンス"));
+        }
+        let answer = window.prompt(PromptLevel::Info, "sdedit", Some(&detail), &buttons, cx);
+        cx.spawn_in(window, async move |workspace, cx| match answer.await {
             Ok(1) => {
-                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(detail)));
+                let _ = cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(detail)));
             }
             Ok(2) => {
-                cx.update(|cx| cx.open_url("https://github.com/anonym-studio/sdedit"));
+                let _ = cx.update(|_, cx| cx.open_url("https://github.com/anonym-studio/sdedit"));
+            }
+            Ok(3) => {
+                if let Some(file) = licenses {
+                    let _ = workspace.update_in(cx, |workspace, window, cx| {
+                        workspace.open_path(&file, None, window, cx)
+                    });
+                }
             }
             _ => {}
         })
