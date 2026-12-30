@@ -176,7 +176,14 @@ impl Workspace {
         .detach();
         // ステータスバーの行と列を更新する。
         let state = tab.read(cx).state.clone();
-        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        let watched = tab.downgrade();
+        cx.observe(&state, move |workspace, _, cx| {
+            if let Some(tab) = watched.upgrade() {
+                workspace.follow_preview(&tab, cx);
+            }
+            cx.notify()
+        })
+        .detach();
         self.auto_save(tab, window, cx);
         // タブの帯はドックが描くため、ドックにも描き直しを伝える。
         cx.observe(tab, |workspace, tab, cx| {

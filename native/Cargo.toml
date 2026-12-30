@@ -26,6 +26,7 @@ similar = "2"
 tempfile = "3"
 tree-sitter-powershell = "0.26"
 tree-sitter = "0.27"
+markdown = "1.0.0"
 
 # 端末の状態を持つライブラリは、開発用のビルドでも最適化する。最適化しないと出力の解析が約100倍遅い。
 [profile.dev.package.libghostty-vt-sys]

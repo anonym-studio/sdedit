@@ -92,6 +92,7 @@ actions!(
         DuplicateLine,
         RevertChange,
         ShowPreview,
+        ShowPreviewTab,
         ShowProblems,
         FindReferences,
         FormatDocument,
@@ -1643,8 +1644,13 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &ShowPreview, window, cx| this.show_markdown(window, cx)),
+                cx.listener(|this, _: &ShowPreview, window, cx| {
+                    this.show_markdown(true, window, cx)
+                }),
             )
+            .on_action(cx.listener(|this, _: &ShowPreviewTab, window, cx| {
+                this.show_markdown(false, window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &RevertChange, window, cx| this.revert_change(window, cx)),
             )

@@ -37,8 +37,28 @@ impl Workspace {
         self.open_tool(tools::PREVIEW, view, window, cx);
     }
 
-    /// 今の Markdown のプレビューを、エディタの右に開く。
-    pub(super) fn show_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// プレビューを、エディタのスクロールに合わせる。
+    pub(super) fn follow_preview(&mut self, editor: &Entity<EditorTab>, cx: &mut Context<Self>) {
+        let Some(view) = &self.preview_view else {
+            return;
+        };
+        let editor = editor.read(cx);
+        if view.read(cx).path != editor.document.path {
+            return;
+        }
+        let Some(rows) = editor.state.read(cx).visible_row_range() else {
+            return;
+        };
+        view.update(cx, |view, cx| view.follow(rows.start, cx));
+    }
+
+    /// 今の Markdown のプレビューを開く。`split` なら、エディタの右に分ける。
+    pub(super) fn show_markdown(
+        &mut self,
+        split: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.current_editor(window, cx) else {
             return;
         };
@@ -54,7 +74,7 @@ impl Workspace {
         }
         let new = self.preview_view.is_none();
         self.show_preview(path, Some(text), window, cx);
-        if new {
+        if new && split {
             self.split_off(Placement::Right, window, cx);
         }
     }

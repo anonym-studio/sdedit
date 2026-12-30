@@ -6664,6 +6664,7 @@ dependencies = [
  "gpui_platform",
  "libghostty-vt",
  "lsp-types",
+ "markdown",
  "notify 8.2.2",
  "regex",
  "sdedit-control",

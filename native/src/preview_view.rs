@@ -5,12 +5,12 @@ use std::path::{Component, Path, PathBuf};
 
 use gpui::prelude::*;
 use gpui::{
-    div, img, px, rgb, App, Context, EventEmitter, FocusHandle, Focusable, ImageSource, ObjectFit,
-    SharedString, Window,
+    div, img, px, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, ImageSource,
+    ListOffset, ObjectFit, SharedString, Window,
 };
 use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent},
-    text::TextView,
+    text::{TextView, TextViewState},
 };
 use sdedit_core::files;
 
@@ -120,6 +120,10 @@ pub struct PreviewView {
     pub path: PathBuf,
     /// Markdown の内容。画像なら `None`。
     pub text: Option<SharedString>,
+    markdown: Entity<TextViewState>,
+    blocks: Vec<crate::outline::Block>,
+    /// エディタに合わせて最後に移動した区画。
+    followed: Option<usize>,
     /// 表示に使う画像のファイル。AVIF は変換した PNG。
     image: PathBuf,
     /// 画像の倍率（％）。`None` は枠に合わせる。
@@ -137,6 +141,9 @@ impl PreviewView {
             root: root.clone(),
             path: PathBuf::new(),
             text: None,
+            markdown: cx.new(|cx| TextViewState::markdown("", cx)),
+            blocks: Vec::new(),
+            followed: None,
             image: PathBuf::new(),
             zoom: None,
             message: String::new(),
@@ -155,6 +162,7 @@ impl PreviewView {
     ) {
         if self.path != path {
             self.zoom = None;
+            self.followed = None;
         }
         // 画像は、大きさと範囲を確かめてから表示する。
         self.message = match text {
@@ -171,14 +179,46 @@ impl PreviewView {
         self.root = root;
         self.path = path;
         self.text = text.map(SharedString::from);
+        if let Some(text) = &self.text {
+            self.blocks = crate::outline::blocks(text);
+            self.markdown
+                .update(cx, |state, cx| state.set_text(text, cx));
+        }
         cx.notify();
+    }
+
+    fn scroll_to(&self, block: usize, cx: &App) {
+        self.markdown.read(cx).list_state().scroll_to(ListOffset {
+            item_ix: block,
+            offset_in_item: px(0.),
+        });
+    }
+
+    /// エディタの先頭に見えている行に合わせる。同じ区画の中では動かさない。
+    pub fn follow(&mut self, line: usize, cx: &mut Context<Self>) {
+        let block = crate::outline::block_at(&self.blocks, line);
+        if self.followed != Some(block) {
+            self.followed = Some(block);
+            self.scroll_to(block, cx);
+            cx.notify();
+        }
     }
 
     fn link(&mut self, href: &str, cx: &mut Context<Self>) {
         let web = ["http://", "https://", "mailto:"]
             .iter()
             .any(|scheme| href.starts_with(scheme));
-        if web {
+        if let Some(anchor) = href.strip_prefix('#') {
+            let anchor = decode(anchor);
+            let found = self
+                .blocks
+                .iter()
+                .position(|block| block.anchor.as_deref() == Some(anchor.as_str()));
+            if let Some(block) = found {
+                self.scroll_to(block, cx);
+                cx.notify();
+            }
+        } else if web {
             cx.open_url(href);
         } else if let Some(path) = resolve_target(href, &self.path, &self.root) {
             cx.emit(PreviewEvent::Open(path));
@@ -203,12 +243,12 @@ impl Render for PreviewView {
                     .child(self.message.clone()),
             );
         }
-        if let Some(text) = &self.text {
+        if self.text.is_some() {
             let (file, root) = (self.path.clone(), self.root.clone());
             let view = cx.weak_entity();
             return base.child(
                 div().flex_1().min_h_0().px_4().child(
-                    TextView::markdown("preview", text.clone())
+                    TextView::new(&self.markdown)
                         .selectable(true)
                         .scrollable(true)
                         // ワークスペースの画像と `data:` だけを読む。
@@ -357,5 +397,21 @@ mod tests {
         let shown = converted(&avif).unwrap();
         assert!(std::fs::read(shown).unwrap().starts_with(b"\x89PNG"));
         assert_eq!(converted(&png).unwrap(), png);
+    }
+
+    #[gpui::test]
+    fn counts_blocks_as_the_text_view_does(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_kit::init);
+        let text = "---\ntitle: a\n---\n\n# A\n\ntext[^1]\n\n- one\n- two\n\n```rs\nfn a() {}\n```\n\n\
+                    | a | b |\n|---|---|\n| 1 | 2 |\n\n> quote\n\n<div>html</div>\n\n***\n\n[x]: https://example.com\n\n\
+                    ## B\n\nlast\n\n[^1]: note\n";
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            PreviewView::new("/w".into(), "/w/a.md".into(), Some(text.into()), cx)
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |view, cx| {
+            let shown = view.markdown.read(cx).list_state().item_count();
+            assert_eq!(shown, view.blocks.len(), "{:?}", view.blocks);
+        });
     }
 }

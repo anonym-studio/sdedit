@@ -31,6 +31,7 @@ mod language;
 mod language_view;
 mod layout;
 mod migrate;
+mod outline;
 mod palette;
 mod preview_view;
 mod quick_open;
@@ -230,7 +231,20 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action("Explorer", ShowExplorer),
                 MenuItem::action(tr("Search in Folder", "フォルダー内を検索"), SearchFolder),
                 MenuItem::action(tr("Git Changes", "Git の変更"), ShowGit),
-                MenuItem::action(tr("Markdown Preview", "Markdown のプレビュー"), ShowPreview),
+                MenuItem::action(
+                    tr(
+                        "Markdown Preview to the Side",
+                        "Markdown のプレビューを横に開く",
+                    ),
+                    ShowPreview,
+                ),
+                MenuItem::action(
+                    tr(
+                        "Markdown Preview as a Tab",
+                        "Markdown のプレビューをタブで開く",
+                    ),
+                    ShowPreviewTab,
+                ),
                 MenuItem::action(tr("Problems", "問題"), ShowProblems),
                 MenuItem::action(tr("Add Comment to Line", "行にコメント"), AddComment),
                 MenuItem::action(tr("Comments", "コメント一覧"), ShowComments),

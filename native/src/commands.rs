@@ -78,7 +78,8 @@ commands! {
     "pin-tab", "Pin or Unpin Tab", "タブのピン留めを切り替え", TogglePin, None, [];
     "go-to-line", "Go to Line…", "行へ移動…", GoToLine, EDITOR, ["ctrl-g"];
     "duplicate-line", "Duplicate Line", "行を複製", DuplicateLine, EDITOR, ["cmd-shift-d"];
-    "markdown-preview", "Markdown Preview", "Markdown のプレビュー", ShowPreview, EDITOR, ["cmd-shift-v"];
+    "markdown-preview", "Markdown Preview to the Side", "Markdown のプレビューを横に開く", ShowPreview, EDITOR, ["cmd-shift-v"];
+    "markdown-preview-tab", "Markdown Preview as a Tab", "Markdown のプレビューをタブで開く", ShowPreviewTab, EDITOR, [];
     "navigate-back", "Go Back", "戻る", NavigateBack, None, ["ctrl--"];
     "navigate-forward", "Go Forward", "進む", NavigateForward, None, ["ctrl-shift--"];
     "go-to-definition", "Go to Definition", "定義へ移動", GoToDefinition, EDITOR, ["f12"];
