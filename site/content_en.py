@@ -25,7 +25,7 @@ COPY = {
     'cards': [
         ('Tabbed layout', 'The main views other than the Explorer (editors, terminals, search, Git changes, problems, output, settings, and more) are tabs. Drag to split or move tabs, and maximize a pane. Other folders can be open in separate windows.'),
         ('Tab groups', 'Group tabs and split layouts by task and switch with the keyboard. Terminals in hidden groups keep running, and layouts are restored.'),
-        ('Runs locally', 'Built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 7–9 MB (v0.1.5).'),
+        ('Runs locally', 'Built with Tauri v2 (Rust and the OS WebView) and CodeMirror 6. Editor and terminal features use no external service. Release archives are about 7–9 MB (v0.1.6).'),
         ('Multiple terminals', 'Each terminal keeps a state (running, waiting, completed, error, or idle) with its reason, listed by waiting time. States come from terminal signals and wsctl notifications.'),
         ('External edits and unsaved work', 'A file changed outside reloads if unedited. With unsaved changes it is not overwritten; you compare and choose. Unsaved content is backed up and restored, within limits.'),
         ('wsctl and permissions', 'From a terminal in the app: open files, split panes, notify, read states, and send text. Running sent text requires permission on the receiving terminal. Git does not run in untrusted folders.'),
