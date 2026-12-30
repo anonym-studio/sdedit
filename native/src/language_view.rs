@@ -1,0 +1,215 @@
+//! 診断の一覧、参照の一覧、言語サーバーの状態と出力（LG1、LG2）。
+
+use std::path::PathBuf;
+
+use gpui::prelude::*;
+use gpui::{
+    div, px, rgb, uniform_list, App, Context, EventEmitter, FocusHandle, Focusable, Window,
+};
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use lsp_types::Position;
+use sdedit_core::lsp::Language;
+
+use crate::i18n::tr;
+use crate::theme;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    Problems,
+    References,
+    Output,
+}
+
+#[derive(Clone)]
+pub struct Row {
+    pub text: String,
+    /// 押すと開く場所。
+    pub target: Option<(PathBuf, Position)>,
+}
+
+#[derive(Clone)]
+pub struct ServerRow {
+    pub language: Language,
+    pub text: String,
+    /// 押すと行う操作。
+    pub actions: Vec<(&'static str, ServerAction)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ServerAction {
+    Allow,
+    Revoke,
+    Restart,
+}
+
+#[derive(Debug)]
+pub enum LanguageEvent {
+    Open(PathBuf, Position),
+    Server(Language, ServerAction),
+    Show(Mode),
+}
+
+pub struct LanguageView {
+    pub mode: Mode,
+    pub rows: Vec<Row>,
+    pub servers: Vec<ServerRow>,
+    focus: FocusHandle,
+}
+
+impl EventEmitter<PanelEvent> for LanguageView {}
+impl EventEmitter<LanguageEvent> for LanguageView {}
+
+impl LanguageView {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            mode: Mode::Problems,
+            rows: Vec::new(),
+            servers: Vec::new(),
+            focus: cx.focus_handle(),
+        }
+    }
+
+    pub fn show(
+        &mut self,
+        mode: Mode,
+        rows: Vec<Row>,
+        servers: Vec<ServerRow>,
+        cx: &mut Context<Self>,
+    ) {
+        self.mode = mode;
+        self.rows = rows;
+        self.servers = servers;
+        cx.notify();
+    }
+}
+
+impl Focusable for LanguageView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+fn button(id: impl Into<gpui::ElementId>, label: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .px_2()
+        .rounded(px(5.))
+        .border_1()
+        .border_color(rgb(theme::line()))
+        .hover(|style| style.bg(rgb(theme::raised())))
+        .child(label)
+}
+
+impl Render for LanguageView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tabs = [
+            (Mode::Problems, "problems", tr("Problems", "問題")),
+            (Mode::References, "references", tr("References", "参照")),
+            (Mode::Output, "output", tr("Output", "出力")),
+        ];
+        let mode = self.mode;
+        let count = self.rows.len();
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_size(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .children(tabs.map(|(target, id, label)| {
+                        button(id, label)
+                            .when(mode == target, |button| button.bg(rgb(theme::raised())))
+                            .on_click(
+                                cx.listener(move |_, _, _, cx| {
+                                    cx.emit(LanguageEvent::Show(target))
+                                }),
+                            )
+                    })),
+            )
+            .children(self.servers.iter().enumerate().map(|(index, server)| {
+                let language = server.language;
+                div()
+                    .flex()
+                    .gap_2()
+                    .px_2()
+                    .py_0p5()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(theme::muted()))
+                            .child(server.text.clone()),
+                    )
+                    .children(
+                        server
+                            .actions
+                            .iter()
+                            .enumerate()
+                            .map(|(at, (label, action))| {
+                                let action = *action;
+                                button(("server", index * 8 + at), label).on_click(cx.listener(
+                                    move |_, _, _, cx| {
+                                        cx.emit(LanguageEvent::Server(language, action))
+                                    },
+                                ))
+                            }),
+                    )
+            }))
+            .child(
+                uniform_list(
+                    "language-rows",
+                    count,
+                    cx.processor(|view, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .filter_map(|index| view.rows.get(index).map(|row| (index, row)))
+                            .map(|(index, row)| {
+                                let target = row.target.clone();
+                                div()
+                                    .id(index)
+                                    .h(px(18.))
+                                    .px_2()
+                                    .whitespace_nowrap()
+                                    .child(row.text.clone())
+                                    .when_some(target, |row, (path, position)| {
+                                        row.hover(|style| style.bg(rgb(theme::raised()))).on_click(
+                                            cx.listener(move |_, _, _, cx| {
+                                                cx.emit(LanguageEvent::Open(path.clone(), position))
+                                            }),
+                                        )
+                                    })
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .flex_1()
+                .min_h_0(),
+            )
+    }
+}
+
+impl BasePanel for LanguageView {
+    fn panel_name(&self) -> &'static str {
+        "Language"
+    }
+
+    // 閉じる操作は `CloseTab` にそろえる。
+    fn closable(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Panel for LanguageView {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        tr("Problems", "問題")
+    }
+
+    fn inner_padding(&self, _: &App) -> bool {
+        false
+    }
+}

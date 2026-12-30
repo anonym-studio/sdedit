@@ -21,6 +21,8 @@ mod git_view;
 mod history;
 mod history_view;
 mod i18n;
+mod language;
+mod language_view;
 mod layout;
 mod preview_view;
 mod quick_open;
@@ -46,13 +48,14 @@ use sdedit_core::{
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
-    CloseGroup, CloseTab, CloseWindow, DuplicateLine, GoToLine, MoveDown, MoveLeft, MoveRight,
-    MoveToNextGroup, MoveUp, NavigateBack, NavigateForward, NewFile, NewGroup, NewTerminal,
-    NewWindow, NextGroup, NextNotification, NextPane, NextTab, OpenFolder, OpenSettings,
-    PreviousGroup, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameGroup, RenameTerminal,
-    ReopenClosed, RevertChange, Save, SaveAll, SaveAs, SearchFolder, ShowAgents, ShowBlame,
-    ShowExplorer, ShowFileHistory, ShowGit, ShowLog, ShowPreview, ShowTerminals, SplitDown,
-    SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin, ToggleSidebar,
+    CloseGroup, CloseTab, CloseWindow, DuplicateLine, FindReferences, FormatDocument, GoToLine,
+    MoveDown, MoveLeft, MoveRight, MoveToNextGroup, MoveUp, NavigateBack, NavigateForward, NewFile,
+    NewGroup, NewTerminal, NewWindow, NextGroup, NextNotification, NextPane, NextTab, OpenFolder,
+    OpenSettings, PreviousGroup, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameGroup,
+    RenameTerminal, ReopenClosed, RevertChange, Save, SaveAll, SaveAs, SearchFolder, ShowAgents,
+    ShowBlame, ShowExplorer, ShowFileHistory, ShowGit, ShowLog, ShowPreview, ShowProblems,
+    ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin,
+    ToggleSidebar,
 };
 
 fn main() {
@@ -92,6 +95,15 @@ fn main() {
             KeyBinding::new("ctrl-g", GoToLine, Some("FileEditor")),
             KeyBinding::new("cmd-shift-d", DuplicateLine, Some("FileEditor")),
             KeyBinding::new("cmd-shift-v", ShowPreview, Some("FileEditor")),
+            KeyBinding::new("cmd-shift-m", ShowProblems, None),
+            KeyBinding::new("shift-f12", FindReferences, Some("FileEditor")),
+            KeyBinding::new("shift-alt-f", FormatDocument, Some("FileEditor")),
+            KeyBinding::new(
+                "f12",
+                gpui_kit::component::input::GoToDefinition,
+                Some("FileEditor"),
+            ),
+            KeyBinding::new("f2", gpui_kit::component::input::Rename, Some("FileEditor")),
             KeyBinding::new("cmd-w", CloseTab, None),
             KeyBinding::new("cmd-shift-w", CloseWindow, None),
             KeyBinding::new("cmd-shift-n", NewWindow, None),
@@ -242,6 +254,9 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action(tr("Search in Folder", "フォルダー内を検索"), SearchFolder),
                 MenuItem::action(tr("Git Changes", "Git の変更"), ShowGit),
                 MenuItem::action(tr("Markdown Preview", "Markdown のプレビュー"), ShowPreview),
+                MenuItem::action(tr("Problems", "問題"), ShowProblems),
+                MenuItem::action(tr("Find References", "参照を検索"), FindReferences),
+                MenuItem::action(tr("Format Document", "ドキュメントの整形"), FormatDocument),
                 MenuItem::action(tr("Commit History", "コミットの履歴"), ShowLog),
                 MenuItem::action(tr("File History", "ファイルの履歴"), ShowFileHistory),
                 MenuItem::action("Blame", ShowBlame),

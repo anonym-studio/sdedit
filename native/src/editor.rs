@@ -225,6 +225,30 @@ impl EditorTab {
         }
     }
 
+    /// 言語サーバーの編集を適用する。保存はしない。
+    pub fn apply_edits(
+        &mut self,
+        edits: Vec<lsp_types::TextEdit>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.document.read_only {
+            return;
+        }
+        let edits = crate::language::ordered(edits);
+        self.state
+            .update(cx, |state, cx| state.apply_lsp_edits(&edits, window, cx));
+        self.check(cx);
+    }
+
+    /// 字下げの幅と、空白を使うか。
+    pub fn indent(&self) -> (u32, bool) {
+        (
+            self.rules.indent_size.unwrap_or(4) as u32,
+            !self.rules.tabs.unwrap_or(false),
+        )
+    }
+
     /// カーソル以降の競合（なければ最初）を、選んだ側にする。
     pub fn resolve_conflict(
         &mut self,

@@ -42,6 +42,8 @@ use crate::git_panel::GitPanel;
 use crate::git_view::GitView;
 use crate::history::{History, Location};
 use crate::history_view::{HistoryView, Subject};
+use crate::language::Languages;
+use crate::language_view::{LanguageView, Mode as LanguageMode};
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::layout::{SavedGroup, SavedLayout};
 use crate::preview_view::{self, PreviewEvent, PreviewView};
@@ -59,6 +61,7 @@ mod chrome;
 mod editing;
 mod editor_actions;
 mod git_actions;
+mod language_actions;
 mod searching;
 mod source_control;
 mod tab_groups;
@@ -84,6 +87,9 @@ actions!(
         DuplicateLine,
         RevertChange,
         ShowPreview,
+        ShowProblems,
+        FindReferences,
+        FormatDocument,
         ShowLog,
         ShowFileHistory,
         ShowBlame,
@@ -347,6 +353,8 @@ pub struct Workspace {
     compare: Option<Entity<CompareView>>,
     history_view: Option<Entity<HistoryView>>,
     preview_view: Option<Entity<PreviewView>>,
+    language_view: Option<Entity<LanguageView>>,
+    languages: Option<Languages>,
     line_prompt: Option<Entity<InputState>>,
     history: History,
     /// このウィンドウの位置と大きさ。終了時に記録する。
@@ -490,6 +498,8 @@ impl Workspace {
             compare: None,
             history_view: None,
             preview_view: None,
+            language_view: None,
+            languages: None,
             line_prompt: None,
             history: History::default(),
             bounds: window.bounds(),
@@ -629,6 +639,9 @@ impl Workspace {
     /// ウィンドウを閉じた後に、このウィンドウの端末を終える。
     pub fn end(&mut self) {
         self.usage.shutdown();
+        if let Some(languages) = &self.languages {
+            languages.servers.shutdown();
+        }
         self.pty.kill_all();
     }
 
@@ -772,6 +785,9 @@ impl Workspace {
         let settings = crate::settings::get(cx);
         self.control.set_enabled(settings.terminal_control_enabled);
         self.configure_usage(&settings);
+        if let Some(languages) = &self.languages {
+            languages.configure(&settings.language_servers);
+        }
         crate::theme::apply(&settings, Some(window), cx);
         crate::set_menus(cx);
         for tab in self.tabs.clone() {
@@ -1546,6 +1562,19 @@ impl Render for Workspace {
             }))
             .on_action(
                 cx.listener(|this, _: &DuplicateLine, window, cx| this.duplicate_line(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
+                this.show_language(LanguageMode::Problems, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &FindReferences, window, cx| {
+                    this.find_references(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &FormatDocument, window, cx| {
+                    this.format_document(window, cx)
+                }),
             )
             .on_action(
                 cx.listener(|this, _: &ShowPreview, window, cx| this.show_markdown(window, cx)),
@@ -3333,5 +3362,120 @@ mod tests {
         );
         assert_eq!(workspace.read_with(cx, |w, _| w.editors.len()), 1);
         pty.kill_all();
+    }
+
+    /// 診断、定義、整形に答える、試験用の言語サーバー。
+    const FAKE_SERVER: &str = r#"#!/usr/bin/env python3
+import json, sys
+def send(message):
+    body = json.dumps(dict(jsonrpc="2.0", **message)).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+def position(line, character):
+    return {"line": line, "character": character}
+span = {"start": position(0, 0), "end": position(0, 1)}
+while True:
+    length = 0
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line: sys.exit()
+        if line == b"\r\n": break
+        name, value = line.split(b":", 1)
+        if name.lower() == b"content-length": length = int(value)
+    message = json.loads(sys.stdin.buffer.read(length))
+    method = message.get("method")
+    if method == "initialize":
+        send({"id": message["id"], "result": {"capabilities": {"documentFormattingProvider": True}}})
+    elif method == "textDocument/didOpen":
+        uri = message["params"]["textDocument"]["uri"]
+        send({"method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": [{"range": span, "severity": 1, "message": "broken"}]}})
+    elif method == "textDocument/formatting":
+        send({"id": message["id"], "result": [{"range": span, "newText": "X"}]})
+    elif "id" in message:
+        send({"id": message["id"], "result": None})
+"#;
+
+    #[gpui::test]
+    fn an_allowed_language_server_reports_problems_and_formats(cx: &mut TestAppContext) {
+        use sdedit_core::lsp::State;
+        use std::os::unix::fs::PermissionsExt as _;
+        init(cx);
+        cx.executor().allow_parking();
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let tools = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let file = root.join("a.py");
+        std::fs::write(&file, "a = 1\n").unwrap();
+        let server = tools.path().join("server");
+        std::fs::write(&server, FAKE_SERVER).unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cx.update(|cx| {
+            crate::settings::update(cx, |settings| {
+                settings.language_servers.insert(
+                    "python".into(),
+                    serde_json::json!({"enabled": true, "path": server}),
+                );
+            })
+        });
+        let pty = PtyManager::default();
+        let store = Store::new(data.path());
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |w, window, cx| w.open_file(&file, None, window, cx));
+        let wait = |cx: &mut VisualTestContext, done: &dyn Fn(&Workspace) -> bool| {
+            for _ in 0..500 {
+                cx.run_until_parked();
+                if workspace.read_with(cx, |w, _| done(w)) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("the language server did not answer");
+        };
+        let state = |w: &Workspace| {
+            let languages = w.languages.as_ref().unwrap();
+            languages
+                .statuses
+                .values()
+                .next()
+                .map(|status| status.state)
+        };
+        // 許可するまでは起動しない。
+        wait(cx, &|w| state(w) == Some(State::Untrusted));
+        cx.dispatch_action(ShowProblems);
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.language_view.clone().unwrap());
+        cx.update(|_, cx| {
+            view.update(cx, |_, cx| {
+                cx.emit(crate::language_view::LanguageEvent::Server(
+                    sdedit_core::lsp::Language::Python,
+                    crate::language_view::ServerAction::Allow,
+                ))
+            })
+        });
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("許可する");
+        wait(cx, &|w| {
+            !w.languages.as_ref().unwrap().diagnostics.is_empty()
+        });
+        assert_eq!(view.read_with(cx, |view, _| view.rows.len()), 1);
+        let editor = workspace.read_with(cx, |w, _| w.editors[0].clone());
+        workspace.update_in(cx, |w, window, cx| {
+            w.focus_panel(PanelId::from(editor.entity_id()), window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(FormatDocument);
+        for _ in 0..500 {
+            cx.run_until_parked();
+            if editor.read_with(cx, |e, cx| e.text(cx)) == "X = 1\n" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(editor.read_with(cx, |e, cx| e.text(cx)), "X = 1\n");
+        workspace.update(cx, |w, _| w.end());
     }
 }

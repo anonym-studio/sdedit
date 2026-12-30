@@ -101,6 +101,8 @@ pub struct Settings {
     pub terminal_control_enabled: bool,
     pub restore_windows: bool,
     pub usage: UsageSettings,
+    /// 言語ごとの `{"enabled", "path"}`。
+    pub language_servers: std::collections::HashMap<String, serde_json::Value>,
 }
 
 impl Default for Settings {
@@ -129,6 +131,7 @@ impl Default for Settings {
             terminal_control_enabled: true,
             restore_windows: true,
             usage: UsageSettings::default(),
+            language_servers: Default::default(),
         }
     }
 }

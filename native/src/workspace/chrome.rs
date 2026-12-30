@@ -256,6 +256,9 @@ impl Workspace {
                     .find(|tab| PanelId::from(tab.entity_id()) == panel)
             })
             .and_then(|tab| self.usage_line(tab.read(cx), &settings, |setting| setting.status_bar));
+        let server = tab
+            .as_ref()
+            .and_then(|tab| self.language_notice(&tab.read(cx).document.path));
         let item = |text: SharedString| div().child(text);
         div()
             .flex_none()
@@ -287,6 +290,13 @@ impl Workspace {
             })
             .when_some(agent_usage, |bar, usage| bar.child(item(usage.into())))
             .child(div().flex_1())
+            .when_some(server, |bar, server| {
+                bar.child(
+                    controls().child(div().id("language-server").child(server).on_click(
+                        |_, window, cx| window.dispatch_action(Box::new(ShowProblems), cx),
+                    )),
+                )
+            })
             .when_some(editor, |bar, editor| {
                 bar.child(item(
                     format!("Ln {}, Col {}", editor.line, editor.column).into(),

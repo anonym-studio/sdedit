@@ -39,6 +39,7 @@ impl Workspace {
         .detach();
         self.explorer = Some(explorer);
         self.create_git(window, cx);
+        self.start_languages(window, cx);
         let (sender, changes) = async_channel::unbounded();
         self.watcher = file_watcher::watch_workspace(&root, move |notice| {
             let _ = sender.send_blocking(notice);
@@ -70,6 +71,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(languages) = &self.languages {
+            languages.servers.files_changed(paths, false, all);
+        }
         // 次のクイックオープンで、一覧を作り直す。
         if let Some(root) = &self.folder {
             files::invalidate_index(root);
@@ -182,6 +186,7 @@ impl Workspace {
         .detach();
         self.editors.push(tab.clone());
         self.load_base(tab, cx);
+        self.connect_language(tab, window, cx);
     }
 
     /// Explorer の1回のクリックは仮開き、2回目で固定する。
