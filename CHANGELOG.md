@@ -6,6 +6,8 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-30
+
 ### 追加
 
 - Rust と Python のファイルで、導入済みの言語サーバー（`rust-analyzer`、Pyright または basedpyright）による診断、ホバー、補完、定義への移動、参照、名前の変更、整形（サーバーが対応する場合）を使えるようにしました。フォルダーごとに許可した場合だけ起動します。状態はステータスバーに表示し、設定で場所の指定、オフ、許可の取り消しができます（LS）。
@@ -173,7 +175,8 @@ sdedit の利用者に影響する変更を記録します。形式は [Keep a C
 - 設定画面、テーマ、主な操作のキー割り当て変更、About ダイアログ、エラーログ。
 - MIT License。
 
-[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/anonym-studio/sdedit/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/anonym-studio/sdedit/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/anonym-studio/sdedit/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/anonym-studio/sdedit/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/anonym-studio/sdedit/compare/v0.1.2...v0.1.3
