@@ -5,6 +5,7 @@ use sdedit_core::{command_installer, error_log, open_request};
 
 use super::*;
 use crate::commands::COMMANDS;
+use crate::migrate;
 use crate::palette::{Palette, PaletteEvent};
 use crate::shortcuts_view::ShortcutsView;
 
@@ -132,6 +133,77 @@ impl Workspace {
                     editing::report(title, &error, window, cx)
                 });
             }
+        })
+        .detach();
+    }
+
+    /// 今の版の書き出しを読み込む。今の版の内容は変えない。
+    pub(super) fn import_data(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = tr("Import from sdedit 0.1", "今の版からの引き継ぎ");
+        let (Some(source), Some(dest)) = (migrate::source_dir(), crate::settings::dir(cx)) else {
+            return;
+        };
+        if !source.join(migrate::EXPORT).is_file() {
+            let detail = tr(
+                "Run \"Export Data for the Next Version\" in the current version first.",
+                "先に、今の版で「次の版への引き継ぎデータを書き出す」を実行してください。",
+            );
+            editing::report(title, detail, window, cx);
+            return;
+        }
+        let answer = window.prompt(
+            PromptLevel::Info,
+            title,
+            Some(tr(
+                "Settings and shortcuts are replaced. Recent folders, unsaved changes, comments and permissions are added. The current version's data is not changed.",
+                "設定とキー割り当ては置き換えます。最近のフォルダー、未保存の内容、コメント、許可の記録は追加します。今の版の内容は変えません。",
+            )),
+            &[tr("Import", "引き継ぐ"), tr("Cancel", "キャンセル")],
+            cx,
+        );
+        cx.spawn_in(window, async move |workspace, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = workspace.update_in(cx, |_, window, cx| {
+                match migrate::import(&source, &dest) {
+                    Ok(imported) => {
+                        if let Some(settings) = imported.settings {
+                            crate::settings::update(cx, |current| *current = settings);
+                        }
+                        let pane = crate::settings::get(cx).terminal_pane_shortcuts;
+                        let mut skipped = imported.skipped;
+                        if let Some(shortcuts) = imported.shortcuts {
+                            if let Err(error) = crate::commands::set(shortcuts, pane, cx) {
+                                skipped.push(error);
+                            }
+                        }
+                        let mut detail = trf!(
+                            "Recent folders: {}\nUnsaved files: {}\nComments: {}\nPermissions: {}",
+                            "最近のフォルダー: {}\n未保存のファイル: {}\nコメント: {}\n許可の記録: {}",
+                            imported.recent,
+                            imported.drafts,
+                            imported.comments,
+                            imported.trusted
+                        );
+                        if !skipped.is_empty() {
+                            detail.push_str(&format!(
+                                "\n\n{}\n{}",
+                                tr("Not imported:", "引き継げなかったもの:"),
+                                skipped.join("\n")
+                            ));
+                        }
+                        drop(window.prompt(
+                            PromptLevel::Info,
+                            title,
+                            Some(&detail),
+                            &[tr("Close", "閉じる")],
+                            cx,
+                        ));
+                    }
+                    Err(error) => editing::report(title, &error, window, cx),
+                }
+            });
         })
         .detach();
     }

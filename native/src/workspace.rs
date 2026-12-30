@@ -103,6 +103,7 @@ actions!(
         ShowShortcuts,
         ShowAbout,
         InstallCommand,
+        ImportData,
         ShowLog,
         ShowFileHistory,
         ShowBlame,
@@ -1599,6 +1600,7 @@ impl Render for Workspace {
                     this.install_command(window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &ImportData, window, cx| this.import_data(window, cx)))
             .on_drop(
                 cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                     this.open_dropped(paths, cx)

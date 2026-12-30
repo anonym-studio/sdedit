@@ -27,6 +27,7 @@ mod i18n;
 mod language;
 mod language_view;
 mod layout;
+mod migrate;
 mod palette;
 mod preview_view;
 mod quick_open;
@@ -142,6 +143,10 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::separator(),
                 MenuItem::action(tr("Settings…", "設定…"), OpenSettings),
                 MenuItem::action(tr("Keyboard Shortcuts", "キー割り当て"), ShowShortcuts),
+                MenuItem::action(
+                    tr("Import from sdedit 0.1…", "今の版から引き継ぐ…"),
+                    ImportData,
+                ),
                 MenuItem::action(
                     tr("Install the sdedit Command…", "sdedit コマンドを導入…"),
                     InstallCommand,

@@ -128,6 +128,7 @@ commands! {
     "workset-move", "Move Tab to Next Group", "タブを次のグループへ移動", MoveToNextGroup, None, [];
     "workset-close", "Close Tab Group", "タブグループを閉じる", CloseGroup, None, [];
     "install-command", "Install the sdedit Command…", "sdedit コマンドを導入…", InstallCommand, None, [];
+    "import-data", "Import from sdedit 0.1…", "今の版から引き継ぐ…", ImportData, None, [];
     "about", "About sdedit", "sdedit について", ShowAbout, None, [];
 }
 
