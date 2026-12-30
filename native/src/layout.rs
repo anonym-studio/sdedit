@@ -156,7 +156,7 @@ pub struct SavedLayout {
 #[serde(untagged)]
 enum Stored {
     Grouped(SavedLayout),
-    Single(DockAreaState),
+    Single(Box<DockAreaState>),
 }
 
 #[derive(Clone)]
@@ -212,7 +212,7 @@ impl Store {
             Stored::Single(state) => Some(SavedLayout {
                 groups: vec![SavedGroup {
                     name: String::new(),
-                    state,
+                    state: *state,
                 }],
                 active: 0,
             }),

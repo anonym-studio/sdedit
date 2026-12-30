@@ -76,6 +76,9 @@ impl Render for DraggedPaths {
     }
 }
 
+/// 右クリックメニューの項目の処理。
+type MenuAction = Box<dyn Fn(&mut Explorer, &mut Window, &mut Context<Explorer>)>;
+
 /// 階層1つ分の字下げ。
 const INDENT: f32 = 15.;
 
@@ -312,14 +315,12 @@ impl Explorer {
         let pasteable = explorer
             .upgrade()
             .is_some_and(|explorer| explorer.read(cx).clipboard.is_some());
-        let item =
-            |label: &'static str,
-             action: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>| {
-                let explorer = explorer.clone();
-                PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                    let _ = explorer.update(cx, |explorer, cx| action(explorer, window, cx));
-                })
-            };
+        let item = |label: &'static str, action: MenuAction| {
+            let explorer = explorer.clone();
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                let _ = explorer.update(cx, |explorer, cx| action(explorer, window, cx));
+            })
+        };
         let ask = |label: &'static str, ask: Ask| {
             item(
                 label,
