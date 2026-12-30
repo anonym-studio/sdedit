@@ -1173,6 +1173,7 @@ mod tests {
     use crate::git_view::GitEvent;
     use gpui::{TestAppContext, VisualTestContext};
     use gpui_kit::component::tree::TreeEvent;
+    use sdedit_core::git::remote::Operation;
     use sdedit_core::trusted_folders;
     use std::time::{Duration, Instant};
 
@@ -2061,6 +2062,136 @@ mod tests {
         cx.simulate_prompt_answer("ステージする");
         cx.run_until_parked();
         assert_eq!(git(&["ls-files", "--unmerged"]).1, "");
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn switches_branches_and_syncs_without_forcing(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let base = canonicalize(folder.path()).unwrap();
+        let (root, bare, peer) = (
+            base.join("work"),
+            base.join("remote.git"),
+            base.join("peer"),
+        );
+        let git_in = |dir: &std::path::Path, args: &[&str]| {
+            let done = std::process::Command::new("git")
+                .current_dir(dir)
+                .args([
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                ])
+                .args([
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "core.hooksPath=/var/empty",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            (
+                done.status.success(),
+                String::from_utf8(done.stdout).unwrap(),
+            )
+        };
+        let ok = |dir: &std::path::Path, args: &[&str]| assert!(git_in(dir, args).0, "{args:?}");
+        let commit = |dir: &std::path::Path, name: &str| {
+            std::fs::write(dir.join(name), name).unwrap();
+            ok(dir, &["add", "."]);
+            ok(dir, &["commit", "-q", "-m", name]);
+        };
+        ok(&base, &["init", "-q", "--bare", "-b", "main", "remote.git"]);
+        ok(&base, &["init", "-q", "-b", "main", "work"]);
+        commit(&root, "first");
+        ok(&root, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        let remote_head = || git_in(&bare, &["log", "-1", "--format=%s", "main"]).1;
+
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(ShowGit);
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.git.clone().unwrap());
+        view.update_in(cx, |view, window, cx| view.ask_trust(window, cx));
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("信頼する");
+        cx.run_until_parked();
+        let answer = |cx: &mut VisualTestContext, button: &str| {
+            cx.simulate_prompt_answer(button);
+            cx.run_until_parked();
+        };
+        let sync = |cx: &mut VisualTestContext, operation| {
+            view.update_in(cx, |view, window, cx| view.sync(operation, window, cx));
+            cx.run_until_parked();
+        };
+        let notice = |cx: &mut VisualTestContext| view.read_with(cx, |view, _| view.notice.clone());
+
+        // 上流を作る push は、確認してから。
+        sync(cx, Operation::Push);
+        answer(cx, "キャンセル");
+        assert_eq!(remote_head(), "");
+        sync(cx, Operation::Push);
+        answer(cx, "push する");
+        assert_eq!(remote_head(), "first\n");
+        assert!(notice(cx).starts_with("完了しました"), "{}", notice(cx));
+
+        // 別の場所の変更を、fast-forward で取り込む。
+        ok(&base, &["clone", "-q", "remote.git", "peer"]);
+        commit(&peer, "theirs");
+        ok(&peer, &["push", "-q"]);
+        sync(cx, Operation::Fetch);
+        assert!(!root.join("theirs").exists());
+        sync(cx, Operation::Pull);
+        assert!(root.join("theirs").exists(), "{}", notice(cx));
+
+        // 両側にコミットがある場合は、取り込まず、強制もしない。
+        commit(&peer, "more");
+        ok(&peer, &["push", "-q"]);
+        commit(&root, "mine");
+        sync(cx, Operation::Pull);
+        assert!(notice(cx).contains("fast-forward"), "{}", notice(cx));
+        assert!(!root.join("more").exists());
+        sync(cx, Operation::Push);
+        assert_eq!(remote_head(), "more\n");
+
+        // ブランチの作成と、変更がある場合の切り替えの確認。
+        let current = || git_in(&root, &["branch", "--show-current"]).1;
+        view.update_in(cx, |view, window, cx| view.toggle_branches(window, cx));
+        cx.run_until_parked();
+        cx.simulate_input("feature");
+        cx.run_until_parked();
+        view.update(cx, |view, cx| view.create("feature".into(), cx));
+        cx.run_until_parked();
+        assert_eq!(current(), "feature\n");
+        let names = view.read_with(cx, |view, _| view.branches.as_ref().unwrap().names.clone());
+        assert!(names.contains(&"main".to_owned()) && names.contains(&"feature".to_owned()));
+        std::fs::write(root.join("first"), "edited").unwrap();
+        let switch = |cx: &mut VisualTestContext| {
+            view.update_in(cx, |view, window, cx| {
+                view.switch("main".into(), window, cx)
+            });
+            cx.run_until_parked();
+        };
+        switch(cx);
+        answer(cx, "キャンセル");
+        assert_eq!(current(), "feature\n");
+        switch(cx);
+        answer(cx, "切り替える");
+        assert_eq!(current(), "main\n");
+        assert_eq!(
+            std::fs::read_to_string(root.join("first")).unwrap(),
+            "edited"
+        );
+        view.update(cx, |view, cx| view.create("-bad".into(), cx));
+        cx.run_until_parked();
+        assert!(notice(cx).contains("not a valid branch name"));
+        assert!(view.read_with(cx, |view, _| view.syncing.is_none()));
         pty.kill_all();
     }
 }

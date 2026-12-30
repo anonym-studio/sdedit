@@ -1,10 +1,14 @@
 //! サイドバーの Git の変更一覧（GT1）。フォルダーを信頼するまで、`git` を実行しない。
 
+mod branches;
+
 use std::path::PathBuf;
 
 use gpui::prelude::*;
 use gpui::{div, px, rgb, Context, Entity, EventEmitter, PromptLevel, SharedString, Window};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use sdedit_core::git::branches::Branches;
+use sdedit_core::git::remote::Running;
 use sdedit_core::git::{self, conflicts, GitStatus};
 use sdedit_core::{i18n, trusted_folders};
 
@@ -33,6 +37,14 @@ pub struct GitView {
     busy: bool,
     /// 直近の操作の結果。一覧の読み直しでは消さない。
     pub notice: String,
+    /// ブランチの一覧を開いている。
+    pub branches_open: bool,
+    pub branches: Option<Branches>,
+    /// ブランチの絞り込みと、新しい名前。
+    pub filter: Entity<InputState>,
+    /// 中止できる操作の実行中に出す名前。
+    pub syncing: Option<&'static str>,
+    operations: Running,
 }
 
 impl EventEmitter<GitEvent> for GitView {}
@@ -55,6 +67,14 @@ impl GitView {
             },
         )
         .detach();
+        let filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder("ブランチ名で絞り込み／作成"));
+        cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
         let trusted = data_dir
             .as_ref()
             .is_some_and(|dir| trusted_folders::is_trusted(dir, &root));
@@ -69,6 +89,11 @@ impl GitView {
             input,
             busy: false,
             notice: String::new(),
+            branches_open: false,
+            branches: None,
+            filter,
+            syncing: None,
+            operations: Running::default(),
         };
         view.refresh(cx);
         view
@@ -108,6 +133,12 @@ impl GitView {
             }
         }
         self.trusted = false;
+        // fetch などは中止する。切り替えは、中途半端にならないように続ける。
+        self.operations.abandon();
+        self.busy = false;
+        self.syncing = None;
+        self.branches = None;
+        self.branches_open = false;
         self.status = None;
         self.notice.clear();
         cx.emit(GitEvent::Changed);
@@ -139,6 +170,7 @@ impl GitView {
                     Ok(status) => {
                         view.status = Some(status);
                         view.message.clear();
+                        view.load_branches(cx);
                     }
                     Err(error) => {
                         view.status = None;
@@ -480,16 +512,7 @@ impl GitView {
 
 impl Render for GitView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let button = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .px_2()
-                .rounded_sm()
-                .border_1()
-                .border_color(rgb(0x454c56))
-                .hover(|style| style.bg(rgb(0x333b45)))
-                .child(label)
-        };
+        let button = bordered;
         let view = div()
             .id("git")
             .size_full()
@@ -532,12 +555,18 @@ impl Render for GitView {
                 .py_1()
                 .flex()
                 .gap_1()
+                // 名前を押すと、ブランチの一覧を開く。
                 .child(
                     div()
+                        .id("head")
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .child(head.unwrap_or_default()),
+                        .hover(|style| style.bg(rgb(0x333b45)))
+                        .child(format!("{} ▾", head.unwrap_or_default()))
+                        .on_click(
+                            cx.listener(|view, _, window, cx| view.toggle_branches(window, cx)),
+                        ),
                 )
                 .child(
                     button("refresh", "更新")
@@ -548,6 +577,8 @@ impl Render for GitView {
                         .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
                 ),
         )
+        .when(self.branches_open, |view| view.child(self.branch_panel(cx)))
+        .child(self.sync_buttons(cx))
         .when(!self.message.is_empty(), |view| {
             view.child(div().px_2().child(self.message.clone()))
         })
@@ -575,4 +606,15 @@ impl Render for GitView {
                 .child(self.section("変更", false, cx))
         })
     }
+}
+
+fn bordered(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .px_2()
+        .rounded_sm()
+        .border_1()
+        .border_color(rgb(0x454c56))
+        .hover(|style| style.bg(rgb(0x333b45)))
+        .child(label)
 }
