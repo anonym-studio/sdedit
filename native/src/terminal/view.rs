@@ -29,7 +29,10 @@ use super::{
     screen::{Screen, Signal},
     select,
 };
-use crate::workspace::{CloseTerminal, SplitDown, SplitRight, ToggleEnter, Workspace};
+use crate::color::Color;
+use crate::workspace::{
+    CloseTerminal, RenameTerminal, SplitDown, SplitRight, ToggleEnter, Workspace,
+};
 
 const FONT: &str = "Menlo";
 // 今の版の端末の初期値（14px、スクロールバック1000行）に合わせる。設定は未実装。
@@ -45,6 +48,9 @@ pub enum TerminalEvent {
     /// Enter を送った。
     Input,
     Signal(Signal),
+    /// 名前の入力を確定した。空なら、自動の名前に戻す。
+    Rename(String),
+    Color(Option<Color>),
 }
 
 impl EventEmitter<TerminalEvent> for TerminalView {}
@@ -65,6 +71,12 @@ pub struct TerminalView {
     exited: bool,
     /// `send --enter` を受け付けるか。右クリックのメニューの表示に使う。
     pub allow_enter: bool,
+    /// ウィンドウが調べた、状態の根拠と作業ディレクトリなど。
+    pub details: String,
+    /// 今の作業ディレクトリ。メニューからコピーする。
+    pub cwd: PathBuf,
+    /// 名前の入力中の文字列。入力した文字はここに入る。
+    rename: Option<String>,
     /// ドラッグ中の始点。
     anchor: Option<select::Anchor>,
     /// 右クリックのメニューの位置。
@@ -103,6 +115,7 @@ impl TerminalView {
         )
         .map_err(|e| format!("{e:?}"))?;
 
+        let cwd = folder.to_path_buf();
         let view = cx.new(|cx| Self {
             id,
             pty,
@@ -118,6 +131,9 @@ impl TerminalView {
             marked: String::new(),
             exited: false,
             allow_enter: false,
+            details: String::new(),
+            cwd,
+            rename: None,
             anchor: None,
             menu: None,
             find: None,
@@ -171,6 +187,10 @@ impl TerminalView {
         if !self.marked.is_empty() {
             return;
         }
+        if self.rename.is_some() {
+            self.rename_key(stroke, cx);
+            return;
+        }
         if self.find.is_some() {
             self.find_key(stroke, cx);
             return;
@@ -189,6 +209,7 @@ impl TerminalView {
 
     fn open_find(&mut self, _: &Find, _: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.rename = None;
         if self.find.is_none() {
             self.find = find::Find::new(&self.screen.terminal).ok();
         }
@@ -221,6 +242,35 @@ impl TerminalView {
         cx.notify();
     }
 
+    pub fn start_rename(&mut self, current: String, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.find = None;
+        self.rename = Some(current);
+        cx.notify();
+    }
+
+    /// 名前の入力中のキー。Return で確定、Esc で取り消し。
+    fn rename_key(&mut self, stroke: &gpui::Keystroke, cx: &mut Context<Self>) {
+        match stroke.key.as_str() {
+            "escape" => self.rename = None,
+            "enter" => {
+                if let Some(name) = self.rename.take() {
+                    cx.emit(TerminalEvent::Rename(name));
+                }
+            }
+            "backspace" => {
+                if let Some(name) = &mut self.rename {
+                    name.pop();
+                }
+            }
+            // 文字は IME の経路で受け取る。
+            _ if keys::encode(&self.screen.terminal, stroke).is_none() => return,
+            _ => {}
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     fn search_for(&mut self, query: String) {
         if let Some(find) = &mut self.find {
             if let Err(error) = find.set(&mut self.screen.terminal, query) {
@@ -230,6 +280,10 @@ impl TerminalView {
     }
 
     fn input(&mut self, text: &str) {
+        if let Some(name) = &mut self.rename {
+            name.extend(text.chars().filter(|char| !char.is_control()));
+            return;
+        }
         match &self.find {
             Some(find) => {
                 let query = format!("{}{text}", find.query);
@@ -250,7 +304,7 @@ impl TerminalView {
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            if self.find.is_some() {
+            if self.find.is_some() || self.rename.is_some() {
                 self.input(text.lines().next().unwrap_or_default());
                 cx.notify();
                 return;
@@ -350,6 +404,36 @@ impl TerminalView {
         cx.notify();
     }
 
+    fn copy_value(&mut self, value: String, cx: &mut Context<Self>) {
+        self.menu = None;
+        cx.write_to_clipboard(ClipboardItem::new_string(value));
+        cx.notify();
+    }
+
+    /// 色の選択。左端は色なし。
+    fn color_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let choices = std::iter::once(None).chain(Color::ALL.into_iter().map(Some));
+        div()
+            .px_3()
+            .py_1()
+            .flex()
+            .gap_2()
+            .children(choices.enumerate().map(|(index, color)| {
+                div()
+                    .id(("color", index))
+                    .size(px(14.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(0x888888))
+                    .when_some(color, |dot, color| dot.bg(rgb(color.rgb())))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.menu = None;
+                        cx.emit(TerminalEvent::Color(color));
+                        cx.notify();
+                    }))
+            }))
+    }
+
     fn menu_items(&self, at: Point<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = matches!(self.screen.terminal.selection(), Ok(Some(_)));
         let item = |label: &'static str, enabled: bool| {
@@ -411,6 +495,22 @@ impl TerminalView {
                         view.dispatch(Box::new(ToggleEnter), window, cx)
                     })),
                 )
+                .child(div().my_1().h(px(1.)).bg(rgb(0x454545)))
+                .child(
+                    item("名前を変更…", true).on_click(cx.listener(|view, _, window, cx| {
+                        view.dispatch(Box::new(RenameTerminal), window, cx)
+                    })),
+                )
+                .child(self.color_row(cx))
+                .child(
+                    item("端末 ID をコピー", true).on_click(
+                        cx.listener(|view, _, _, cx| view.copy_value(view.id.clone(), cx)),
+                    ),
+                )
+                .child(item("作業ディレクトリをコピー", true).on_click(cx.listener(
+                    |view, _, _, cx| view.copy_value(view.cwd.to_string_lossy().into_owned(), cx),
+                )))
+                .child(div().my_1().h(px(1.)).bg(rgb(0x454545)))
                 .child(
                     item("端末を閉じる", true).on_click(cx.listener(|view, _, window, cx| {
                         view.dispatch(Box::new(CloseTerminal), window, cx)
@@ -442,17 +542,12 @@ impl TerminalView {
     }
 
     fn header(&self) -> String {
-        let mut parts = Vec::new();
-        for value in [self.screen.terminal.title(), self.screen.terminal.pwd()]
-            .into_iter()
-            .flatten()
-        {
-            if !value.is_empty() {
-                parts.push(String::from_utf8_lossy(value).into_owned());
-            }
-        }
+        let mut parts = vec![self.details.clone()];
         if let Some(find) = &self.find {
             parts = vec![format!("検索: {}▏ {}", find.query, find.status)];
+        }
+        if let Some(name) = &self.rename {
+            parts = vec![format!("名前: {name}▏ Return で保存、Esc で取り消し")];
         }
         // 表示の文字と行き先が違うリンクもあるため、開く前に行き先を出す。
         if let Some((_, link)) = self.hovered_link() {

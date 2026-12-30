@@ -10,6 +10,8 @@ use std::{
 use gpui_kit::component::dock::{DockAreaState, PanelInfo, PanelState};
 use serde::{Deserialize, Serialize};
 
+use crate::color::Color;
+
 pub const TERMINAL_PANEL: &str = "Terminal";
 const FILE_NAME: &str = "layouts.json";
 
@@ -18,7 +20,11 @@ const FILE_NAME: &str = "layouts.json";
 pub struct SavedTerminal {
     /// 保存した時のセッションID。復元の時に配置と端末を対応させる。
     pub key: String,
-    pub name: String,
+    /// 利用者が付けた名前。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
     pub cwd: PathBuf,
 }
 
@@ -127,7 +133,8 @@ mod tests {
     fn terminal(key: &str) -> PanelState {
         SavedTerminal {
             key: key.into(),
-            name: key.into(),
+            title: None,
+            color: None,
             cwd: "/".into(),
         }
         .state()

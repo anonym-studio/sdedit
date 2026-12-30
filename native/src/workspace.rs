@@ -1,7 +1,7 @@
 //! ウィンドウの中身。端末をドックに並べ、分割、タブ、最大化、フォーカスの移動を扱う（LY1）。
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use gpui::prelude::*;
 use gpui::{
     actions, div, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Global,
-    PromptLevel, SharedString, Window,
+    PromptLevel, Window,
 };
 use gpui_kit::component::dock::{
     register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockPlacement, DockSkin,
@@ -24,6 +24,7 @@ use sdedit_core::{
     terminal_control::{generate_session_id, TerminalControl},
 };
 
+use crate::color::Color;
 use crate::control::{Command, Handler};
 use crate::layout::{self, SavedTerminal, Store, TERMINAL_PANEL};
 use crate::status::{Activity, Event, State};
@@ -31,6 +32,8 @@ use crate::terminal::{Signal, TerminalEvent, TerminalView};
 
 /// 前面のプロセスを調べる間隔。
 const FOREGROUND_INTERVAL: Duration = Duration::from_millis(500);
+/// 待ち受けポートを調べる間隔。外部コマンドを使うため、画面の処理とは別に実行する。
+const PORT_INTERVAL: Duration = Duration::from_secs(5);
 
 actions!(
     terminal,
@@ -40,6 +43,8 @@ actions!(
         SplitDown,
         CloseTerminal,
         ToggleEnter,
+        RenameTerminal,
+        NextNotification,
         MoveLeft,
         MoveRight,
         MoveUp,
@@ -59,7 +64,16 @@ impl Global for Restoring {}
 
 /// ドックの1枚分。
 pub struct TerminalTab {
-    name: SharedString,
+    /// 利用者が付けた名前。
+    custom: Option<String>,
+    color: Option<Color>,
+    /// 前面のプロセスの名前。
+    process: String,
+    ports: Vec<u16>,
+    /// 見ていない間に届いた通知がある。
+    unread: bool,
+    /// 今の状態になった時刻（起動からのミリ秒）。
+    since: u64,
     activity: Activity,
     id: String,
     /// 今の作業ディレクトリ。配置と一緒に保存する。
@@ -90,7 +104,8 @@ impl BasePanel for TerminalTab {
     fn dump(&self, _: &App) -> PanelState {
         SavedTerminal {
             key: self.id.clone(),
-            name: self.name.to_string(),
+            title: self.custom.clone(),
+            color: self.color,
             cwd: self.cwd.clone(),
         }
         .state()
@@ -111,9 +126,61 @@ impl BasePanel for TerminalTab {
     }
 }
 
+impl TerminalTab {
+    /// `name` があればその名前、なければプロセスとフォルダーの名前。
+    fn label(&self) -> String {
+        if let Some(custom) = &self.custom {
+            return custom.clone();
+        }
+        let process = if self.process.is_empty() {
+            "Terminal"
+        } else {
+            &self.process
+        };
+        match self.cwd.file_name() {
+            Some(folder) => format!("{process} · {}", folder.to_string_lossy()),
+            None => process.to_owned(),
+        }
+    }
+
+    fn details(&self) -> String {
+        let mut parts = vec![
+            format!(
+                "{}（{}）",
+                self.activity.state.label(),
+                self.activity.reason
+            ),
+            self.cwd.to_string_lossy().into_owned(),
+        ];
+        if !self.ports.is_empty() {
+            let ports: Vec<_> = self.ports.iter().map(u16::to_string).collect();
+            parts.push(format!("ポート {}", ports.join(", ")));
+        }
+        parts.join("  ")
+    }
+}
+
 impl Panel for TerminalTab {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        format!("{} · {}", self.name, self.activity.state.label())
+        div()
+            .flex()
+            .gap_1()
+            .when_some(self.color, |title, color| {
+                title.child(div().text_color(rgb(color.rgb())).child("●"))
+            })
+            .child(format!(
+                "{} · {}",
+                self.label(),
+                self.activity.state.label()
+            ))
+            .when(self.unread, |title| {
+                let color = match self.activity.state {
+                    State::Error => 0xf87171,
+                    State::Completed => 0xa9d9b3,
+                    _ => 0xefcb96,
+                };
+                title.child(div().text_color(rgb(color)).child("◆"))
+            })
     }
 
     fn inner_padding(&self, _: &App) -> bool {
@@ -136,7 +203,6 @@ pub struct Workspace {
     area: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     tabs: Vec<Entity<TerminalTab>>,
-    opened: usize,
     focus: FocusHandle,
     control: Arc<TerminalControl>,
     /// `wsctl` の待ち受け。ウィンドウと一緒に閉じる。
@@ -182,12 +248,48 @@ impl Workspace {
             }
         })
         .detach();
-        cx.spawn(async move |workspace, cx| loop {
+        cx.spawn_in(window, async move |workspace, cx| loop {
             cx.background_executor().timer(FOREGROUND_INTERVAL).await;
             if workspace
-                .update(cx, |workspace, cx| workspace.watch(cx))
+                .update_in(cx, |workspace, window, cx| workspace.watch(window, cx))
                 .is_err()
             {
+                break;
+            }
+        })
+        .detach();
+        cx.spawn(async move |workspace, cx| loop {
+            cx.background_executor().timer(PORT_INTERVAL).await;
+            let Ok((pty, sessions)) = workspace.read_with(cx, |workspace, cx| {
+                let sessions: Vec<_> = workspace
+                    .tabs
+                    .iter()
+                    .map(|tab| tab.read(cx).id.clone())
+                    .collect();
+                (workspace.pty.clone(), sessions)
+            }) else {
+                break;
+            };
+            let found = cx
+                .background_spawn(async move {
+                    sessions
+                        .into_iter()
+                        .filter_map(|session| {
+                            let metadata = pty.metadata(&session, true).ok()?;
+                            Some((session, metadata.ports.unwrap_or_default()))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let updated = workspace.update(cx, |workspace, cx| {
+                for (session, ports) in found {
+                    if let Some(tab) = workspace.tab(&session, cx) {
+                        tab.update(cx, |tab, _| tab.ports = ports);
+                        workspace.refresh(&session, cx);
+                    }
+                }
+            });
+            if updated.is_err() {
                 break;
             }
         })
@@ -198,7 +300,6 @@ impl Workspace {
             area,
             _skin: skin,
             tabs: Vec::new(),
-            opened: 0,
             focus: cx.focus_handle(),
             control,
             server,
@@ -232,7 +333,6 @@ impl Workspace {
             return false;
         };
         let mut panels = HashMap::new();
-        let mut opened = 0;
         for saved in layout::terminals(&state.center) {
             // 消えたフォルダーや、ワークスペースの外は、ルートで開く。
             let cwd = if saved.cwd.starts_with(&folder) && saved.cwd.is_dir() {
@@ -241,10 +341,13 @@ impl Workspace {
                 folder.clone()
             };
             let id = generate_session_id();
-            let number = saved.name.rsplit('-').next();
-            opened = opened.max(number.and_then(|n| n.parse().ok()).unwrap_or(0));
             let launch = PtyLaunch::DefaultShell;
-            if let Some(tab) = self.spawn(id, saved.name.into(), cwd, launch, window, cx) {
+            if let Some(tab) = self.spawn(id.clone(), cwd, launch, window, cx) {
+                tab.update(cx, |tab, _| {
+                    tab.custom = saved.title;
+                    tab.color = saved.color;
+                });
+                self.refresh(&id, cx);
                 let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab));
                 panels.insert(saved.key, panel);
             }
@@ -253,7 +356,6 @@ impl Workspace {
             return false;
         };
         state.center = center;
-        self.opened = opened.max(self.tabs.len());
         cx.set_global(Restoring(panels));
         register_panel(cx, TERMINAL_PANEL, |context, _, cx| {
             let saved = SavedTerminal::read(context.state());
@@ -311,11 +413,9 @@ impl Workspace {
             launch,
         } = request;
         let target = target.and_then(|id| self.node_of(id, cx));
-        let name = format!("term-{}", self.opened + 1);
-        let Some(tab) = self.spawn(id, name.into(), cwd, launch, window, cx) else {
+        let Some(tab) = self.spawn(id, cwd, launch, window, cx) else {
             return;
         };
-        self.opened += 1;
         let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab.clone()));
         let panel_id = PanelId::from(tab.entity_id());
         self.area.update(cx, |area, cx| {
@@ -345,7 +445,6 @@ impl Workspace {
     fn spawn(
         &mut self,
         id: String,
-        name: SharedString,
         cwd: PathBuf,
         launch: PtyLaunch,
         window: &mut Window,
@@ -356,14 +455,24 @@ impl Workspace {
         let view = TerminalView::new(id.clone(), pty, &cwd, launch, socket, window, cx)
             .map_err(|error| eprintln!("start a terminal: {error}"))
             .ok()?;
-        self.control.set_title(&id, &name, false);
-        cx.subscribe(&view, {
+        cx.subscribe_in(&view, window, {
             let id = id.clone();
-            move |workspace, _, event: &TerminalEvent, cx| workspace.observe(&id, event, cx)
+            move |workspace, _, event: &TerminalEvent, window, cx| {
+                workspace.observe(&id, event, cx);
+                if matches!(event, TerminalEvent::Signal(_)) {
+                    workspace.mark_unread(&id, window, cx);
+                }
+            }
         })
         .detach();
+        let session = id.clone();
         let tab = cx.new(|_| TerminalTab {
-            name,
+            custom: None,
+            color: None,
+            process: String::new(),
+            ports: Vec::new(),
+            unread: false,
+            since: 0,
             activity: Activity::new("Terminal started"),
             id,
             cwd,
@@ -371,6 +480,7 @@ impl Workspace {
             view,
         });
         self.tabs.push(tab.clone());
+        self.refresh(&session, cx);
         Some(tab)
     }
 
@@ -387,23 +497,66 @@ impl Workspace {
         let Some(tab) = self.tab(session, cx) else {
             return;
         };
-        let changed = tab.update(cx, |tab, cx| {
+        let changed = tab.update(cx, |tab, _| {
             let before = tab.activity.state;
             tab.activity.advance(event, now);
             (before != tab.activity.state).then(|| {
-                cx.notify();
+                tab.since = now;
                 tab.activity.state
             })
         });
         if let Some(state) = changed {
             self.control.set_status(session, state.name());
-            // タブの帯はドックが描くため、ドックにも描き直しを伝える。
-            self.area.update(cx, |_, cx| cx.notify());
         }
+        self.refresh(session, cx);
+    }
+
+    /// 端末の名前と詳細の表示を更新する。変わった場合だけ描き直す。
+    fn refresh(&mut self, session: &str, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab(session, cx) else {
+            return;
+        };
+        let (label, custom, details, cwd, view) = {
+            let tab = tab.read(cx);
+            (
+                tab.label(),
+                tab.custom.is_some(),
+                tab.details(),
+                tab.cwd.clone(),
+                tab.view.clone(),
+            )
+        };
+        self.control.set_title(session, &label, custom);
+        view.update(cx, |view, cx| {
+            view.cwd = cwd;
+            if view.details != details {
+                view.details = details;
+                cx.notify();
+            }
+        });
+        tab.update(cx, |_, cx| cx.notify());
+        // タブの帯はドックが描くため、ドックにも描き直しを伝える。
+        self.area.update(cx, |_, cx| cx.notify());
     }
 
     fn observe(&mut self, session: &str, event: &TerminalEvent, cx: &mut Context<Self>) {
         let event = match event {
+            TerminalEvent::Rename(name) => {
+                let name = name.trim();
+                let custom = (!name.is_empty()).then(|| name.to_owned());
+                if let Some(tab) = self.tab(session, cx) {
+                    tab.update(cx, |tab, _| tab.custom = custom);
+                    self.refresh(session, cx);
+                }
+                return;
+            }
+            TerminalEvent::Color(color) => {
+                if let Some(tab) = self.tab(session, cx) {
+                    tab.update(cx, |tab, _| tab.color = *color);
+                    self.refresh(session, cx);
+                }
+                return;
+            }
             TerminalEvent::Input => Event::Input,
             TerminalEvent::Signal(Signal::Bell) => {
                 let ignored = self
@@ -430,24 +583,110 @@ impl Workspace {
     }
 
     /// 前面のプロセスを調べ、待ち時間の経過を確かめる。
-    fn watch(&mut self, cx: &mut Context<Self>) {
+    fn watch(&mut self, window: &Window, cx: &mut Context<Self>) {
+        // 表示してフォーカスのある端末の通知は、見たものとする。
+        if window.is_window_active() {
+            if let Some(current) = self.current(window, cx) {
+                self.acknowledge(current, cx);
+            }
+        }
         for (session, foreground) in self.pty.foregrounds() {
             self.advance(&session, Event::Foreground(foreground), cx);
             self.advance(&session, Event::Tick, cx);
-            self.follow_cwd(&session, cx);
+            self.follow_process(&session, cx);
         }
         self.save(cx);
     }
 
-    fn follow_cwd(&mut self, session: &str, cx: &mut Context<Self>) {
-        let cwd = self
-            .pty
-            .metadata(session, false)
-            .ok()
-            .and_then(|metadata| metadata.cwd);
-        if let (Some(cwd), Some(tab)) = (cwd, self.tab(session, cx)) {
-            tab.update(cx, |tab, _| tab.cwd = Path::new(&cwd).into());
+    fn follow_process(&mut self, session: &str, cx: &mut Context<Self>) {
+        let Ok(metadata) = self.pty.metadata(session, false) else {
+            return;
+        };
+        let Some(tab) = self.tab(session, cx) else {
+            return;
+        };
+        let changed = tab.update(cx, |tab, _| {
+            let cwd = metadata.cwd.map(PathBuf::from).unwrap_or(tab.cwd.clone());
+            let process = metadata.process.unwrap_or_default();
+            let changed = cwd != tab.cwd || process != tab.process;
+            (tab.cwd, tab.process) = (cwd, process);
+            changed
+        });
+        if changed {
+            self.refresh(session, cx);
         }
+    }
+
+    /// 通知のある端末へ移る。見ていない通知が先で、次に入力待ちと異常を待った順に回る。
+    fn next_notification(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut waiting: Vec<_> = self
+            .tabs
+            .iter()
+            .filter_map(|tab| {
+                let id = PanelId::from(tab.entity_id());
+                let tab = tab.read(cx);
+                let state = tab.activity.state;
+                (tab.unread || matches!(state, State::Waiting | State::Error))
+                    .then(|| ((!tab.unread, state.priority(), tab.since), id))
+            })
+            .collect();
+        waiting.sort_by_key(|(order, _)| *order);
+        let current = self.current(window, cx);
+        let at = waiting.iter().position(|(_, id)| Some(*id) == current);
+        let next = at.map_or(0, |at| (at + 1) % waiting.len());
+        if let Some((_, id)) = waiting.get(next) {
+            self.focus_panel(*id, window, cx);
+            self.acknowledge(*id, cx);
+        }
+    }
+
+    fn acknowledge(&mut self, panel: PanelId, cx: &mut Context<Self>) {
+        let tab = self
+            .tabs
+            .iter()
+            .find(|tab| PanelId::from(tab.entity_id()) == panel)
+            .cloned();
+        if let Some(tab) = tab {
+            if tab.read(cx).unread {
+                let session = tab.update(cx, |tab, _| {
+                    tab.unread = false;
+                    tab.id.clone()
+                });
+                self.refresh(&session, cx);
+            }
+        }
+    }
+
+    /// 見ていない端末の通知に印を付ける。
+    fn mark_unread(&mut self, session: &str, window: &Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tab(session, cx) else {
+            return;
+        };
+        let seen = window.is_window_active()
+            && self.current(window, cx) == Some(PanelId::from(tab.entity_id()));
+        if !seen {
+            tab.update(cx, |tab, _| tab.unread = true);
+            self.refresh(session, cx);
+        }
+    }
+
+    fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.current_tab(window, cx) else {
+            return;
+        };
+        let (name, view) = {
+            let tab = tab.read(cx);
+            (tab.custom.clone().unwrap_or_default(), tab.view.clone())
+        };
+        view.update(cx, |view, cx| view.start_rename(name, cx));
+    }
+
+    fn current_tab(&self, window: &Window, cx: &App) -> Option<Entity<TerminalTab>> {
+        let current = self.current(window, cx)?;
+        self.tabs
+            .iter()
+            .find(|tab| PanelId::from(tab.entity_id()) == current)
+            .cloned()
     }
 
     /// `wsctl` の要求による操作。
@@ -482,7 +721,10 @@ impl Workspace {
                 pane,
                 state,
                 message,
-            } => self.advance(&pane, Event::Signal(state, message), cx),
+            } => {
+                self.advance(&pane, Event::Signal(state, message), cx);
+                self.mark_unread(&pane, window, cx);
+            }
             Command::Send { pane, text, enter } => {
                 let Some(tab) = self.tab(&pane, cx) else {
                     return;
@@ -499,20 +741,16 @@ impl Workspace {
     }
 
     fn toggle_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(current) = self.current(window, cx) else {
-            return;
-        };
-        let Some(tab) = self
-            .tabs
-            .iter()
-            .find(|tab| PanelId::from(tab.entity_id()) == current)
-        else {
+        let Some(tab) = self.current_tab(window, cx) else {
             return;
         };
         let (session, view) = (tab.read(cx).id.clone(), tab.read(cx).view.clone());
         let allow = !self.control.is_enter_allowed(&session);
         self.control.set_enter_allowed(&session, allow);
-        view.update(cx, |view, _| view.allow_enter = allow);
+        view.update(cx, |view, cx| {
+            view.allow_enter = allow;
+            cx.notify();
+        });
     }
 
     /// フォーカスのある端末。
@@ -697,6 +935,10 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &ToggleEnter, window, cx| this.toggle_enter(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &RenameTerminal, window, cx| this.rename(window, cx)))
+            .on_action(cx.listener(|this, _: &NextNotification, window, cx| {
+                this.next_notification(window, cx)
+            }))
             .bg(rgb(0x1f2329))
             .text_color(rgb(0xc9d1d9));
         if !self.tabs.is_empty() {
@@ -863,7 +1105,13 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        first.update(window, |workspace, cx| workspace.watch(cx));
+        first.update_in(window, |workspace, window, cx| {
+            workspace.watch(window, cx);
+            let named = workspace.tabs[1].read(cx).id.clone();
+            workspace.observe(&named, &TerminalEvent::Rename(" build ".into()), cx);
+            workspace.observe(&named, &TerminalEvent::Color(Some(Color::Rose)), cx);
+            workspace.save(cx);
+        });
         pty.kill_all();
 
         let pty = PtyManager::default();
@@ -878,24 +1126,69 @@ mod tests {
                 .iter()
                 .map(|tab| {
                     let tab = tab.read(cx);
-                    (tab.name.to_string(), tab.cwd.clone())
+                    (tab.custom.clone(), tab.color, tab.cwd.clone())
                 })
                 .collect()
         });
         assert_eq!(
             restored,
             [
-                ("term-1".into(), root.clone()),
-                ("term-2".into(), root.clone()),
-                ("term-3".into(), root.join("sub")),
+                (None, None, root.clone()),
+                (Some("build".into()), Some(Color::Rose), root.clone()),
+                (None, None, root.join("sub")),
             ]
         );
-        // 続きの番号で開く。
-        window.dispatch_action(NewTerminal);
-        let name = second.read_with(window, |workspace, cx| {
-            workspace.tabs[3].read(cx).name.to_string()
+        // 付けた名前は、`wsctl send --to` で指定できる。
+        second.read_with(window, |workspace, _| {
+            let active = workspace.pty.active_session_ids();
+            assert!(workspace.control.resolve_by_title(&active, "build").is_ok());
         });
-        assert_eq!(name, "term-4");
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn jumps_to_the_terminals_that_want_attention(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(folder.path().into()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(SplitRight);
+        cx.dispatch_action(SplitRight);
+        let ids: Vec<_> = workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .tabs
+                .iter()
+                .map(|tab| (tab.read(cx).id.clone(), PanelId::from(tab.entity_id())))
+                .collect()
+        });
+        // 完了の通知より、入力待ちが先。
+        for (index, state) in [(0, State::Completed), (1, State::Waiting)] {
+            let pane = ids[index].0.clone();
+            workspace.update_in(cx, |workspace, window, cx| {
+                let message = String::new();
+                workspace.apply(
+                    Command::Notify {
+                        pane,
+                        state,
+                        message,
+                    },
+                    window,
+                    cx,
+                );
+            });
+        }
+        let jump = |cx: &mut VisualTestContext| {
+            cx.dispatch_action(NextNotification);
+            workspace.update_in(cx, |workspace, window, cx| workspace.current(window, cx))
+        };
+        assert_eq!(jump(cx), Some(ids[1].1));
+        assert_eq!(jump(cx), Some(ids[0].1));
+        // 見た後は、入力待ちだけが残る。
+        assert_eq!(jump(cx), Some(ids[1].1));
+        assert_eq!(jump(cx), Some(ids[1].1));
         pty.kill_all();
     }
 }

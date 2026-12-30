@@ -2,6 +2,7 @@
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
+mod color;
 mod control;
 mod layout;
 mod startup;
@@ -19,8 +20,9 @@ use sdedit_core::pty_manager::PtyManager;
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
-    CloseTerminal, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextPane, NextTab,
-    PreviousPane, PreviousTab, SplitDown, SplitRight, ToggleEnter, Workspace,
+    CloseTerminal, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
+    NextTab, PreviousPane, PreviousTab, RenameTerminal, SplitDown, SplitRight, ToggleEnter,
+    Workspace,
 };
 
 actions!(sdedit, [Quit]);
@@ -45,6 +47,7 @@ fn main() {
             KeyBinding::new("cmd-f", Find, Some("Terminal")),
             // 今の版の既定の割り当て。設定での変更は未実装。
             KeyBinding::new("cmd-shift-m", ToggleZoom, None),
+            KeyBinding::new("cmd-shift-j", NextNotification, None),
             KeyBinding::new("alt-shift-left", MoveLeft, None),
             KeyBinding::new("alt-shift-right", MoveRight, None),
             KeyBinding::new("alt-shift-up", MoveUp, None),
@@ -73,6 +76,9 @@ fn main() {
                     MenuItem::action("新しい端末", NewTerminal),
                     MenuItem::action("右に分割", SplitRight),
                     MenuItem::action("下に分割", SplitDown),
+                    MenuItem::separator(),
+                    MenuItem::action("名前を変更…", RenameTerminal),
+                    MenuItem::action("次の通知へ移動", NextNotification),
                     MenuItem::separator(),
                     MenuItem::action("Enter 送信の許可を切り替え", ToggleEnter),
                     MenuItem::action("端末を閉じる", CloseTerminal),

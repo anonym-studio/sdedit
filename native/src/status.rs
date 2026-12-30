@@ -29,6 +29,17 @@ impl State {
         }
     }
 
+    /// 次の通知へ移る順。小さいほど先。
+    pub fn priority(self) -> u8 {
+        match self {
+            Self::Waiting => 0,
+            Self::Error => 1,
+            Self::Running => 2,
+            Self::Completed => 3,
+            Self::Idle => 4,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Idle => "待機",
