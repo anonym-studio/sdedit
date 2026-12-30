@@ -1046,6 +1046,7 @@ fn main() {
             commands::language_server::lsp_restart,
             commands::language_server::lsp_list_trusted,
             commands::language_server::lsp_revoke_trust,
+            commands::migration::migration_export,
             commands::usage::usage_configure,
             commands::usage::usage_snapshot,
             commands::usage::usage_refresh,
