@@ -42,6 +42,7 @@ mod settings_view;
 mod shortcuts_view;
 mod startup;
 mod status;
+mod tab_close;
 mod terminal;
 mod terminal_list;
 mod theme;

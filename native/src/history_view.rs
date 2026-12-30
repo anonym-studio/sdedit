@@ -370,18 +370,22 @@ impl BasePanel for HistoryView {
 }
 
 impl Panel for HistoryView {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let name = |path: &PathBuf| {
-            path.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = {
+            let name = |path: &PathBuf| {
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            match &self.subject {
+                Subject::Repository => tr("History", "履歴").to_owned(),
+                Subject::File(path) => format!("{}: {}", tr("History", "履歴"), name(path)),
+                Subject::Blame(path) => format!("Blame: {}", name(path)),
+            }
         };
-        match &self.subject {
-            Subject::Repository => tr("History", "履歴").to_owned(),
-            Subject::File(path) => format!("{}: {}", tr("History", "履歴"), name(path)),
-            Subject::Blame(path) => format!("Blame: {}", name(path)),
-        }
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

@@ -497,8 +497,10 @@ impl BasePanel for SettingsView {
 }
 
 impl Panel for SettingsView {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        tr("Settings", "設定")
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = { tr("Settings", "設定") };
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

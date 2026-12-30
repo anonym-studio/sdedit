@@ -470,8 +470,10 @@ impl BasePanel for AgentsView {
 }
 
 impl Panel for AgentsView {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        tr("Agent Integration", "エージェント連携")
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = { tr("Agent Integration", "エージェント連携") };
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

@@ -7,7 +7,7 @@ use std::{ops::Range, path::PathBuf};
 
 use gpui::prelude::*;
 use gpui::{
-    div, list, px, rgb, AnyElement, App, ClipboardItem, Context, EventEmitter, FocusHandle,
+    canvas, div, list, px, rgb, AnyElement, App, ClipboardItem, Context, EventEmitter, FocusHandle,
     Focusable, HighlightStyle, KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton,
     StyledText, WeakEntity, Window,
 };
@@ -110,6 +110,9 @@ impl Selection {
     }
 }
 
+/// これより狭い欄では、左右表示をやめる（行が数文字ごとに折り返すため）。
+const SIDE_WIDTH: f32 = 520.;
+
 #[derive(Debug)]
 pub enum DiffEvent {
     OpenFile(PathBuf),
@@ -122,6 +125,8 @@ pub struct DiffView {
     colors: Colors,
     selection: Option<Selection>,
     pub side: bool,
+    /// 利用者が表示の形を選んだか。選ぶまでは、欄の幅に合わせる。
+    chosen: bool,
     pub message: String,
     list: ListState,
     focus: FocusHandle,
@@ -139,6 +144,7 @@ impl DiffView {
             colors: Vec::new(),
             selection: None,
             side: true,
+            chosen: false,
             message: tr("Loading…", "読み込み中…").into(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             focus: cx.focus_handle(),
@@ -218,7 +224,18 @@ impl DiffView {
         self.list.scroll_to(top);
     }
 
+    fn fit(&mut self, width: f32, cx: &mut Context<Self>) {
+        let side = width >= SIDE_WIDTH;
+        if !self.chosen && self.side != side {
+            self.side = side;
+            self.selection = None;
+            self.reset_rows(ListOffset::default());
+            cx.notify();
+        }
+    }
+
     pub fn toggle_side(&mut self, cx: &mut Context<Self>) {
+        self.chosen = true;
         self.side = !self.side;
         self.selection = None;
         self.reset_rows(ListOffset::default());
@@ -250,6 +267,18 @@ impl DiffView {
             });
             cx.notify();
         }
+    }
+
+    /// 行番号の欄の幅。いちばん大きい番号の桁数に合わせる。
+    fn number_width(&self) -> f32 {
+        let last = self
+            .diff
+            .lines
+            .iter()
+            .filter_map(|line| line.old.max(line.new))
+            .max()
+            .unwrap_or(0);
+        last.max(1).to_string().len() as f32 * 8. + 4.
     }
 
     /// マウスの位置まで選ぶ。`start` なら、そこから選び直す。
@@ -335,7 +364,7 @@ impl DiffView {
         cell.when_some(background, |cell, color| cell.bg(rgb(color)))
             .children(numbers.iter().map(|number| {
                 div()
-                    .w(px(36.))
+                    .w(px(self.number_width()))
                     .flex_none()
                     .text_color(rgb(theme::muted()))
                     .child(number.map(|number| number.to_string()).unwrap_or_default())
@@ -450,6 +479,7 @@ impl Render for DiffView {
                     .px_2()
                     .py_1()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(div().flex_1().min_w_0().truncate().child(trf!(
                         "{} ({kind})",
@@ -481,6 +511,21 @@ impl Render for DiffView {
                         }),
                     )),
             )
+            // 欄の幅を測る。描画の途中では状態を変えられないため、後で反映する。
+            .child({
+                let view = cx.entity().downgrade();
+                canvas(
+                    move |bounds, _, cx| {
+                        let width = f32::from(bounds.size.width);
+                        cx.defer(move |cx| {
+                            let _ = view.update(cx, |view, cx| view.fit(width, cx));
+                        });
+                    },
+                    |_, _, _, _| {},
+                )
+                .w_full()
+                .h(px(0.))
+            })
             .when(!self.message.is_empty(), |view| {
                 view.child(
                     div()

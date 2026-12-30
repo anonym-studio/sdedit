@@ -229,8 +229,10 @@ impl BasePanel for LanguageView {
 }
 
 impl Panel for LanguageView {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        tr("Problems", "問題")
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = { tr("Problems", "問題") };
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

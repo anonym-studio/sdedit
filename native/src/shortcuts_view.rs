@@ -199,8 +199,10 @@ impl BasePanel for ShortcutsView {
 }
 
 impl Panel for ShortcutsView {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        tr("Keyboard Shortcuts", "キー割り当て")
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = { tr("Keyboard Shortcuts", "キー割り当て") };
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

@@ -55,6 +55,7 @@ use crate::settings::AgentSetting;
 use crate::settings_view::SettingsView;
 use crate::shortcuts_view::ShortcutsView;
 use crate::status::{Activity, Event, State};
+use crate::tab_close::CloseThisTab;
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
 use crate::terminal_list::{ListEvent, Row, TerminalList};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -207,7 +208,7 @@ impl BasePanel for TerminalTab {
         .state()
     }
 
-    // 閉じる操作は、実行中の確認があるため `CloseTab` だけにする。
+    // ドックの × は確認を通さないため使わない（見出しの × は `tab_close`）。
     fn closable(&self, _: &App) -> bool {
         false
     }
@@ -264,26 +265,30 @@ impl TerminalTab {
 }
 
 impl Panel for TerminalTab {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .gap_1()
-            .when_some(self.color, |title, color| {
-                title.child(div().text_color(rgb(color.rgb())).child("●"))
-            })
-            .child(format!(
-                "{} · {}",
-                self.label(),
-                self.activity.state.label()
-            ))
-            .when(self.unread, |title| {
-                let color = match self.activity.state {
-                    State::Error => 0xf87171,
-                    State::Completed => 0xa9d9b3,
-                    _ => 0xefcb96,
-                };
-                title.child(div().text_color(rgb(color)).child("◆"))
-            })
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = {
+            div()
+                .flex()
+                .gap_1()
+                .when_some(self.color, |title, color| {
+                    title.child(div().text_color(rgb(color.rgb())).child("●"))
+                })
+                .child(format!(
+                    "{} · {}",
+                    self.label(),
+                    self.activity.state.label()
+                ))
+                .when(self.unread, |title| {
+                    let color = match self.activity.state {
+                        State::Error => 0xf87171,
+                        State::Completed => 0xa9d9b3,
+                        _ => 0xefcb96,
+                    };
+                    title.child(div().text_color(rgb(color)).child("◆"))
+                })
+        };
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {
@@ -1457,9 +1462,13 @@ impl Workspace {
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(current) = self.current(window, cx) else {
-            return;
-        };
+        if let Some(current) = self.current(window, cx) {
+            self.close_panel(current, window, cx);
+        }
+    }
+
+    /// 指定したタブを閉じる。未保存や実行中の場合は、確認する。
+    fn close_panel(&mut self, current: PanelId, window: &mut Window, cx: &mut Context<Self>) {
         if self.close_tool(current, window, cx) {
             return;
         }
@@ -1541,6 +1550,9 @@ impl Render for Workspace {
                 this.open(Some(Placement::Bottom), window, cx)
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, action: &CloseThisTab, window, cx| {
+                this.close_panel(PanelId::from(action.0), window, cx)
+            }))
             .on_action(cx.listener(|this, _: &Save, window, cx| this.save_current(window, cx)))
             .on_action(cx.listener(|this, _: &Quit, window, cx| {
                 // アプリが管理していないウィンドウは、自身の確認だけをする。
@@ -4076,6 +4088,30 @@ echo done
             assert_eq!((w.tabs.len(), w.editors.len()), (2, 1));
             assert_eq!(w.groups(cx).len(), 1);
         });
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn closes_the_tab_whose_button_is_clicked(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::write(root.join("a.txt"), "a\n").unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |w, window, cx| {
+            w.open_file(&root.join("a.txt"), None, window, cx)
+        });
+        cx.run_until_parked();
+        let id = workspace.read_with(cx, |w, _| w.editors[0].entity_id());
+        let selector: &'static str = format!("close-tab-{id}").leak();
+        let button = cx.debug_bounds(selector).expect("close button");
+        cx.simulate_click(button.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(workspace.read_with(cx, |w, _| w.editors.len()), 0);
         pty.kill_all();
     }
 }

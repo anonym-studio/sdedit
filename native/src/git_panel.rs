@@ -85,8 +85,10 @@ impl BasePanel for GitPanel {
 }
 
 impl Panel for GitPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        tr("Git Changes", "Git の変更")
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = { tr("Git Changes", "Git の変更") };
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

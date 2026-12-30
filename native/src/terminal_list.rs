@@ -138,8 +138,10 @@ impl BasePanel for TerminalList {
 }
 
 impl Panel for TerminalList {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        tr("Terminal Status", "端末の状態")
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = { tr("Terminal Status", "端末の状態") };
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

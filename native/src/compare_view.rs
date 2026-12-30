@@ -158,9 +158,13 @@ impl BasePanel for CompareView {
 }
 
 impl Panel for CompareView {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
-        format!("{}: {name}", tr("Compare", "比較"))
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = {
+            let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+            format!("{}: {name}", tr("Compare", "比較"))
+        };
+        crate::tab_close::title(id, title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

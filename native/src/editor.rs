@@ -878,18 +878,22 @@ impl BasePanel for EditorTab {
 }
 
 impl Panel for EditorTab {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let mut title = self.name();
-        if self.document.read_only {
-            title.push_str(tr(" (read-only)", "（読み取り専用）"));
-        }
-        if self.dirty {
-            title.push_str(" ●");
-        }
-        if self.pinned {
-            title.insert_str(0, "📌 ");
-        }
-        div().when(self.preview, |view| view.italic()).child(title)
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = cx.entity_id();
+        let title = {
+            let mut title = self.name();
+            if self.document.read_only {
+                title.push_str(tr(" (read-only)", "（読み取り専用）"));
+            }
+            if self.dirty {
+                title.push_str(" ●");
+            }
+            if self.pinned {
+                title.insert_str(0, "📌 ");
+            }
+            div().when(self.preview, |view| view.italic()).child(title)
+        };
+        crate::tab_close::title(id, title)
     }
 }
 
