@@ -10,7 +10,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use crate::i18n::tr;
 use crate::settings::{
-    self, Settings, AUTO_SAVE, FONT_SIZES, SCROLLBACK, TERMINAL_THEMES, UI_THEMES,
+    self, Settings, AUTO_SAVE, EDITOR_THEMES, FONT_SIZES, SCROLLBACK, TERMINAL_THEMES, UI_THEMES,
 };
 use crate::theme;
 
@@ -355,6 +355,13 @@ impl Render for SettingsView {
                 |s| &mut s.editor_font_size,
                 1,
                 FONT_SIZES,
+                cx,
+            ),
+            Self::choice(
+                "editor-theme",
+                tr("Theme", "テーマ"),
+                &EDITOR_THEMES,
+                |s| &mut s.editor_theme,
                 cx,
             ),
             Self::toggle(

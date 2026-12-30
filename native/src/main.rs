@@ -18,6 +18,7 @@ mod diff;
 mod diff_view;
 mod document;
 mod editor;
+mod editor_themes;
 mod editorconfig;
 mod explorer;
 mod git_panel;

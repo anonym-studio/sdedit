@@ -550,6 +550,12 @@ pub fn apply(settings: &Settings, window: Option<&mut Window>, cx: &mut App) {
         highlight.style.editor_active_line = Some(color(sidebar()));
         highlight.style.editor_line_number = Some(color(muted()));
         highlight.style.editor_active_line_number = Some(color(text()));
+        // エディタの配色は、UI の配色と別に選べる。
+        if let Some(style) =
+            crate::editor_themes::find(&settings.editor_theme).and_then(|palette| palette.style())
+        {
+            highlight.style = style;
+        }
     });
 }
 
