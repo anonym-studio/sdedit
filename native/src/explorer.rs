@@ -45,7 +45,8 @@ pub enum FileOp {
 
 #[derive(Debug)]
 pub enum ExplorerEvent {
-    Open(PathBuf),
+    /// `true` は仮開き（1回のクリック）。
+    Open(PathBuf, bool),
     Do(FileOp),
 }
 
@@ -468,11 +469,13 @@ impl Render for Explorer {
                                     .child(Icon::new(icon).with_size(px(14.)).text_color(rgb(tint)))
                                     .child(div().min_w_0().truncate().child(item.label.clone())),
                             )
-                            .on_click(move |_, _, cx| {
+                            .on_click(move |event, _, cx| {
                                 if !folder {
                                     let path = PathBuf::from(id.as_ref());
-                                    let _ = explorer
-                                        .update(cx, |_, cx| cx.emit(ExplorerEvent::Open(path)));
+                                    let preview = event.click_count() < 2;
+                                    let _ = explorer.update(cx, |_, cx| {
+                                        cx.emit(ExplorerEvent::Open(path, preview))
+                                    });
                                 }
                             })
                     })

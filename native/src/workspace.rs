@@ -39,6 +39,7 @@ use crate::editor::EditorTab;
 use crate::explorer::{Explorer, ExplorerEvent, FileOp};
 use crate::git_panel::GitPanel;
 use crate::git_view::GitView;
+use crate::history::{History, Location};
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::quick_open::QuickOpen;
 use crate::search_view::SearchView;
@@ -67,6 +68,10 @@ actions!(
         OpenSettings,
         ShowTerminals,
         ShowAgents,
+        NavigateBack,
+        NavigateForward,
+        ReopenClosed,
+        TogglePin,
         Quit,
         Save,
         ToggleSidebar,
@@ -308,6 +313,7 @@ pub struct Workspace {
     /// 開いている道具のタブ。
     tools: Vec<tools::Tool>,
     agents: Option<Entity<AgentsView>>,
+    history: History,
     /// エージェントの使用量の収集。
     usage: Arc<Usage>,
     usage_snapshot: serde_json::Value,
@@ -443,6 +449,7 @@ impl Workspace {
             tools: Vec::new(),
             quit_confirmed: false,
             agents: None,
+            history: History::default(),
             usage,
             usage_snapshot: serde_json::Value::Null,
             quick_open: None,
@@ -669,6 +676,7 @@ impl Workspace {
                 Saved::Editor(saved) => {
                     // 開けなくなったファイルは戻さない。
                     if let Ok(tab) = self.create_editor(&saved.path, window, cx) {
+                        tab.update(cx, |tab, _| tab.pinned = saved.pinned);
                         let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab));
                         panels.insert(saved.key, panel);
                     }
@@ -1322,6 +1330,18 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &NavigateBack, window, cx| this.navigate(false, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &NavigateForward, window, cx| {
+                    this.navigate(true, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &ReopenClosed, window, cx| this.reopen_closed(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &TogglePin, window, cx| this.toggle_pin(window, cx)))
             .on_action(cx.listener(|this, _: &ShowAgents, window, cx| this.open_agents(window, cx)))
             .on_action(cx.listener(|this, _: &ShowTerminals, window, cx| {
                 this.open_terminal_list(window, cx)
@@ -2664,6 +2684,62 @@ mod tests {
         cx.simulate_prompt_answer("キャンセル");
         cx.run_until_parked();
         assert_eq!(std::fs::read_to_string(&installed).unwrap(), "mine");
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn replaces_the_preview_tab_and_walks_the_history(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let names = ["a.txt", "b.txt", "c.txt"];
+        for name in names {
+            std::fs::write(root.join(name), "x\n").unwrap();
+        }
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        let explorer = workspace.read_with(cx, |w, _| w.explorer.clone().unwrap());
+        let click = |cx: &mut VisualTestContext, name: &str, preview: bool| {
+            let path = root.join(name);
+            explorer.update(cx, |_, cx| cx.emit(ExplorerEvent::Open(path, preview)));
+            cx.run_until_parked();
+        };
+        let open = |cx: &mut VisualTestContext| {
+            workspace.read_with(cx, |w, cx| {
+                w.editors
+                    .iter()
+                    .map(|tab| (tab.read(cx).name(), tab.read(cx).preview))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let named = |name: &str, preview| (name.to_owned(), preview);
+        click(cx, "a.txt", true);
+        click(cx, "b.txt", true);
+        assert_eq!(open(cx), [named("b.txt", true)]);
+        // 2回目のクリックで固定する。
+        click(cx, "b.txt", false);
+        click(cx, "c.txt", true);
+        assert_eq!(open(cx), [named("b.txt", false), named("c.txt", true)]);
+        // 編集した仮開きは、固定する。
+        cx.simulate_input("y");
+        cx.run_until_parked();
+        assert_eq!(open(cx)[1], named("c.txt", false));
+        cx.dispatch_action(NavigateBack);
+        cx.run_until_parked();
+        let shown = workspace.update_in(cx, |w, window, cx| {
+            let current = w.current(window, cx).and_then(|id| w.editor(id));
+            current.map(|tab| tab.read(cx).name())
+        });
+        assert_eq!(shown.as_deref(), Some("b.txt"));
+        cx.dispatch_action(CloseTab);
+        cx.run_until_parked();
+        assert_eq!(open(cx).len(), 1);
+        cx.dispatch_action(ReopenClosed);
+        cx.run_until_parked();
+        assert_eq!(open(cx).len(), 2);
         pty.kill_all();
     }
 }

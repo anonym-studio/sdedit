@@ -26,7 +26,9 @@ impl Workspace {
             &explorer,
             window,
             |workspace, _, event: &ExplorerEvent, window, cx| match event {
-                ExplorerEvent::Open(path) => workspace.open_file(path, None, window, cx),
+                ExplorerEvent::Open(path, preview) => {
+                    workspace.open_from_explorer(path, *preview, window, cx)
+                }
                 ExplorerEvent::Do(op) => workspace.file_op(op, window, cx),
             },
         )
@@ -140,8 +142,100 @@ impl Workspace {
         Ok(tab)
     }
 
+    /// Explorer の1回のクリックは仮開き、2回目で固定する。
+    fn open_from_explorer(
+        &mut self,
+        path: &Path,
+        preview: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let open = self
+            .editors
+            .iter()
+            .any(|tab| tab.read(cx).document.path == path);
+        let previous = self
+            .editors
+            .iter()
+            .find(|tab| {
+                let tab = tab.read(cx);
+                preview && !open && tab.preview && !tab.dirty && !tab.pinned
+            })
+            .cloned();
+        self.open_file(&path, None, window, cx);
+        let Some(tab) = self
+            .editors
+            .iter()
+            .find(|tab| tab.read(cx).document.path == path)
+            .cloned()
+        else {
+            return;
+        };
+        tab.update(cx, |tab, cx| {
+            tab.preview = preview && (!open || tab.preview);
+            cx.notify();
+        });
+        // 前の仮開きは、新しいタブを入れてから閉じる。場所が空にならないようにする。
+        if let Some(previous) = previous.filter(|_| !open) {
+            self.drop_editor(previous, window, cx);
+            self.focus_panel(PanelId::from(tab.entity_id()), window, cx);
+        }
+    }
+
+    pub(super) fn navigate(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(location) = self.history.step(forward) else {
+            return;
+        };
+        self.open_at(
+            &location.path,
+            Some((location.line, location.column)),
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn reopen_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(path) = self.history.reopen() {
+            if path.is_file() {
+                self.open_file(&path, None, window, cx);
+                return;
+            }
+        }
+    }
+
+    pub(super) fn toggle_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.current(window, cx).and_then(|id| self.editor(id)) {
+            editor.update(cx, |editor, cx| {
+                editor.pinned = !editor.pinned;
+                editor.preview = false;
+                cx.notify();
+            });
+        }
+    }
+
     /// 開いていなければ、エディタのあるペインにタブで開く。エディタがなければ、端末の左に開く。
     pub(super) fn open_file(
+        &mut self,
+        path: &Path,
+        position: Option<(u32, u32)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let found = canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if found.is_file() {
+            let (line, column) = position.unwrap_or((1, 1));
+            self.history.push(Location {
+                path: found,
+                line,
+                column,
+            });
+        }
+        self.open_at(path, position, window, cx);
+    }
+
+    /// 履歴に積まずに開く。
+    fn open_at(
         &mut self,
         path: &Path,
         position: Option<(u32, u32)>,
@@ -211,6 +305,7 @@ impl Workspace {
                 }
                 files::rename(&root, from, &to)?;
                 self.follow_move(from, &to, cx);
+                self.history.rename(from, &to);
                 Ok(None)
             }),
             FileOp::Duplicate(path) => files::duplicate(&root, path).map(|_| None),
@@ -222,6 +317,7 @@ impl Workspace {
                     } else {
                         files::rename(&root, from, &to).map(|()| {
                             self.follow_move(from, &to, cx);
+                            self.history.rename(from, &to);
                             Some(dir.clone())
                         })
                     }
@@ -458,6 +554,17 @@ impl Workspace {
     }
 
     fn remove_editor(
+        &mut self,
+        editor: Entity<EditorTab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.history.close(editor.read(cx).document.path.clone());
+        self.drop_editor(editor, window, cx);
+    }
+
+    /// 閉じたタブに数えずに取り除く。
+    fn drop_editor(
         &mut self,
         editor: Entity<EditorTab>,
         window: &mut Window,

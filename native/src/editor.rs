@@ -26,6 +26,9 @@ pub struct Summary {
 }
 
 pub struct EditorTab {
+    /// 仮開き。次の仮開きで置き換わる。
+    pub preview: bool,
+    pub pinned: bool,
     /// 配置と対応させるためのID。
     pub key: String,
     pub document: Document,
@@ -93,6 +96,8 @@ impl EditorTab {
             })
             .detach();
             Self {
+                preview: false,
+                pinned: false,
                 key,
                 document,
                 state,
@@ -118,6 +123,8 @@ impl EditorTab {
 
     fn check(&mut self, cx: &mut Context<Self>) {
         self.dirty = self.document.dirty(&self.text(cx));
+        // 編集した仮開きは、固定する。
+        self.preview &= !self.dirty;
         // 変更がなくなった時の退避は、すぐに消す。
         match self.dirty {
             true => self.pending = true,
@@ -341,6 +348,7 @@ impl BasePanel for EditorTab {
         SavedEditor {
             key: self.key.clone(),
             path: self.document.path.clone(),
+            pinned: self.pinned,
         }
         .state()
     }
@@ -355,7 +363,10 @@ impl Panel for EditorTab {
         if self.dirty {
             title.push_str(" ●");
         }
-        title
+        if self.pinned {
+            title.insert_str(0, "📌 ");
+        }
+        div().when(self.preview, |view| view.italic()).child(title)
     }
 }
 

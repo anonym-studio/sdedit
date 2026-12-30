@@ -51,6 +51,8 @@ impl SavedTerminal {
 pub struct SavedEditor {
     pub key: String,
     pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 impl SavedEditor {

@@ -14,6 +14,7 @@ mod editor;
 mod explorer;
 mod git_panel;
 mod git_view;
+mod history;
 mod i18n;
 mod layout;
 mod quick_open;
@@ -38,10 +39,11 @@ use sdedit_core::pty_manager::PtyManager;
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
-    CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
-    NextTab, OpenSettings, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, Save,
-    SearchFolder, ShowAgents, ShowExplorer, ShowGit, ShowTerminals, SplitDown, SplitLeft,
-    SplitRight, SplitUp, ToggleEnter, ToggleSidebar, Workspace,
+    CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NavigateBack, NavigateForward, NewTerminal,
+    NextNotification, NextPane, NextTab, OpenSettings, PreviousPane, PreviousTab, QuickOpenFile,
+    Quit, RenameTerminal, ReopenClosed, Save, SearchFolder, ShowAgents, ShowExplorer, ShowGit,
+    ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin,
+    ToggleSidebar, Workspace,
 };
 
 fn main() {
@@ -74,6 +76,9 @@ fn main() {
             // 今の版の既定の割り当て。設定での変更は未実装。
             KeyBinding::new("cmd-shift-m", ToggleZoom, None),
             KeyBinding::new("cmd-shift-j", NextNotification, None),
+            KeyBinding::new("ctrl--", NavigateBack, None),
+            KeyBinding::new("ctrl-shift--", NavigateForward, None),
+            KeyBinding::new("cmd-shift-t", ReopenClosed, None),
             KeyBinding::new("alt-shift-left", MoveLeft, None),
             KeyBinding::new("alt-shift-right", MoveRight, None),
             KeyBinding::new("alt-shift-up", MoveUp, None),
@@ -138,6 +143,14 @@ pub fn set_menus(cx: &mut App) {
             vec![
                 MenuItem::action(tr("Quick Open…", "ファイル名で開く…"), QuickOpenFile),
                 MenuItem::action(tr("Save", "保存"), Save),
+                MenuItem::action(
+                    tr("Reopen Closed Tab", "閉じたタブを開き直す"),
+                    ReopenClosed,
+                ),
+                MenuItem::action(
+                    tr("Pin or Unpin Tab", "タブのピン留めを切り替え"),
+                    TogglePin,
+                ),
             ],
         ),
         menu(
