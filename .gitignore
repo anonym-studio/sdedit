@@ -16,6 +16,7 @@ pnpm-debug.log*
 /src-tauri/gen/schemas/
 /cli/target/
 /core/target/
+/native/target/
 
 # Local configuration
 .env

@@ -1,0 +1,44 @@
+name: Native app checks
+
+# `v0.2.0` の GPUI のアプリ（`native/`）。対象は macOS だけ。
+on:
+  pull_request:
+    branches: [main, 'feat/v*']
+    paths:
+      - 'native/**'
+      - 'core/**'
+      - 'cli/**'
+      - 'skills/**'
+      - '.github/workflows/native.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - 'core/**'
+      - 'cli/**'
+      - 'skills/**'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  native-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup update stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo +stable fmt --manifest-path native/Cargo.toml --check
+      - run: cargo +stable clippy --locked --manifest-path native/Cargo.toml --all-targets
+      - run: cargo +stable test --locked --manifest-path native/Cargo.toml

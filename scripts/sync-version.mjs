@@ -65,8 +65,10 @@ replaceJsonVersion('src-tauri/tauri.conf.json');
 replaceCargoTomlVersion('src-tauri/Cargo.toml');
 replaceCargoTomlVersion('cli/Cargo.toml');
 replaceCargoTomlVersion('core/Cargo.toml');
+replaceCargoTomlVersion('native/Cargo.toml');
 replaceCargoLockVersions('src-tauri/Cargo.lock', ['sdedit', 'sdedit-control', 'sdedit-core']);
 replaceCargoLockVersions('core/Cargo.lock', ['sdedit-core', 'sdedit-control']);
+replaceCargoLockVersions('native/Cargo.lock', ['sdedit-native', 'sdedit-core', 'sdedit-control']);
 replaceCargoLockVersions('cli/Cargo.lock', ['sdedit-control']);
 
 console.log(`Synchronized package versions to ${version}`);

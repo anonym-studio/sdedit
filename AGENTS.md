@@ -11,6 +11,7 @@ sdedit は、CLI ベースの AI エージェントを複数のターミナル�
 | `src/` | React と TypeScript の UI。`components/workspace/`、`services/`、`workers/` |
 | `src-tauri/` | Rust バックエンド。IPC ハンドラーは `src-tauri/src/commands/`、ロジックは `core/` |
 | `core/` | 画面の仕組み（Tauri）に依存しない Rust のロジック（`sdedit-core` クレート） |
+| `native/` | `v0.2.0` の GPUI のアプリ（開発中、macOS だけ） |
 | `cli/` | 制御 CLI `wsctl` と、アプリと共有する通信形式 |
 | `docs/` | 文書。配置は `docs/README.md` を参照 |
 | `scripts/` | 検証とバンドルのスクリプト |

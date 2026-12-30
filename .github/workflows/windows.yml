@@ -8,6 +8,8 @@ on:
       - '**'
       - '!docs/**'
       - '!site/**'
+      # GPUI のアプリは macOS だけが対象。確認は native.yml
+      - '!native/**'
       - '!assets/**'
       - '!**.md'
       - '!.editorconfig'
@@ -22,6 +24,8 @@ on:
       - '**'
       - '!docs/**'
       - '!site/**'
+      # GPUI のアプリは macOS だけが対象。確認は native.yml
+      - '!native/**'
       - '!assets/**'
       - '!**.md'
       - '!.editorconfig'
