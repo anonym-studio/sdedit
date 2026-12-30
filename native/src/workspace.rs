@@ -357,6 +357,8 @@ pub struct Workspace {
     compare: Option<Entity<CompareView>>,
     history_view: Option<Entity<HistoryView>>,
     preview_view: Option<Entity<PreviewView>>,
+    /// 直前にフォーカスがあったタブ。
+    last_focused: Option<PanelId>,
     language_view: Option<Entity<LanguageView>>,
     languages: Option<Languages>,
     comments_view: Option<Entity<CommentsView>>,
@@ -514,6 +516,7 @@ impl Workspace {
             compare: None,
             history_view: None,
             preview_view: None,
+            last_focused: None,
             language_view: None,
             languages: None,
             comments_view: None,
@@ -1380,6 +1383,26 @@ impl Workspace {
             .map(|(id, _)| id)
     }
 
+    /// タブをドラッグで移すと、どこにもフォーカスがない状態になり、最大化などの
+    /// 操作が届かなくなる。その場合は、直前のタブに戻す。入力欄などにある間は動かさない。
+    fn keep_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(current) = self.current(window, cx) {
+            self.last_focused = Some(current);
+        } else if window.focused(cx).is_none() {
+            cx.defer_in(window, |workspace, window, cx| {
+                if window.focused(cx).is_some() {
+                    return;
+                }
+                match workspace.last_focused {
+                    Some(panel) if workspace.group_of(panel, cx).is_some() => {
+                        workspace.focus_panel(panel, window, cx)
+                    }
+                    _ => workspace.focus_remaining(window, cx),
+                }
+            });
+        }
+    }
+
     fn node_of(&self, panel: PanelId, cx: &App) -> Option<NodeId> {
         self.area
             .read(cx)
@@ -1532,6 +1555,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.keep_focus(window, cx);
         let base = div()
             .size_full()
             .track_focus(&self.focus)
@@ -4112,6 +4136,37 @@ echo done
         cx.simulate_click(button.center(), gpui::Modifiers::none());
         cx.run_until_parked();
         assert_eq!(workspace.read_with(cx, |w, _| w.editors.len()), 0);
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn maximizes_the_pane_after_a_tab_is_dragged_to_split(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let pty = PtyManager::default();
+        let root = canonicalize(folder.path()).unwrap();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(NewTerminal);
+        cx.run_until_parked();
+        let tab = cx.debug_bounds("dock-tab-1").expect("tab");
+        let zoom = cx.debug_bounds("zoom").unwrap();
+        let to = cx.update(|window, _| {
+            let size = window.viewport_size();
+            gpui::point(size.width - px(20.), size.height / 2.)
+        });
+        let (left, none) = (gpui::MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_down(tab.center(), left, none);
+        cx.simulate_mouse_move(tab.center() + gpui::point(px(20.), px(20.)), left, none);
+        cx.simulate_mouse_move(to, left, none);
+        cx.simulate_mouse_up(to, left, none);
+        cx.run_until_parked();
+        assert_eq!(workspace.read_with(cx, |w, cx| w.groups(cx).len()), 2);
+        cx.simulate_click(zoom.center(), none);
+        cx.run_until_parked();
+        assert!(workspace.read_with(cx, |w, cx| w.area.read(cx).is_zoomed()));
         pty.kill_all();
     }
 }
