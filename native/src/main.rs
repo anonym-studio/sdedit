@@ -4,6 +4,9 @@
 
 mod color;
 mod control;
+mod document;
+mod editor;
+mod explorer;
 mod layout;
 mod startup;
 mod status;
@@ -11,8 +14,8 @@ mod terminal;
 mod workspace;
 
 use gpui::{
-    actions, App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
-    WindowBounds, WindowOptions,
+    App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
+    WindowOptions,
 };
 use gpui_kit::component::dock::ToggleZoom;
 use gpui_kit::component::{Theme, ThemeMode};
@@ -20,12 +23,10 @@ use sdedit_core::pty_manager::PtyManager;
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
-    CloseTerminal, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
-    NextTab, PreviousPane, PreviousTab, RenameTerminal, SplitDown, SplitRight, ToggleEnter,
-    Workspace,
+    CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
+    NextTab, PreviousPane, PreviousTab, Quit, RenameTerminal, Save, SplitDown, SplitRight,
+    ToggleEnter, ToggleSidebar, Workspace,
 };
-
-actions!(sdedit, [Quit]);
 
 fn main() {
     let cwd = std::env::current_dir().unwrap_or_else(|_| "/".into());
@@ -38,9 +39,13 @@ fn main() {
         gpui_kit::init(cx);
         // 今の版の初期値に合わせる。テーマの設定は未実装。
         Theme::change(ThemeMode::Dark, None, cx);
+        // ウィンドウがない場合の終了。ウィンドウがあれば、未保存の確認を先にする。
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-s", Save, None),
+            KeyBinding::new("cmd-w", CloseTab, None),
+            KeyBinding::new("cmd-b", ToggleSidebar, None),
             KeyBinding::new("cmd-c", Copy, Some("Terminal")),
             KeyBinding::new("cmd-v", Paste, Some("Terminal")),
             KeyBinding::new("cmd-a", SelectAll, Some("Terminal")),
@@ -70,6 +75,7 @@ fn main() {
         };
         cx.set_menus(vec![
             menu("sdedit", vec![MenuItem::action("Quit sdedit", Quit)]),
+            menu("ファイル", vec![MenuItem::action("保存", Save)]),
             menu(
                 "ターミナル",
                 vec![
@@ -81,12 +87,15 @@ fn main() {
                     MenuItem::action("次の通知へ移動", NextNotification),
                     MenuItem::separator(),
                     MenuItem::action("Enter 送信の許可を切り替え", ToggleEnter),
-                    MenuItem::action("端末を閉じる", CloseTerminal),
+                    MenuItem::action("タブを閉じる", CloseTab),
                 ],
             ),
             menu(
                 "表示",
-                vec![MenuItem::action("ペインを最大化・復元", ToggleZoom)],
+                vec![
+                    MenuItem::action("Explorer の表示を切り替え", ToggleSidebar),
+                    MenuItem::action("ペインを最大化・復元", ToggleZoom),
+                ],
             ),
         ]);
         cx.on_window_closed(|cx, _| cx.quit()).detach();

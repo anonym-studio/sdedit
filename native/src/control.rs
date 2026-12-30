@@ -32,6 +32,11 @@ pub enum Command {
         text: String,
         enter: bool,
     },
+    Open {
+        path: PathBuf,
+        line: u32,
+        column: u32,
+    },
 }
 
 pub struct Handler {
@@ -165,7 +170,32 @@ impl Handler {
                 self.deliver(Command::Send { pane, text, enter })?;
                 Ok(Response::ok())
             }
-            Request::Open { .. } => Err("Opening files is not implemented yet.".into()),
+            Request::Open {
+                pane,
+                path,
+                line,
+                column,
+            } => {
+                if let Some(pane) = &pane {
+                    self.pane(pane)?;
+                }
+                if !path.is_absolute() {
+                    return Err("Expected an absolute file path.".into());
+                }
+                let path = canonicalize(path).map_err(|error| error.to_string())?;
+                if !path.starts_with(&self.root) || !path.is_file() {
+                    return Err("Select a file inside the workspace.".into());
+                }
+                if line == Some(0) || column == Some(0) {
+                    return Err("Line and column start at 1.".into());
+                }
+                self.deliver(Command::Open {
+                    path,
+                    line: line.unwrap_or(1),
+                    column: column.unwrap_or(1),
+                })?;
+                Ok(Response::ok())
+            }
             Request::Usage { .. } => Err("Usage is not implemented yet.".into()),
         }
     }
@@ -296,6 +326,37 @@ mod tests {
         assert!(matches!(
             fixture.commands.try_recv(),
             Ok(Command::Notify { state: State::Completed, message, .. }) if message == "done[31m"
+        ));
+    }
+
+    #[test]
+    fn opens_only_files_inside_the_folder() {
+        let fixture = fixture();
+        let handler = &fixture.handler;
+        let inside = fixture.folder.path().join("a.txt");
+        std::fs::write(&inside, "a").unwrap();
+        let open = |path: PathBuf, line: Option<u32>| {
+            handler.handle(
+                Request::Open {
+                    pane: None,
+                    path,
+                    line,
+                    column: None,
+                },
+                None,
+            )
+        };
+        assert!(open("/etc/hosts".into(), None).error.is_some());
+        assert!(open("a.txt".into(), None).error.is_some());
+        assert!(open(inside.clone(), Some(0)).error.is_some());
+        assert!(open(inside, Some(3)).error.is_none());
+        assert!(matches!(
+            fixture.commands.try_recv(),
+            Ok(Command::Open {
+                line: 3,
+                column: 1,
+                ..
+            })
         ));
     }
 }

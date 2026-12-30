@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    actions, div, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Global,
+    actions, div, px, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Global,
     PromptLevel, Window,
 };
 use gpui_kit::component::dock::{
@@ -16,20 +16,28 @@ use gpui_kit::component::dock::{
     InsertTarget, NodeId, PaneRef, Panel, PanelEvent, PanelHandle, PanelId, PanelState, PanelStyle,
 };
 use gpui_kit::component::Placement;
+use notify::RecommendedWatcher;
 use sdedit_control::Direction;
 use sdedit_core::{
     control_server::ControlServer,
+    file_watcher::{self, Notice},
     i18n,
+    paths::canonicalize,
     pty_manager::{PtyLaunch, PtyManager},
     terminal_control::{generate_session_id, TerminalControl},
 };
 
 use crate::color::Color;
 use crate::control::{Command, Handler};
-use crate::layout::{self, SavedTerminal, Store, TERMINAL_PANEL};
+use crate::editor::EditorTab;
+use crate::explorer::{Explorer, OpenFile};
+use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
 
+mod editing;
+
+const SIDEBAR_WIDTH: f32 = 240.;
 /// 前面のプロセスを調べる間隔。
 const FOREGROUND_INTERVAL: Duration = Duration::from_millis(500);
 /// 待ち受けポートを調べる間隔。外部コマンドを使うため、画面の処理とは別に実行する。
@@ -39,9 +47,12 @@ actions!(
     terminal,
     [
         NewTerminal,
+        Quit,
+        Save,
+        ToggleSidebar,
         SplitRight,
         SplitDown,
-        CloseTerminal,
+        CloseTab,
         ToggleEnter,
         RenameTerminal,
         NextNotification,
@@ -111,7 +122,7 @@ impl BasePanel for TerminalTab {
         .state()
     }
 
-    // 閉じる操作は、実行中の確認があるため `CloseTerminal` だけにする。
+    // 閉じる操作は、実行中の確認があるため `CloseTab` だけにする。
     fn closable(&self, _: &App) -> bool {
         false
     }
@@ -203,6 +214,11 @@ pub struct Workspace {
     area: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     tabs: Vec<Entity<TerminalTab>>,
+    editors: Vec<Entity<EditorTab>>,
+    explorer: Option<Entity<Explorer>>,
+    sidebar: bool,
+    /// フォルダーの監視。ウィンドウと一緒に止まる。
+    watcher: Option<RecommendedWatcher>,
     focus: FocusHandle,
     control: Arc<TerminalControl>,
     /// `wsctl` の待ち受け。ウィンドウと一緒に閉じる。
@@ -224,6 +240,7 @@ impl Workspace {
         let (area, skin) = DockSkin::dock_area("workspace", None, window, cx);
         skin.set_panel_style(PanelStyle::TabBar, cx);
         area.update(cx, |area, cx| area.set_center_emptiable(true, window, cx));
+        let folder = folder.map(|folder| canonicalize(&folder).unwrap_or(folder));
         let control: Arc<TerminalControl> = Arc::default();
         let (commands, received) = async_channel::unbounded();
         let server = folder.as_ref().and_then(|root| {
@@ -300,6 +317,10 @@ impl Workspace {
             area,
             _skin: skin,
             tabs: Vec::new(),
+            editors: Vec::new(),
+            explorer: None,
+            sidebar: true,
+            watcher: None,
             focus: cx.focus_handle(),
             control,
             server,
@@ -308,6 +329,7 @@ impl Workspace {
             saved: None,
         };
         window.focus(&workspace.focus, cx);
+        workspace.watch_folder(window, cx);
         if !workspace.restore(window, cx) {
             workspace.open(None, window, cx);
         }
@@ -317,9 +339,9 @@ impl Workspace {
         })
         .detach();
         let this = cx.weak_entity();
-        window.on_window_should_close(cx, move |_, cx| {
-            let _ = this.update(cx, |workspace, cx| workspace.save(cx));
-            true
+        window.on_window_should_close(cx, move |window, cx| {
+            this.update(cx, |workspace, cx| workspace.may_close(window, cx))
+                .unwrap_or(true)
         });
         workspace
     }
@@ -333,23 +355,34 @@ impl Workspace {
             return false;
         };
         let mut panels = HashMap::new();
-        for saved in layout::terminals(&state.center) {
-            // 消えたフォルダーや、ワークスペースの外は、ルートで開く。
-            let cwd = if saved.cwd.starts_with(&folder) && saved.cwd.is_dir() {
-                saved.cwd.clone()
-            } else {
-                folder.clone()
-            };
-            let id = generate_session_id();
-            let launch = PtyLaunch::DefaultShell;
-            if let Some(tab) = self.spawn(id.clone(), cwd, launch, window, cx) {
-                tab.update(cx, |tab, _| {
-                    tab.custom = saved.title;
-                    tab.color = saved.color;
-                });
-                self.refresh(&id, cx);
-                let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab));
-                panels.insert(saved.key, panel);
+        for saved in layout::panels(&state.center) {
+            match saved {
+                Saved::Terminal(saved) => {
+                    // 消えたフォルダーや、ワークスペースの外は、ルートで開く。
+                    let cwd = if saved.cwd.starts_with(&folder) && saved.cwd.is_dir() {
+                        saved.cwd.clone()
+                    } else {
+                        folder.clone()
+                    };
+                    let id = generate_session_id();
+                    let launch = PtyLaunch::DefaultShell;
+                    if let Some(tab) = self.spawn(id.clone(), cwd, launch, window, cx) {
+                        tab.update(cx, |tab, _| {
+                            tab.custom = saved.title;
+                            tab.color = saved.color;
+                        });
+                        self.refresh(&id, cx);
+                        let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab));
+                        panels.insert(saved.key, panel);
+                    }
+                }
+                Saved::Editor(saved) => {
+                    // 開けなくなったファイルは戻さない。
+                    if let Ok(tab) = self.create_editor(&saved.path, window, cx) {
+                        let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab));
+                        panels.insert(saved.key, panel);
+                    }
+                }
             }
         }
         let Some(center) = layout::prune(&state.center, &|key| panels.contains_key(key)) else {
@@ -357,12 +390,14 @@ impl Workspace {
         };
         state.center = center;
         cx.set_global(Restoring(panels));
-        register_panel(cx, TERMINAL_PANEL, |context, _, cx| {
-            let saved = SavedTerminal::read(context.state());
-            saved
-                .and_then(|saved| cx.global_mut::<Restoring>().0.remove(&saved.key))
-                .expect("every terminal in the pruned layout was prepared")
-        });
+        for name in [TERMINAL_PANEL, EDITOR_PANEL] {
+            register_panel(cx, name, |context, _, cx| {
+                let saved = Saved::read(context.state());
+                saved
+                    .and_then(|saved| cx.global_mut::<Restoring>().0.remove(saved.key()))
+                    .expect("every panel in the pruned layout was prepared")
+            });
+        }
         let loaded = self
             .area
             .update(cx, |area, cx| area.load(state, window, cx));
@@ -372,7 +407,7 @@ impl Workspace {
         if let Some((panels, active)) = self.groups(cx).first() {
             self.focus_panel(panels[*active], window, cx);
         }
-        !self.tabs.is_empty()
+        !self.tabs.is_empty() || !self.editors.is_empty()
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -394,8 +429,9 @@ impl Workspace {
         let Some(folder) = self.folder.clone() else {
             return;
         };
+        let first = self.tabs.first().map(|tab| PanelId::from(tab.entity_id()));
         let request = Open {
-            target: self.current(window, cx),
+            target: self.current(window, cx).or(first),
             split,
             id: generate_session_id(),
             cwd: folder,
@@ -418,6 +454,19 @@ impl Workspace {
         };
         let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab.clone()));
         let panel_id = PanelId::from(tab.entity_id());
+        self.insert(panel, panel_id, target, split, window, cx);
+    }
+
+    /// パネルをドックに入れて、フォーカスを移す。
+    fn insert(
+        &mut self,
+        panel: Arc<dyn BasePanelView>,
+        panel_id: PanelId,
+        target: Option<NodeId>,
+        split: Option<Placement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.area.update(cx, |area, cx| {
             area.add_panel_view(panel, DockPlacement::Center, None, window, cx);
             match (target, split) {
@@ -725,6 +774,9 @@ impl Workspace {
                 self.advance(&pane, Event::Signal(state, message), cx);
                 self.mark_unread(&pane, window, cx);
             }
+            Command::Open { path, line, column } => {
+                self.open_file(&path, Some((line, column)), window, cx)
+            }
             Command::Send { pane, text, enter } => {
                 let Some(tab) = self.tab(&pane, cx) else {
                     return;
@@ -753,12 +805,25 @@ impl Workspace {
         });
     }
 
-    /// フォーカスのある端末。
+    /// 端末とエディタの、パネルIDとフォーカス。
+    fn focus_handles(&self, cx: &App) -> Vec<(PanelId, FocusHandle)> {
+        let terminals = self.tabs.iter().map(|tab| {
+            let handle = Focusable::focus_handle(tab.read(cx), cx);
+            (PanelId::from(tab.entity_id()), handle)
+        });
+        let editors = self.editors.iter().map(|tab| {
+            let handle = Focusable::focus_handle(tab.read(cx), cx);
+            (PanelId::from(tab.entity_id()), handle)
+        });
+        terminals.chain(editors).collect()
+    }
+
+    /// フォーカスのある端末かエディタ。
     fn current(&self, window: &Window, cx: &App) -> Option<PanelId> {
-        self.tabs
-            .iter()
-            .find(|tab| Focusable::focus_handle(tab.read(cx), cx).contains_focused(window, cx))
-            .map(|tab| PanelId::from(tab.entity_id()))
+        self.focus_handles(cx)
+            .into_iter()
+            .find(|(_, handle)| handle.contains_focused(window, cx))
+            .map(|(id, _)| id)
     }
 
     fn node_of(&self, panel: PanelId, cx: &App) -> Option<NodeId> {
@@ -786,13 +851,12 @@ impl Workspace {
     fn focus_panel(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<Self>) {
         self.area
             .update(cx, |area, cx| area.select_panel(panel, window, cx));
-        if let Some(tab) = self
-            .tabs
-            .iter()
-            .find(|tab| PanelId::from(tab.entity_id()) == panel)
-        {
-            let focus = Focusable::focus_handle(tab.read(cx), cx);
-            window.focus(&focus, cx);
+        let found = self
+            .focus_handles(cx)
+            .into_iter()
+            .find(|(id, _)| *id == panel);
+        if let Some((_, handle)) = found {
+            window.focus(&handle, cx);
         }
     }
 
@@ -842,6 +906,10 @@ impl Workspace {
         let Some(current) = self.current(window, cx) else {
             return;
         };
+        if let Some(editor) = self.editor(current) {
+            self.close_editor(editor, window, cx);
+            return;
+        }
         let Some(tab) = self
             .tabs
             .iter()
@@ -881,7 +949,11 @@ impl Workspace {
         self.tabs.retain(|held| *held != tab);
         self.area
             .update(cx, |area, cx| area.remove_panel(tab, window, cx));
-        // 残った端末のうち、表示中のものにフォーカスを移す。
+        self.focus_remaining(window, cx);
+    }
+
+    fn focus_remaining(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // 残ったパネルのうち、表示中のものにフォーカスを移す。
         if self.current(window, cx).is_none() {
             match self.groups(cx).first() {
                 Some((panels, active)) => self.focus_panel(panels[*active], window, cx),
@@ -905,7 +977,13 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SplitDown, window, cx| {
                 this.open(Some(Placement::Bottom), window, cx)
             }))
-            .on_action(cx.listener(|this, _: &CloseTerminal, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|this, _: &Save, window, cx| this.save_current(window, cx)))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
+                this.sidebar = !this.sidebar;
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &MoveLeft, window, cx| {
                 this.split_off(Placement::Left, window, cx)
             }))
@@ -941,15 +1019,31 @@ impl Render for Workspace {
             }))
             .bg(rgb(0x1f2329))
             .text_color(rgb(0xc9d1d9));
-        if !self.tabs.is_empty() {
-            return base.child(self.area.clone());
-        }
-        let hint = if self.folder.is_some() {
-            "端末はありません。メニューの「ターミナル」から開きます"
+        let main = div().flex_1().min_w_0().h_full();
+        let main = if !self.tabs.is_empty() || !self.editors.is_empty() {
+            main.child(self.area.clone())
         } else {
-            "No folder"
+            let hint = if self.folder.is_some() {
+                "Explorer からファイルを開くか、メニューの「ターミナル」から端末を開きます"
+            } else {
+                "No folder"
+            };
+            main.flex().items_center().justify_center().child(hint)
         };
-        base.flex().items_center().justify_center().child(hint)
+        let sidebar = self.explorer.clone().filter(|_| self.sidebar);
+        base.flex()
+            .when_some(sidebar, |base, explorer| {
+                base.child(
+                    div()
+                        .w(px(SIDEBAR_WIDTH))
+                        .h_full()
+                        .flex_none()
+                        .border_r_1()
+                        .border_color(rgb(0x333333))
+                        .child(explorer),
+                )
+            })
+            .child(main)
     }
 }
 
@@ -957,6 +1051,7 @@ impl Render for Workspace {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
+    use gpui_kit::component::tree::TreeEvent;
     use std::time::{Duration, Instant};
 
     /// 利用者のシェルの設定を読まない。起動が遅くなり、途中で終了させると設定側のロックが残る。
@@ -1026,7 +1121,7 @@ mod tests {
         };
         for remaining in [2, 1, 0] {
             wait(&|| pty.foregrounds().iter().all(|(_, process)| process.shell));
-            cx.dispatch_action(CloseTerminal);
+            cx.dispatch_action(CloseTab);
             cx.run_until_parked();
             assert_eq!(sizes(&workspace, cx).len(), remaining);
             wait(&|| pty.foregrounds().len() == remaining);
@@ -1189,6 +1284,127 @@ mod tests {
         // 見た後は、入力待ちだけが残る。
         assert_eq!(jump(cx), Some(ids[1].1));
         assert_eq!(jump(cx), Some(ids[1].1));
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn edits_saves_and_keeps_unsaved_changes_over_outside_ones(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        let path = root.join("src/a.rs");
+        std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
+        let store = Store::new(data.path());
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(
+                Some(root.clone()),
+                pty.clone(),
+                Some(store.clone()),
+                window,
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        let names = workspace.read_with(cx, |workspace, cx| {
+            workspace.explorer.as_ref().unwrap().read(cx).names()
+        });
+        assert_eq!(names, ["src"]);
+        // フォルダーを展開すると、中身が並ぶ。
+        let explorer = workspace.read_with(cx, |w, _| w.explorer.clone().unwrap());
+        let folder_id = root.join("src").to_string_lossy().into_owned();
+        explorer.update(cx, |explorer, cx| {
+            explorer
+                .tree
+                .update(cx, |_, cx| cx.emit(TreeEvent::Expanded(folder_id.into())))
+        });
+        cx.run_until_parked();
+        let names = explorer.read_with(cx, |explorer, _| explorer.names());
+        assert_eq!(names, ["src", "src/a.rs"]);
+
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.open_file(&path, None, window, cx)
+        });
+        cx.run_until_parked();
+        let editor = workspace.read_with(cx, |workspace, _| workspace.editors[0].clone());
+        let state = |cx: &mut VisualTestContext| {
+            editor.read_with(cx, |editor, cx| {
+                (editor.dirty, editor.state.read(cx).value().to_string())
+            })
+        };
+        // CRLF のファイルを開いただけでは、変更にならない。
+        assert_eq!(state(cx), (false, "one\r\ntwo\r\n".to_owned()));
+        // 端末の左のペインに開く。
+        assert_eq!(sizes(&workspace, cx), [1, 1]);
+
+        // 未保存の変更がなければ、外部の変更を読み直す。
+        std::fs::write(&path, "three\r\n").unwrap();
+        let changed = vec![path.clone()];
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.files_changed(&changed, false, window, cx)
+        });
+        assert_eq!(state(cx), (false, "three\r\n".to_owned()));
+
+        cx.simulate_input("x");
+        assert!(state(cx).0, "typing marks the file as changed");
+        cx.dispatch_action(Save);
+        cx.run_until_parked();
+        assert!(!state(cx).0);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xthree\r\n");
+
+        // 未保存の変更があれば、外部の変更があっても内容を保持する。
+        cx.simulate_input("y");
+        std::fs::write(&path, "outside").unwrap();
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.files_changed(&changed, false, window, cx)
+        });
+        assert_eq!(state(cx), (true, "xythree\r\n".to_owned()));
+        // 閉じる操作は確認を出し、キャンセルすれば残る。
+        cx.dispatch_action(CloseTab);
+        cx.run_until_parked();
+        assert!(cx.has_pending_prompt());
+        cx.simulate_prompt_answer("キャンセル");
+        cx.run_until_parked();
+        assert_eq!(workspace.read_with(cx, |w, _| w.editors.len()), 1);
+        // 保存は上書きの確認を出す。
+        cx.dispatch_action(Save);
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "outside");
+        cx.simulate_prompt_answer("上書きする");
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xythree\r\n");
+
+        // 配置には、開いていたファイルも残る。
+        workspace.update(cx, |workspace, cx| workspace.save(cx));
+        let saved = layout::panels(&store.load(&root).unwrap().center);
+        assert!(saved
+            .iter()
+            .any(|panel| matches!(panel, Saved::Editor(editor) if editor.path == path)));
+
+        // 未保存のまま終了しようとすると、確認する。
+        cx.simulate_input("z");
+        cx.dispatch_action(Quit);
+        cx.run_until_parked();
+        assert!(cx.has_pending_prompt());
+        cx.simulate_prompt_answer("キャンセル");
+        cx.run_until_parked();
+        assert!(state(cx).0);
+        pty.kill_all();
+
+        let pty = PtyManager::default();
+        let (second, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        cx.run_until_parked();
+        let restored = second.read_with(cx, |workspace, cx| {
+            let editor = workspace.editors[0].read(cx);
+            (editor.document.path.clone(), editor.dirty)
+        });
+        // 保存していない内容は、まだ退避しない。
+        assert_eq!(restored, (path, false));
+        assert_eq!(sizes(&second, cx), [1, 1]);
         pty.kill_all();
     }
 }

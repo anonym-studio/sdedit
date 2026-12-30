@@ -12,16 +12,16 @@ const MAX_BYTES: u64 = 1024 * 1024;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileContent {
-    content: String,
-    revision: String,
-    read_only: bool,
+    pub content: String,
+    pub revision: String,
+    pub read_only: bool,
     total_bytes: u64,
     truncated: bool,
 }
 
 #[derive(Serialize)]
 pub struct SavedFile {
-    revision: String,
+    pub revision: String,
 }
 
 fn io_error(error: io::Error) -> String {
@@ -41,6 +41,44 @@ fn within_root(root: &Path, path: PathBuf) -> Result<PathBuf, String> {
 
 pub fn resolve(root: &Path, path: &Path) -> Result<PathBuf, String> {
     within_root(root, canonicalize(path).map_err(io_error)?)
+}
+
+/// Explorer の1件。
+pub struct DirEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_directory: bool,
+}
+
+/// フォルダーの中身を、フォルダーが先で名前の順に返す。`.git`、シンボリックリンク、
+/// 文字列にできない名前は含めない。
+pub fn read_dir(root: &Path, path: &Path, show_hidden: bool) -> Result<Vec<DirEntry>, String> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(resolve(root, path)?).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name();
+        let kind = entry.file_type().map_err(|error| error.to_string())?;
+        if name == ".git"
+            || kind.is_symlink()
+            || (!show_hidden && name.to_string_lossy().starts_with('.'))
+        {
+            continue;
+        }
+        let Ok(name) = name.into_string() else {
+            continue;
+        };
+        entries.push(DirEntry {
+            name,
+            path: entry.path(),
+            is_directory: kind.is_dir(),
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.is_directory
+            .cmp(&a.is_directory)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    Ok(entries)
 }
 
 fn validate_content(content: &str) -> Result<(), String> {

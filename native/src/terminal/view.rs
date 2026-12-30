@@ -30,9 +30,7 @@ use super::{
     select,
 };
 use crate::color::Color;
-use crate::workspace::{
-    CloseTerminal, RenameTerminal, SplitDown, SplitRight, ToggleEnter, Workspace,
-};
+use crate::workspace::{CloseTab, RenameTerminal, SplitDown, SplitRight, ToggleEnter, Workspace};
 
 const FONT: &str = "Menlo";
 // 今の版の端末の初期値（14px、スクロールバック1000行）に合わせる。設定は未実装。
@@ -513,7 +511,7 @@ impl TerminalView {
                 .child(div().my_1().h(px(1.)).bg(rgb(0x454545)))
                 .child(
                     item("端末を閉じる", true).on_click(cx.listener(|view, _, window, cx| {
-                        view.dispatch(Box::new(CloseTerminal), window, cx)
+                        view.dispatch(Box::new(CloseTab), window, cx)
                     })),
                 ),
         )

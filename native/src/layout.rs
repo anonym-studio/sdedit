@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::color::Color;
 
 pub const TERMINAL_PANEL: &str = "Terminal";
+pub const EDITOR_PANEL: &str = "Editor";
 const FILE_NAME: &str = "layouts.json";
 
 /// 端末1つ分の保存内容。
@@ -45,19 +46,64 @@ impl SavedTerminal {
     }
 }
 
-/// 配置の中の端末を、並び順に返す。
-pub fn terminals(state: &PanelState) -> Vec<SavedTerminal> {
-    match SavedTerminal::read(state) {
-        Some(terminal) => vec![terminal],
-        None => state.children.iter().flat_map(terminals).collect(),
+/// エディタ1つ分の保存内容。内容は保存しない。
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct SavedEditor {
+    pub key: String,
+    pub path: PathBuf,
+}
+
+impl SavedEditor {
+    pub fn state(&self) -> PanelState {
+        let mut state = PanelState::new(EDITOR_PANEL);
+        state.info = PanelInfo::panel(serde_json::to_value(self).unwrap_or_default());
+        state
+    }
+
+    pub fn read(state: &PanelState) -> Option<Self> {
+        match &state.info {
+            PanelInfo::Panel(value) if state.panel_name == EDITOR_PANEL => {
+                serde_json::from_value(value.clone()).ok()
+            }
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Saved {
+    Terminal(SavedTerminal),
+    Editor(SavedEditor),
+}
+
+impl Saved {
+    pub fn read(state: &PanelState) -> Option<Self> {
+        SavedTerminal::read(state)
+            .map(Self::Terminal)
+            .or_else(|| SavedEditor::read(state).map(Self::Editor))
+    }
+
+    pub fn key(&self) -> &str {
+        match self {
+            Self::Terminal(terminal) => &terminal.key,
+            Self::Editor(editor) => &editor.key,
+        }
+    }
+}
+
+/// 配置の中の端末とエディタを、並び順に返す。
+pub fn panels(state: &PanelState) -> Vec<Saved> {
+    match Saved::read(state) {
+        Some(panel) => vec![panel],
+        None => state.children.iter().flat_map(panels).collect(),
     }
 }
 
 /// `keep` が受け付けない端末と、それで空になった場所を取り除く。
 pub fn prune(state: &PanelState, keep: &dyn Fn(&str) -> bool) -> Option<PanelState> {
     if matches!(state.info, PanelInfo::Panel(_)) {
-        return SavedTerminal::read(state)
-            .filter(|terminal| keep(&terminal.key))
+        return Saved::read(state)
+            .filter(|panel| keep(panel.key()))
             .map(|_| state.clone());
     }
     let kept: Vec<_> = state
@@ -169,7 +215,10 @@ mod tests {
             PanelInfo::stack(vec![px(200.), px(300.)], Axis::Horizontal)
         );
         assert_eq!(pruned.children[0].info, PanelInfo::tabs(1));
-        let keys: Vec<_> = terminals(&pruned).into_iter().map(|t| t.key).collect();
+        let keys: Vec<_> = panels(&pruned)
+            .iter()
+            .map(|panel| panel.key().to_owned())
+            .collect();
         assert_eq!(keys, ["a", "b", "c"]);
         assert!(prune(&state, &|_| false).is_none());
     }

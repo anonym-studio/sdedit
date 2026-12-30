@@ -753,33 +753,20 @@ async fn fs_read_dir(
     show_hidden: bool,
     workspace: Current,
 ) -> Result<Vec<FileNode>, String> {
-    let path = workspace_path(&workspace, path)?;
-    let mut nodes = Vec::new();
-    for entry in fs::read_dir(path).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let name = entry.file_name();
-        let kind = entry.file_type().map_err(|error| error.to_string())?;
-        if name == ".git"
-            || kind.is_symlink()
-            || (!show_hidden && name.to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        let Ok(name) = name.into_string() else {
-            continue;
-        };
-        nodes.push(FileNode {
-            name,
-            path: entry.path(),
-            is_directory: kind.is_dir(),
-        });
-    }
-    nodes.sort_by(|a, b| {
-        b.is_directory
-            .cmp(&a.is_directory)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Ok(nodes)
+    let root = workspace
+        .root
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("Path is outside the workspace.")?;
+    Ok(core::files::read_dir(&root, &path, show_hidden)?
+        .into_iter()
+        .map(|entry| FileNode {
+            name: entry.name,
+            path: entry.path,
+            is_directory: entry.is_directory,
+        })
+        .collect())
 }
 
 fn workspace_path(workspace: &workspaces::Workspace, path: PathBuf) -> Result<PathBuf, String> {
