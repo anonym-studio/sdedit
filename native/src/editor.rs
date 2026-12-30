@@ -130,6 +130,15 @@ impl EditorTab {
         }
     }
 
+    /// 名前の変更と移動に追従する。退避は新しいパスに移す。
+    pub fn retarget(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        self.discard();
+        self.document.retarget(path);
+        self.pending = self.dirty;
+        self.back_up(cx);
+        cx.notify();
+    }
+
     /// 保存したか、利用者が破棄した内容の退避を消す。
     pub fn discard(&mut self) {
         self.pending = false;

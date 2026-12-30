@@ -6,17 +6,59 @@ use std::{
 };
 
 use gpui::prelude::*;
-use gpui::{div, px, rgb, Context, Entity, EventEmitter, SharedString, Window};
+use gpui::{
+    div, px, rgb, App, ClipboardItem, Context, Entity, EventEmitter, SharedString, WeakEntity,
+    Window,
+};
 use gpui_kit::component::{
+    input::{Input, InputEvent, InputState},
     list::ListItem,
-    tree::{tree, TreeEvent, TreeItem, TreeState},
+    menu::{PopupMenu, PopupMenuItem},
+    tree::{tree, TreeEntry, TreeEvent, TreeItem, TreeState},
 };
 use sdedit_core::files;
 
-/// ファイルが選ばれた。
-pub struct OpenFile(pub PathBuf);
+/// ファイルの操作。開いているエディタを追従させるため、ウィンドウが実行する。
+#[derive(Debug, PartialEq)]
+pub enum FileOp {
+    Create {
+        dir: PathBuf,
+        name: String,
+        folder: bool,
+    },
+    Rename {
+        from: PathBuf,
+        name: String,
+    },
+    Duplicate(PathBuf),
+    Trash(PathBuf),
+    Paste {
+        from: PathBuf,
+        dir: PathBuf,
+        cut: bool,
+    },
+}
 
-impl EventEmitter<OpenFile> for Explorer {}
+#[derive(Debug)]
+pub enum ExplorerEvent {
+    Open(PathBuf),
+    Do(FileOp),
+}
+
+impl EventEmitter<ExplorerEvent> for Explorer {}
+
+/// 名前を入力して行う操作。
+#[derive(Clone)]
+pub enum Ask {
+    NewFile(PathBuf),
+    NewFolder(PathBuf),
+    Rename(PathBuf),
+}
+
+struct Prompt {
+    ask: Ask,
+    input: Entity<InputState>,
+}
 
 pub struct Explorer {
     root: PathBuf,
@@ -24,6 +66,9 @@ pub struct Explorer {
     expanded: BTreeSet<SharedString>,
     /// 表示中の項目。中身が変わった時だけ作り直す。
     shown: Vec<(SharedString, bool)>,
+    prompt: Option<Prompt>,
+    /// 切り取りかコピーをしたパス。`true` は切り取り。
+    clipboard: Option<(PathBuf, bool)>,
 }
 
 impl Explorer {
@@ -42,6 +87,8 @@ impl Explorer {
             tree,
             expanded: BTreeSet::new(),
             shown: Vec::new(),
+            prompt: None,
+            clipboard: None,
         };
         explorer.reload(cx);
         explorer
@@ -63,6 +110,176 @@ impl Explorer {
             }
         });
         cx.notify();
+    }
+
+    /// 次に作り直した時に、このフォルダーを展開する。
+    pub fn expand(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        let mut current = Some(folder);
+        while let Some(folder) = current.filter(|folder| *folder != self.root) {
+            let id = folder.to_string_lossy().into_owned();
+            self.expanded.insert(id.into());
+            current = folder.parent();
+        }
+        self.reload(cx);
+    }
+
+    /// 新しい項目を作るフォルダー。選択しているフォルダーか、選択したファイルのあるフォルダー。
+    fn target_folder(&self, cx: &App) -> PathBuf {
+        let selected = self.tree.read(cx).selected_item();
+        let path = selected.map(|item| PathBuf::from(item.id.as_ref()));
+        match path {
+            Some(path) if path.is_dir() => path,
+            Some(path) => path.parent().unwrap_or(&self.root).to_path_buf(),
+            None => self.root.clone(),
+        }
+    }
+
+    /// 名前の入力欄を開く。
+    pub fn ask(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        let initial = match &ask {
+            Ask::Rename(path) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
+        cx.subscribe_in(&input, window, |explorer, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                explorer.confirm(cx);
+            }
+        })
+        .detach();
+        input.update(cx, |input, cx| input.focus(window, cx));
+        self.prompt = Some(Prompt { ask, input });
+        cx.notify();
+    }
+
+    fn confirm(&mut self, cx: &mut Context<Self>) {
+        let Some(prompt) = self.prompt.take() else {
+            return;
+        };
+        cx.notify();
+        let name = prompt.input.read(cx).value().trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        let op = match prompt.ask {
+            Ask::NewFile(dir) => FileOp::Create {
+                dir,
+                name,
+                folder: false,
+            },
+            Ask::NewFolder(dir) => FileOp::Create {
+                dir,
+                name,
+                folder: true,
+            },
+            Ask::Rename(from) => FileOp::Rename { from, name },
+        };
+        cx.emit(ExplorerEvent::Do(op));
+    }
+
+    fn menu(
+        explorer: WeakEntity<Self>,
+        entry: &TreeEntry,
+        menu: PopupMenu,
+        cx: &mut App,
+    ) -> PopupMenu {
+        let path = PathBuf::from(entry.item().id.as_ref());
+        let dir = match entry.is_folder() {
+            true => path.clone(),
+            false => path.parent().map(Path::to_path_buf).unwrap_or_default(),
+        };
+        let pasteable = explorer
+            .upgrade()
+            .is_some_and(|explorer| explorer.read(cx).clipboard.is_some());
+        let item =
+            |label: &'static str,
+             action: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>| {
+                let explorer = explorer.clone();
+                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let _ = explorer.update(cx, |explorer, cx| action(explorer, window, cx));
+                })
+            };
+        let ask = |label: &'static str, ask: Ask| {
+            item(
+                label,
+                Box::new(move |explorer, window, cx| explorer.ask(ask.clone(), window, cx)),
+            )
+        };
+        let act = |label: &'static str, op: fn(PathBuf) -> FileOp| {
+            let path = path.clone();
+            item(
+                label,
+                Box::new(move |_, _, cx| cx.emit(ExplorerEvent::Do(op(path.clone())))),
+            )
+        };
+        let hold = |label: &'static str, cut: bool| {
+            let path = path.clone();
+            item(
+                label,
+                Box::new(move |explorer, _, _| explorer.clipboard = Some((path.clone(), cut))),
+            )
+        };
+        let paste = {
+            let dir = dir.clone();
+            item(
+                "貼り付け",
+                Box::new(move |explorer, _, cx| explorer.paste(dir.clone(), cx)),
+            )
+        };
+        let copy_path = |label: &'static str, path: String| {
+            item(
+                label,
+                Box::new(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(path.clone()))
+                }),
+            )
+        };
+        let root = explorer
+            .upgrade()
+            .map(|explorer| explorer.read(cx).root.clone())
+            .unwrap_or_default();
+        let relative = path.strip_prefix(&root).unwrap_or(&path);
+        let reveal = {
+            let path = path.clone();
+            item(
+                "Finder で表示",
+                Box::new(move |_, _, cx| cx.reveal_path(&path)),
+            )
+        };
+        menu.item(ask("新しいファイル…", Ask::NewFile(dir.clone())))
+            .item(ask("新しいフォルダー…", Ask::NewFolder(dir.clone())))
+            .separator()
+            .item(ask("名前を変更…", Ask::Rename(path.clone())))
+            .item(act("複製", FileOp::Duplicate))
+            .item(act("ごみ箱に移動…", FileOp::Trash))
+            .separator()
+            .item(hold("切り取り", true))
+            .item(hold("コピー", false))
+            .item(paste.disabled(!pasteable))
+            .separator()
+            .item(copy_path(
+                "パスをコピー",
+                path.to_string_lossy().into_owned(),
+            ))
+            .item(copy_path(
+                "相対パスをコピー",
+                relative.to_string_lossy().into_owned(),
+            ))
+            .item(reveal)
+    }
+
+    fn paste(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        let Some((from, cut)) = self.clipboard.clone() else {
+            return;
+        };
+        // 切り取りは1回だけ貼り付ける。
+        if cut {
+            self.clipboard = None;
+        }
+        cx.emit(ExplorerEvent::Do(FileOp::Paste { from, dir, cut }));
     }
 
     fn items(&self, folder: &Path, shown: &mut Vec<(SharedString, bool)>) -> Vec<TreeItem> {
@@ -101,23 +318,77 @@ impl Explorer {
 impl Render for Explorer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let explorer = cx.weak_entity();
+        let menu_explorer = explorer.clone();
+        let header_button = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .px_1()
+                .rounded_sm()
+                .hover(|style| style.bg(rgb(0x333333)))
+                .child(label)
+        };
+        let prompt = self.prompt.as_ref().map(|prompt| {
+            let title = match prompt.ask {
+                Ask::NewFile(_) => "新しいファイル（Return で作成、Esc で取り消し）",
+                Ask::NewFolder(_) => "新しいフォルダー（Return で作成、Esc で取り消し）",
+                Ask::Rename(_) => "名前を変更（Return で保存、Esc で取り消し）",
+            };
+            div()
+                .px_2()
+                .pb_1()
+                .child(div().text_color(rgb(0x999999)).child(title))
+                .child(Input::new(&prompt.input))
+        });
         div()
             .size_full()
             .flex()
             .flex_col()
             .text_size(px(12.))
+            .on_key_down(cx.listener(|explorer, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && explorer.prompt.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .px_2()
                     .py_1()
+                    .flex()
+                    .gap_1()
                     .text_color(rgb(0x999999))
-                    .child("EXPLORER"),
+                    // 見出しを押すと選択を外し、次の作成先をルートにする。
+                    .child(
+                        div()
+                            .id("title")
+                            .flex_1()
+                            .child("EXPLORER")
+                            .on_click(cx.listener(|explorer, _, _, cx| {
+                                explorer
+                                    .tree
+                                    .update(cx, |tree, cx| tree.set_selected_index(None, cx))
+                            })),
+                    )
+                    .child(
+                        header_button("new-file", "＋ファイル").on_click(cx.listener(
+                            |explorer, _, window, cx| {
+                                let dir = explorer.target_folder(cx);
+                                explorer.ask(Ask::NewFile(dir), window, cx)
+                            },
+                        )),
+                    )
+                    .child(
+                        header_button("new-folder", "＋フォルダー").on_click(cx.listener(
+                            |explorer, _, window, cx| {
+                                let dir = explorer.target_folder(cx);
+                                explorer.ask(Ask::NewFolder(dir), window, cx)
+                            },
+                        )),
+                    ),
             )
+            .when_some(prompt, |view, prompt| view.child(prompt))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(tree(&self.tree, move |ix, entry, _, _, _| {
+                div().flex_1().min_h_0().child(
+                    tree(&self.tree, move |ix, entry, _, _, _| {
                         let item = entry.item();
                         let mark = match (entry.is_folder(), entry.is_expanded()) {
                             (true, true) => "▾",
@@ -138,10 +409,15 @@ impl Render for Explorer {
                             .on_click(move |_, _, cx| {
                                 if !folder {
                                     let path = PathBuf::from(id.as_ref());
-                                    let _ = explorer.update(cx, |_, cx| cx.emit(OpenFile(path)));
+                                    let _ = explorer
+                                        .update(cx, |_, cx| cx.emit(ExplorerEvent::Open(path)));
                                 }
                             })
-                    })),
+                    })
+                    .context_menu(move |_, entry, menu, _, cx| {
+                        Self::menu(menu_explorer.clone(), entry, menu, cx)
+                    }),
+                ),
             )
     }
 }

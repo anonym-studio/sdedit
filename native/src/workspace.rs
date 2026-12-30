@@ -30,7 +30,7 @@ use sdedit_core::{
 use crate::color::Color;
 use crate::control::{Command, Handler};
 use crate::editor::EditorTab;
-use crate::explorer::{Explorer, OpenFile};
+use crate::explorer::{Explorer, ExplorerEvent, FileOp};
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
@@ -216,6 +216,8 @@ pub struct Workspace {
     tabs: Vec<Entity<TerminalTab>>,
     editors: Vec<Entity<EditorTab>>,
     explorer: Option<Entity<Explorer>>,
+    /// ごみ箱への移動。テストでは、利用者のごみ箱を使わないように差し替える。
+    trash: fn(&std::path::Path, &std::path::Path) -> Result<(), String>,
     sidebar: bool,
     /// フォルダーの監視。ウィンドウと一緒に止まる。
     watcher: Option<RecommendedWatcher>,
@@ -319,6 +321,7 @@ impl Workspace {
             tabs: Vec::new(),
             editors: Vec::new(),
             explorer: None,
+            trash: sdedit_core::files::move_to_trash,
             sidebar: true,
             watcher: None,
             focus: cx.focus_handle(),
@@ -1056,6 +1059,7 @@ mod tests {
     use super::*;
     use crate::backup::Backups;
     use crate::document::Stale;
+    use crate::explorer::Ask;
     use gpui::{TestAppContext, VisualTestContext};
     use gpui_kit::component::tree::TreeEvent;
     use std::time::{Duration, Instant};
@@ -1514,6 +1518,112 @@ mod tests {
         cx.dispatch_action(Save);
         cx.run_until_parked();
         assert_eq!(std::fs::read_to_string(&gone).unwrap(), "mine two");
+        assert!(backups.under(&root).is_empty());
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn explorer_operations_keep_open_files_with_their_paths(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let store = Store::new(data.path());
+        let backups = Backups::new(data.path());
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        cx.run_until_parked();
+        workspace.update(cx, |workspace, _| {
+            workspace.trash = sdedit_core::files::remove;
+        });
+        let run = |cx: &mut VisualTestContext, op: FileOp| {
+            workspace.update_in(cx, |workspace, window, cx| {
+                workspace.file_op(&op, window, cx)
+            });
+            cx.run_until_parked();
+        };
+        let open = |cx: &mut VisualTestContext| {
+            workspace.read_with(cx, |workspace, cx| {
+                workspace
+                    .editors
+                    .iter()
+                    .map(|tab| {
+                        let tab = tab.read(cx);
+                        let path = tab.document.path.strip_prefix(&root).unwrap();
+                        (path.to_string_lossy().into_owned(), tab.dirty)
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+
+        // Explorer の入力欄から、フォルダーを作る。
+        let explorer = workspace.read_with(cx, |w, _| w.explorer.clone().unwrap());
+        explorer.update_in(cx, |explorer, window, cx| {
+            explorer.ask(Ask::NewFolder(root.clone()), window, cx)
+        });
+        cx.run_until_parked();
+        cx.simulate_input("src");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(root.join("src").is_dir());
+
+        let create = |name: &str| FileOp::Create {
+            dir: root.join("src"),
+            name: name.into(),
+            folder: false,
+        };
+        run(cx, create("a.txt"));
+        assert_eq!(open(cx), [("src/a.txt".into(), false)]);
+        // 同じ名前や、区切りを含む名前は作らない。
+        for name in ["a.txt", "../out", "x/y"] {
+            run(cx, create(name));
+            assert!(cx.has_pending_prompt(), "{name}");
+            cx.simulate_prompt_answer("閉じる");
+            cx.run_until_parked();
+        }
+
+        // 開いて編集中のファイルは、名前の変更に追従し、退避も移る。
+        cx.simulate_input("mine");
+        run(
+            cx,
+            FileOp::Rename {
+                from: root.join("src"),
+                name: "lib".into(),
+            },
+        );
+        assert_eq!(open(cx), [("lib/a.txt".into(), true)]);
+        assert_eq!(backups.under(&root), [root.join("lib/a.txt")]);
+
+        run(cx, FileOp::Duplicate(root.join("lib/a.txt")));
+        assert_eq!(std::fs::read_dir(root.join("lib")).unwrap().count(), 2);
+        run(
+            cx,
+            FileOp::Paste {
+                from: root.join("lib/a.txt"),
+                dir: root.clone(),
+                cut: true,
+            },
+        );
+        assert_eq!(open(cx), [("a.txt".into(), true)]);
+        assert!(!root.join("lib/a.txt").exists());
+
+        // 未保存の変更があるファイルは、ごみ箱に移しても開いたまま残る。
+        run(cx, FileOp::Trash(root.join("a.txt")));
+        assert!(root.join("a.txt").exists());
+        cx.simulate_prompt_answer("移動する");
+        cx.run_until_parked();
+        assert!(!root.join("a.txt").exists());
+        assert_eq!(open(cx), [("a.txt".into(), true)]);
+        cx.dispatch_action(Save);
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "mine");
+        // 変更のないファイルは、一緒に閉じる。
+        run(cx, FileOp::Trash(root.join("a.txt")));
+        cx.simulate_prompt_answer("移動する");
+        cx.run_until_parked();
+        assert!(open(cx).is_empty());
         assert!(backups.under(&root).is_empty());
         pty.kill_all();
     }

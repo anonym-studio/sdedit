@@ -67,6 +67,11 @@ impl Document {
         }
     }
 
+    /// 名前の変更と移動に追従する。
+    pub fn retarget(&mut self, path: PathBuf) {
+        self.path = path;
+    }
+
     pub fn revision(&self) -> &str {
         &self.revision
     }

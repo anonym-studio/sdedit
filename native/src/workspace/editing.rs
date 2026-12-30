@@ -4,6 +4,8 @@ use super::*;
 
 use std::path::Path;
 
+use sdedit_core::files;
+
 use crate::backup::Backups;
 use crate::document::SaveError;
 
@@ -17,7 +19,10 @@ impl Workspace {
         cx.subscribe_in(
             &explorer,
             window,
-            |workspace, _, OpenFile(path), window, cx| workspace.open_file(path, None, window, cx),
+            |workspace, _, event: &ExplorerEvent, window, cx| match event {
+                ExplorerEvent::Open(path) => workspace.open_file(path, None, window, cx),
+                ExplorerEvent::Do(op) => workspace.file_op(op, window, cx),
+            },
         )
         .detach();
         self.explorer = Some(explorer);
@@ -148,14 +153,7 @@ impl Workspace {
                 let tab = match self.create_editor(&path, window, cx) {
                     Ok(tab) => tab,
                     Err(error) => {
-                        // 閉じるだけなので、答えは待たない。
-                        drop(window.prompt(
-                            PromptLevel::Warning,
-                            "ファイルを開けません",
-                            Some(&error),
-                            &["閉じる"],
-                            cx,
-                        ));
+                        report("ファイルを開けません", &error, window, cx);
                         return;
                     }
                 };
@@ -167,6 +165,135 @@ impl Workspace {
         };
         if let Some((line, column)) = position {
             tab.update(cx, |tab, cx| tab.go_to(line, column, window, cx));
+        }
+    }
+
+    /// Explorer の操作を実行し、開いているエディタを追従させる。
+    pub(super) fn file_op(&mut self, op: &FileOp, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.folder.clone() else {
+            return;
+        };
+        let result = match op {
+            FileOp::Create { dir, name, folder } => {
+                checked_name(name).and_then(|name| match folder {
+                    true => {
+                        files::create_directory(&root, &dir.join(name)).map(|()| Some(dir.clone()))
+                    }
+                    false => files::write(&root, &dir.join(name), "", None).map(|_| {
+                        self.open_file(&dir.join(name), None, window, cx);
+                        Some(dir.clone())
+                    }),
+                })
+            }
+            FileOp::Rename { from, name } => checked_name(name).and_then(|name| {
+                let to = from.with_file_name(name);
+                if to == *from {
+                    return Ok(None);
+                }
+                files::rename(&root, from, &to)?;
+                self.follow_move(from, &to, cx);
+                Ok(None)
+            }),
+            FileOp::Duplicate(path) => files::duplicate(&root, path).map(|_| None),
+            FileOp::Paste { from, dir, cut } => match (cut, from.file_name()) {
+                (true, Some(name)) => {
+                    let to = dir.join(name);
+                    if to == *from {
+                        Ok(None)
+                    } else {
+                        files::rename(&root, from, &to).map(|()| {
+                            self.follow_move(from, &to, cx);
+                            Some(dir.clone())
+                        })
+                    }
+                }
+                _ => files::copy_to_dir(&root, from, dir).map(|_| Some(dir.clone())),
+            },
+            FileOp::Trash(path) => {
+                self.confirm_trash(path.clone(), window, cx);
+                return;
+            }
+        };
+        match result {
+            Ok(expand) => {
+                if let Some(explorer) = &self.explorer {
+                    explorer.update(cx, |explorer, cx| match expand {
+                        Some(folder) => explorer.expand(&folder, cx),
+                        None => explorer.reload(cx),
+                    });
+                }
+            }
+            Err(error) => report("操作できません", &error, window, cx),
+        }
+    }
+
+    fn editors_under(&self, path: &Path, cx: &App) -> Vec<Entity<EditorTab>> {
+        self.editors
+            .iter()
+            .filter(|tab| tab.read(cx).document.path.starts_with(path))
+            .cloned()
+            .collect()
+    }
+
+    fn follow_move(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        for editor in self.editors_under(from, cx) {
+            let path = editor.read(cx).document.path.clone();
+            let moved = match path.strip_prefix(from) {
+                Ok(rest) if !rest.as_os_str().is_empty() => to.join(rest),
+                _ => to.to_path_buf(),
+            };
+            editor.update(cx, |editor, cx| editor.retarget(moved, cx));
+        }
+    }
+
+    /// 確認してから、ごみ箱に移動する。
+    fn confirm_trash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let unsaved = self
+            .editors_under(&path, cx)
+            .iter()
+            .any(|tab| tab.read(cx).dirty);
+        let detail = unsaved.then_some("未保存の変更があるファイルは、開いたまま残ります。");
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("「{name}」をごみ箱に移動しますか"),
+            detail,
+            &["移動する", "キャンセル"],
+            cx,
+        );
+        cx.spawn_in(window, async move |workspace, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = workspace.update_in(cx, |workspace, window, cx| {
+                workspace.trash_path(&path, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn trash_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.folder.clone() else {
+            return;
+        };
+        let open = self.editors_under(path, cx);
+        if let Err(error) = (self.trash)(&root, path) {
+            report("ごみ箱に移動できません", &error, window, cx);
+            return;
+        }
+        for editor in open {
+            // 変更のないタブは閉じ、変更のあるタブは削除されたものとして残す。
+            if editor.read(cx).dirty {
+                editor.update(cx, |editor, cx| editor.refresh(window, cx));
+            } else {
+                self.remove_editor(editor, window, cx);
+            }
+        }
+        if let Some(explorer) = &self.explorer {
+            explorer.update(cx, |explorer, cx| explorer.reload(cx));
         }
     }
 
@@ -313,4 +440,17 @@ impl Workspace {
         .detach();
         false
     }
+}
+
+/// 名前だけを受け付ける。ほかのフォルダーへの移動は、切り取りと貼り付けで行う。
+fn checked_name(name: &str) -> Result<&str, String> {
+    if name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+        return Err("名前に使えない文字が含まれています。".into());
+    }
+    Ok(name)
+}
+
+fn report(title: &str, detail: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+    // 閉じるだけなので、答えは待たない。
+    drop(window.prompt(PromptLevel::Warning, title, Some(detail), &["閉じる"], cx));
 }
