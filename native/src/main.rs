@@ -40,11 +40,12 @@ use sdedit_core::{
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
-    CloseTab, CloseWindow, MoveDown, MoveLeft, MoveRight, MoveUp, NavigateBack, NavigateForward,
-    NewTerminal, NewWindow, NextNotification, NextPane, NextTab, OpenFolder, OpenSettings,
-    PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, ReopenClosed, Save,
-    SearchFolder, ShowAgents, ShowExplorer, ShowGit, ShowTerminals, SplitDown, SplitLeft,
-    SplitRight, SplitUp, ToggleEnter, TogglePin, ToggleSidebar,
+    CloseGroup, CloseTab, CloseWindow, MoveDown, MoveLeft, MoveRight, MoveToNextGroup, MoveUp,
+    NavigateBack, NavigateForward, NewGroup, NewTerminal, NewWindow, NextGroup, NextNotification,
+    NextPane, NextTab, OpenFolder, OpenSettings, PreviousGroup, PreviousPane, PreviousTab,
+    QuickOpenFile, Quit, RenameGroup, RenameTerminal, ReopenClosed, Save, SearchFolder, ShowAgents,
+    ShowExplorer, ShowGit, ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter,
+    TogglePin, ToggleSidebar,
 };
 
 fn main() {
@@ -97,6 +98,8 @@ fn main() {
             KeyBinding::new("ctrl--", NavigateBack, None),
             KeyBinding::new("ctrl-shift--", NavigateForward, None),
             KeyBinding::new("cmd-shift-t", ReopenClosed, None),
+            KeyBinding::new("cmd-alt-left", PreviousGroup, None),
+            KeyBinding::new("cmd-alt-right", NextGroup, None),
             KeyBinding::new("alt-shift-left", MoveLeft, None),
             KeyBinding::new("alt-shift-right", MoveRight, None),
             KeyBinding::new("alt-shift-up", MoveUp, None),
@@ -195,6 +198,23 @@ pub fn set_menus(cx: &mut App) {
                     ToggleEnter,
                 ),
                 MenuItem::action(tr("Close Tab", "タブを閉じる"), CloseTab),
+            ],
+        ),
+        menu(
+            tr("Tab Groups", "タブグループ"),
+            vec![
+                MenuItem::action(tr("New Tab Group", "新しいタブグループ"), NewGroup),
+                MenuItem::action(
+                    tr("Rename Tab Group…", "タブグループ名を変更…"),
+                    RenameGroup,
+                ),
+                MenuItem::action(tr("Previous Tab Group", "前のタブグループ"), PreviousGroup),
+                MenuItem::action(tr("Next Tab Group", "次のタブグループ"), NextGroup),
+                MenuItem::action(
+                    tr("Move Tab to Next Group", "タブを次のグループへ移動"),
+                    MoveToNextGroup,
+                ),
+                MenuItem::action(tr("Close Tab Group", "タブグループを閉じる"), CloseGroup),
             ],
         ),
         menu(

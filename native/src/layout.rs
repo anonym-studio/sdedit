@@ -137,6 +137,28 @@ pub fn prune(state: &PanelState, keep: &dyn Fn(&str) -> bool) -> Option<PanelSta
     Some(next)
 }
 
+/// タブグループ1つ分の配置。
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct SavedGroup {
+    pub name: String,
+    pub state: DockAreaState,
+}
+
+/// フォルダー1つ分の配置。
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct SavedLayout {
+    pub groups: Vec<SavedGroup>,
+    pub active: usize,
+}
+
+/// グループがない版の保存内容も読む。
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Stored {
+    Grouped(SavedLayout),
+    Single(DockAreaState),
+}
+
 #[derive(Clone)]
 pub struct Store {
     path: PathBuf,
@@ -154,21 +176,33 @@ impl Store {
         self.path.parent().unwrap_or(Path::new("."))
     }
 
-    fn read(&self) -> BTreeMap<String, DockAreaState> {
+    fn read(&self) -> BTreeMap<String, Stored> {
         fs::read(&self.path)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
     }
 
-    pub fn load(&self, folder: &Path) -> Option<DockAreaState> {
-        self.read().remove(folder.to_string_lossy().as_ref())
+    pub fn load(&self, folder: &Path) -> Option<SavedLayout> {
+        match self.read().remove(folder.to_string_lossy().as_ref())? {
+            Stored::Grouped(layout) => Some(layout),
+            Stored::Single(state) => Some(SavedLayout {
+                groups: vec![SavedGroup {
+                    name: String::new(),
+                    state,
+                }],
+                active: 0,
+            }),
+        }
     }
 
     /// 書き込みの途中で終了しても壊れないように、別のファイルに書いてから置き換える。
-    pub fn save(&self, folder: &Path, state: &DockAreaState) -> io::Result<()> {
+    pub fn save(&self, folder: &Path, layout: &SavedLayout) -> io::Result<()> {
         let mut layouts = self.read();
-        layouts.insert(folder.to_string_lossy().into_owned(), state.clone());
+        layouts.insert(
+            folder.to_string_lossy().into_owned(),
+            Stored::Grouped(layout.clone()),
+        );
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -235,9 +269,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(&dir.path().join("data"));
         assert!(store.load(Path::new("/one")).is_none());
-        let state = |key: &str| DockAreaState {
-            center: terminal(key),
-            ..Default::default()
+        let state = |key: &str| SavedLayout {
+            groups: vec![SavedGroup {
+                name: "g".into(),
+                state: DockAreaState {
+                    center: terminal(key),
+                    ..Default::default()
+                },
+            }],
+            active: 0,
         };
         store.save(Path::new("/one"), &state("a")).unwrap();
         store.save(Path::new("/two"), &state("b")).unwrap();

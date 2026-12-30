@@ -6,14 +6,13 @@ use crate::trf;
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    actions, div, px, rgb, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    Global, PathPromptOptions, Pixels, PromptLevel, SharedString, Window,
+    actions, div, px, rgb, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, Global, PathPromptOptions, Pixels, PromptLevel, SharedString, Window,
 };
 use gpui_kit::component::dock::{
     register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockPlacement, DockSkin,
@@ -42,6 +41,7 @@ use crate::git_panel::GitPanel;
 use crate::git_view::GitView;
 use crate::history::{History, Location};
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
+use crate::layout::{SavedGroup, SavedLayout};
 use crate::quick_open::QuickOpen;
 use crate::search_view::SearchView;
 use crate::settings::AgentSetting;
@@ -49,11 +49,14 @@ use crate::settings_view::SettingsView;
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
 use crate::terminal_list::{ListEvent, Row, TerminalList};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use tab_groups::TabGroup;
 
 mod chrome;
 mod editing;
 mod searching;
 mod source_control;
+mod tab_groups;
 mod tools;
 
 const SIDEBAR_WIDTH: f32 = 240.;
@@ -69,6 +72,12 @@ actions!(
         OpenSettings,
         ShowTerminals,
         ShowAgents,
+        NewGroup,
+        NextGroup,
+        PreviousGroup,
+        MoveToNextGroup,
+        RenameGroup,
+        CloseGroup,
         NewWindow,
         OpenFolder,
         CloseWindow,
@@ -302,7 +311,10 @@ pub struct Workspace {
     folder: Option<PathBuf>,
     pty: PtyManager,
     area: Entity<DockArea>,
-    _skin: Rc<DockSkin>,
+    /// タブグループ。`area` は表示中のグループのドック。
+    sets: Vec<TabGroup>,
+    set: usize,
+    renaming: Option<(usize, Entity<InputState>)>,
     tabs: Vec<Entity<TerminalTab>>,
     editors: Vec<Entity<EditorTab>>,
     explorer: Option<Entity<Explorer>>,
@@ -341,7 +353,7 @@ pub struct Workspace {
     started: Instant,
     store: Option<Store>,
     /// 最後に保存した配置。変わった時だけ書き込む。
-    saved: Option<DockAreaState>,
+    saved: Option<SavedLayout>,
 }
 
 impl Workspace {
@@ -352,9 +364,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (area, skin) = DockSkin::dock_area("workspace", None, window, cx);
-        skin.set_panel_style(PanelStyle::TabBar, cx);
-        area.update(cx, |area, cx| area.set_center_emptiable(true, window, cx));
+        let first_group = tab_groups::new_group(&[], window, cx);
+        let area = first_group.area.clone();
         let folder = folder.map(|folder| canonicalize(&folder).unwrap_or(folder));
         let control: Arc<TerminalControl> = Arc::default();
         let (commands, received) = async_channel::unbounded();
@@ -442,7 +453,9 @@ impl Workspace {
             folder,
             pty,
             area,
-            _skin: skin,
+            sets: vec![first_group],
+            set: 0,
+            renaming: None,
             tabs: Vec::new(),
             editors: Vec::new(),
             explorer: None,
@@ -750,18 +763,41 @@ impl Workspace {
         let (Some(store), Some(folder)) = (&self.store, self.folder.clone()) else {
             return false;
         };
-        let Some(mut state) = store.load(&folder) else {
+        let Some(saved) = store.load(&folder) else {
             return false;
         };
+        for (index, group) in saved.groups.into_iter().enumerate() {
+            if index > 0 {
+                let added = tab_groups::new_group(&self.sets, window, cx);
+                self.sets.push(added);
+            }
+            if !group.name.is_empty() {
+                self.sets[index].name = group.name;
+            }
+            self.restore_group(index, group.state, &folder, window, cx);
+        }
+        let active = saved.active.min(self.sets.len() - 1);
+        self.show_group(active, window, cx);
+        !self.tabs.is_empty() || !self.editors.is_empty()
+    }
+
+    fn restore_group(
+        &mut self,
+        index: usize,
+        mut state: DockAreaState,
+        folder: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut panels = HashMap::new();
         for saved in layout::panels(&state.center) {
             match saved {
                 Saved::Terminal(saved) => {
                     // 消えたフォルダーや、ワークスペースの外は、ルートで開く。
-                    let cwd = if saved.cwd.starts_with(&folder) && saved.cwd.is_dir() {
+                    let cwd = if saved.cwd.starts_with(folder) && saved.cwd.is_dir() {
                         saved.cwd.clone()
                     } else {
-                        folder.clone()
+                        folder.to_path_buf()
                     };
                     let id = generate_session_id();
                     let launch = PtyLaunch::DefaultShell;
@@ -786,7 +822,7 @@ impl Workspace {
             }
         }
         let Some(center) = layout::prune(&state.center, &|key| panels.contains_key(key)) else {
-            return false;
+            return;
         };
         state.center = center;
         cx.set_global(Restoring(panels));
@@ -798,28 +834,35 @@ impl Workspace {
                     .expect("every panel in the pruned layout was prepared")
             });
         }
-        let loaded = self
+        let loaded = self.sets[index]
             .area
             .update(cx, |area, cx| area.load(state, window, cx));
         if let Err(error) = loaded {
             eprintln!("restore the layout: {error}");
         }
-        if let Some((panels, active)) = self.groups(cx).first() {
-            self.focus_panel(panels[*active], window, cx);
-        }
-        !self.tabs.is_empty() || !self.editors.is_empty()
     }
 
+    /// 配置が変わっていれば保存する。
     fn save(&mut self, cx: &mut Context<Self>) {
         let (Some(store), Some(folder)) = (&self.store, &self.folder) else {
             return;
         };
-        let state = self.area.read(cx).dump(cx);
-        if self.saved.as_ref() == Some(&state) {
+        let layout = SavedLayout {
+            groups: self
+                .sets
+                .iter()
+                .map(|group| SavedGroup {
+                    name: group.name.clone(),
+                    state: group.area.read(cx).dump(cx),
+                })
+                .collect(),
+            active: self.set,
+        };
+        if self.saved.as_ref() == Some(&layout) {
             return;
         }
-        match store.save(folder, &state) {
-            Ok(()) => self.saved = Some(state),
+        match store.save(folder, &layout) {
+            Ok(()) => self.saved = Some(layout),
             Err(error) => eprintln!("save the layout: {error}"),
         }
     }
@@ -1279,6 +1322,11 @@ impl Workspace {
     }
 
     fn focus_panel(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.group_of(panel, cx).filter(|index| *index != self.set) {
+            self.set = index;
+            self.area = self.sets[index].area.clone();
+            cx.notify();
+        }
         self.area
             .update(cx, |area, cx| area.select_panel(panel, window, cx));
         let found = self
@@ -1380,7 +1428,7 @@ impl Workspace {
     fn remove(&mut self, tab: Entity<TerminalTab>, window: &mut Window, cx: &mut Context<Self>) {
         self.control.remove_session(&tab.read(cx).id);
         self.tabs.retain(|held| *held != tab);
-        self.area
+        self.area_of(PanelId::from(tab.entity_id()), cx)
             .update(cx, |area, cx| area.remove_panel(tab, window, cx));
         self.focus_remaining(window, cx);
     }
@@ -1463,6 +1511,24 @@ impl Render for Workspace {
                 cx.listener(|this, _: &ReopenClosed, window, cx| this.reopen_closed(window, cx)),
             )
             .on_action(cx.listener(|this, _: &TogglePin, window, cx| this.toggle_pin(window, cx)))
+            .on_action(cx.listener(|this, _: &NewGroup, window, cx| this.add_group(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &NextGroup, window, cx| this.step_group(true, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &PreviousGroup, window, cx| {
+                    this.step_group(false, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &MoveToNextGroup, window, cx| {
+                this.move_to_next_group(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RenameGroup, window, cx| {
+                this.start_group_rename(this.set, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CloseGroup, window, cx| {
+                this.close_group(this.set, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ShowAgents, window, cx| this.open_agents(window, cx)))
             .on_action(cx.listener(|this, _: &ShowTerminals, window, cx| {
                 this.open_terminal_list(window, cx)
@@ -1545,6 +1611,7 @@ impl Render for Workspace {
         let sidebar = self.explorer.clone().filter(|_| self.sidebar);
         let quick_open = self.quick_open.as_ref().map(|(panel, _)| panel.clone());
         let title = self.title_bar(cx);
+        let group_bar = self.group_bar(cx);
         let status = crate::settings::get(cx)
             .show_status_bar
             .then(|| self.status_bar(window, cx));
@@ -1579,6 +1646,7 @@ impl Render for Workspace {
                             .flex()
                             .flex_col()
                             .when(self.folder.is_some(), |column| column.child(self.toolbar()))
+                            .children(group_bar)
                             .child(main),
                     ),
             )
@@ -1948,7 +2016,7 @@ mod tests {
 
         // 配置には、開いていたファイルも残る。
         workspace.update(cx, |workspace, cx| workspace.save(cx));
-        let saved = layout::panels(&store.load(&root).unwrap().center);
+        let saved = layout::panels(&store.load(&root).unwrap().groups[0].state.center);
         assert!(saved
             .iter()
             .any(|panel| matches!(panel, Saved::Editor(editor) if editor.path == path)));
@@ -2862,6 +2930,86 @@ mod tests {
         cx.dispatch_action(ReopenClosed);
         cx.run_until_parked();
         assert_eq!(open(cx).len(), 2);
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn keeps_terminals_in_tab_groups_and_restores_them(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let store = Store::new(data.path());
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(
+                Some(root.clone()),
+                pty.clone(),
+                Some(store.clone()),
+                window,
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        let state = |cx: &mut VisualTestContext| {
+            (
+                workspace.read_with(cx, |w, _| (w.sets.len(), w.set)),
+                sizes(&workspace, cx),
+            )
+        };
+        cx.dispatch_action(NewTerminal);
+        cx.dispatch_action(NewGroup);
+        cx.run_until_parked();
+        assert_eq!(state(cx), ((2, 1), vec![]));
+        cx.dispatch_action(NewTerminal);
+        cx.run_until_parked();
+        cx.dispatch_action(PreviousGroup);
+        cx.run_until_parked();
+        assert_eq!(state(cx), ((2, 0), vec![2]));
+        // 今の端末を、次のグループへ移す。
+        cx.dispatch_action(MoveToNextGroup);
+        cx.run_until_parked();
+        assert_eq!(state(cx), ((2, 1), vec![2]));
+        cx.dispatch_action(RenameGroup);
+        cx.run_until_parked();
+        workspace.update_in(cx, |w, window, cx| {
+            w.finish_group_rename(1, "build", window, cx);
+            w.save(cx);
+        });
+        cx.run_until_parked();
+        let saved = store.load(&root).unwrap();
+        assert_eq!((saved.groups[1].name.as_str(), saved.active), ("build", 1));
+        // 隠れたグループの端末へ移ると、そのグループを表示する。
+        let hidden = workspace.read_with(cx, |w, cx| {
+            let tab = w
+                .tabs
+                .iter()
+                .find(|tab| w.group_of(PanelId::from(tab.entity_id()), cx) == Some(0));
+            PanelId::from(tab.unwrap().entity_id())
+        });
+        workspace.update_in(cx, |w, window, cx| w.focus_panel(hidden, window, cx));
+        cx.run_until_parked();
+        assert_eq!(state(cx), ((2, 0), vec![1]));
+        pty.kill_all();
+
+        let pty = PtyManager::default();
+        let (second, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(second.read_with(cx, |w, _| w.sets.len()), 2);
+        assert_eq!(second.read_with(cx, |w, _| w.sets[1].name.clone()), "build");
+        assert_eq!(second.read_with(cx, |w, _| w.tabs.len()), 3);
+        second.update_in(cx, |w, window, cx| w.close_group(1, window, cx));
+        cx.run_until_parked();
+        if cx.has_pending_prompt() {
+            cx.simulate_prompt_answer("グループを閉じる");
+            cx.run_until_parked();
+        }
+        assert_eq!(
+            second.read_with(cx, |w, _| (w.sets.len(), w.tabs.len())),
+            (1, 1)
+        );
         pty.kill_all();
     }
 }

@@ -571,7 +571,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.editors.retain(|held| *held != editor);
-        self.area
+        self.area_of(PanelId::from(editor.entity_id()), cx)
             .update(cx, |area, cx| area.remove_panel(editor, window, cx));
         self.focus_remaining(window, cx);
     }

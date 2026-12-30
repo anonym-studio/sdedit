@@ -40,7 +40,7 @@ impl Workspace {
                 }),
             });
         }
-        if self.node_of(id, cx).is_none() {
+        if self.group_of(id, cx).is_none() {
             let (node, split) = self.editor_place(window, cx);
             let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(view));
             self.insert(panel, id, node, split, window, cx);
@@ -76,7 +76,7 @@ impl Workspace {
             AGENTS => self.agents = None,
             _ => {}
         }
-        self.area
+        self.area_of(id, cx)
             .update(cx, |area, cx| (tool.remove)(area, window, cx));
         self.focus_remaining(window, cx);
         true
