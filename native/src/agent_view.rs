@@ -156,6 +156,7 @@ impl Render for SendDialog {
 pub enum CommentsEvent {
     Open(usize),
     Delete(usize),
+    Edit(usize),
     SendUnsent,
 }
 
@@ -244,6 +245,11 @@ impl Render for CommentsView {
                             .on_click(
                                 cx.listener(move |_, _, _, cx| cx.emit(CommentsEvent::Open(index))),
                             ),
+                    )
+                    .child(
+                        button(("edit-comment", index), tr("Edit", "編集")).on_click(
+                            cx.listener(move |_, _, _, cx| cx.emit(CommentsEvent::Edit(index))),
+                        ),
                     )
                     .child(
                         button(("delete-comment", index), tr("Delete", "削除")).on_click(

@@ -187,6 +187,7 @@ impl Workspace {
         self.editors.push(tab.clone());
         self.load_base(tab, cx);
         self.connect_language(tab, window, cx);
+        self.mark_comments(cx);
     }
 
     /// Explorer の1回のクリックは仮開き、2回目で固定する。

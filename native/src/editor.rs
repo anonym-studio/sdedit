@@ -61,6 +61,8 @@ pub struct EditorTab {
     marks: LineDecorationCollection,
     depths: TextDecorationCollection,
     sides: RangeDecorationCollection,
+    /// コメントのある行（0始まり）。
+    commented: Vec<usize>,
     backups: Option<Backups>,
     /// 退避していない変更がある。
     pending: bool,
@@ -146,7 +148,10 @@ impl EditorTab {
         let (marks, depths, sides) = state.update(cx, |state, cx| {
             state.lsp_mut().completion_provider = Some(Rc::new(crate::words::Words));
             (
-                state.create_line_decorations_collection(Rc::new(Marks::default()), cx),
+                state.create_line_decorations_collection(
+                    Rc::new(Marks(Default::default(), Default::default())),
+                    cx,
+                ),
                 state.create_decorations_collection(Vec::new(), cx),
                 state.create_range_decorations_collection(Vec::new(), cx),
             )
@@ -173,6 +178,7 @@ impl EditorTab {
                 marks,
                 depths,
                 sides,
+                commented: Vec::new(),
                 backups,
                 pending: false,
                 error: None,
@@ -215,6 +221,14 @@ impl EditorTab {
         }
     }
 
+    pub fn set_commented(&mut self, rows: Vec<usize>, cx: &mut Context<Self>) {
+        if self.commented != rows {
+            self.commented = rows;
+            self.mark(cx);
+            cx.notify();
+        }
+    }
+
     /// 変更と競合の位置を読み直して、行の印を更新する。
     fn mark(&mut self, cx: &mut Context<Self>) {
         let text = self.text(cx);
@@ -224,7 +238,7 @@ impl EditorTab {
             .as_ref()
             .map(|base| changes::hunks(base, &text))
             .unwrap_or_default();
-        let marks = Marks(Rc::new(self.hunks.clone()));
+        let marks = Marks(Rc::new(self.hunks.clone()), Rc::new(self.commented.clone()));
         self.marks.set_provider(Rc::new(marks), cx);
         // 深さで3色を繰り返す。
         let depths = crate::brackets::brackets(&text, self.language)
@@ -578,17 +592,19 @@ fn duplicate_lines(text: &str, range: std::ops::Range<usize>) -> (String, u32) {
 }
 
 /// 行番号の横の、変更の印。
-#[derive(Default)]
-struct Marks(Rc<Vec<Hunk>>);
+/// 変更の印と、コメントのある行の印。
+struct Marks(Rc<Vec<Hunk>>, Rc<Vec<usize>>);
 
 impl LineDecorationProvider for Marks {
     fn line_decorations(&self, rows: std::ops::Range<usize>, _: &App) -> Vec<LineDecoration> {
         rows.filter_map(|row| {
-            let hunk = self.0.iter().find(|hunk| hunk.covers(row))?;
-            let color = match hunk.change {
-                Change::Added => theme::added_mark(),
-                Change::Modified => theme::modified_mark(),
-                Change::Deleted => theme::danger(),
+            let hunk = self.0.iter().find(|hunk| hunk.covers(row));
+            let color = match hunk.map(|hunk| hunk.change) {
+                Some(Change::Added) => theme::added_mark(),
+                Some(Change::Modified) => theme::modified_mark(),
+                Some(Change::Deleted) => theme::danger(),
+                None if self.1.contains(&row) => theme::accent(),
+                None => return None,
             };
             Some(
                 LineDecoration::new(row)

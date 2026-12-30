@@ -31,9 +31,39 @@ impl Workspace {
             (editor.document.path.clone(), row + 1, text)
         };
         let relative_path = self.relative(&path);
+        let placeholder = trf!("Comment on line {line}", "{line}行目へのコメント");
+        self.prompt_comment(
+            placeholder,
+            String::new(),
+            window,
+            cx,
+            move |workspace, body, window, cx| {
+                let comment = Comment {
+                    relative_path: relative_path.clone(),
+                    line,
+                    text: text.clone(),
+                    body,
+                    sent: false,
+                };
+                workspace.change_comments(|list| list.push(comment), window, cx);
+                workspace.show_comments(window, cx);
+            },
+        );
+    }
+
+    /// 1行の入力欄を出し、Enter で確定する。空の場合は何もしない。
+    fn prompt_comment(
+        &mut self,
+        placeholder: String,
+        body: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(trf!("Comment on line {line}", "{line}行目へのコメント"))
+                .placeholder(placeholder)
+                .default_value(body)
         });
         cx.subscribe_in(
             &input,
@@ -43,15 +73,7 @@ impl Workspace {
                     let body = input.read(cx).value().to_string();
                     workspace.line_prompt = None;
                     if !body.trim().is_empty() {
-                        let comment = Comment {
-                            relative_path: relative_path.clone(),
-                            line,
-                            text: text.clone(),
-                            body,
-                            sent: false,
-                        };
-                        workspace.change_comments(|list| list.push(comment), window, cx);
-                        workspace.show_comments(window, cx);
+                        done(workspace, body, window, cx);
                     }
                     cx.notify();
                 }
@@ -66,6 +88,23 @@ impl Workspace {
         input.update(cx, |input, cx| input.focus(window, cx));
         self.line_prompt = Some(input);
         cx.notify();
+    }
+
+    /// コメントのある行を、開いているエディタの行番号の横に示す。
+    pub(super) fn mark_comments(&mut self, cx: &mut Context<Self>) {
+        let comments = self
+            .comment_store()
+            .map_or_else(Vec::new, |store| store.load());
+        for editor in self.editors.clone() {
+            let path = editor.read(cx).document.path.clone();
+            let relative = self.relative(&path);
+            let rows = comments
+                .iter()
+                .filter(|comment| comment.relative_path == relative)
+                .filter_map(|comment| (comment.line as usize).checked_sub(1))
+                .collect();
+            editor.update(cx, |editor, cx| editor.set_commented(rows, cx));
+        }
     }
 
     fn change_comments(
@@ -93,6 +132,7 @@ impl Workspace {
                 cx.notify();
             });
         }
+        self.mark_comments(cx);
     }
 
     pub(super) fn show_comments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -125,6 +165,30 @@ impl Workspace {
                                 lsp_types::Position::new(comment.line.saturating_sub(1), 0);
                             let path = root.join(&comment.relative_path);
                             workspace.open_position(&path, position, window, cx);
+                        }
+                        CommentsEvent::Edit(index) => {
+                            let Some(old) = comments.get(*index).cloned() else {
+                                return;
+                            };
+                            let placeholder = tr("Comment", "コメント").to_owned();
+                            workspace.prompt_comment(
+                                placeholder,
+                                old.body.clone(),
+                                window,
+                                cx,
+                                move |workspace, body, window, cx| {
+                                    workspace.change_comments(
+                                        |list| {
+                                            for comment in list.iter_mut().filter(|c| **c == old) {
+                                                comment.body = body.clone();
+                                                comment.sent = false;
+                                            }
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            );
                         }
                         CommentsEvent::Delete(index) => {
                             let Some(gone) = comments.get(*index).cloned() else {
