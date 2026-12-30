@@ -64,11 +64,8 @@ impl Workspace {
                 cx.subscribe_in(
                     &view,
                     window,
-                    |workspace, _, event: &SearchEvent, window, cx| match event {
-                        SearchEvent::Open(path, line, column) => {
-                            workspace.open_file(path, Some((*line, *column)), window, cx)
-                        }
-                        SearchEvent::Close => workspace.show_explorer(window, cx),
+                    |workspace, _, SearchEvent::Open(path, line, column), window, cx| {
+                        workspace.open_file(path, Some((*line, *column)), window, cx)
                     },
                 )
                 .detach();
@@ -77,14 +74,14 @@ impl Workspace {
             }
         };
         self.sidebar = true;
-        self.searching = true;
+        self.side = Side::Search;
         view.update(cx, |view, cx| view.focus(window, cx));
         cx.notify();
     }
 
     pub(super) fn show_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar = true;
-        self.searching = false;
+        self.side = Side::Explorer;
         window.focus(&self.focus, cx);
         self.focus_remaining(window, cx);
     }

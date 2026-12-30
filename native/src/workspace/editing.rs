@@ -28,17 +28,19 @@ impl Workspace {
         self.explorer = Some(explorer);
         let (sender, changes) = async_channel::unbounded();
         self.watcher = file_watcher::watch_workspace(&root, move |notice| {
-            if let Notice::Files(change) = notice {
-                let _ = sender.send_blocking(change);
-            }
+            let _ = sender.send_blocking(notice);
         })
         .map_err(|error| eprintln!("watch the folder: {error}"))
         .ok();
         cx.spawn_in(window, async move |workspace, cx| {
-            while let Ok(change) = changes.recv().await {
-                let all = change.kind == "rescan";
-                let applied = workspace.update_in(cx, |workspace, window, cx| {
-                    workspace.files_changed(&change.paths, all, window, cx)
+            while let Ok(notice) = changes.recv().await {
+                let applied = workspace.update_in(cx, |workspace, window, cx| match notice {
+                    Notice::Files(change) => {
+                        let all = change.kind == "rescan";
+                        workspace.files_changed(&change.paths, all, window, cx)
+                    }
+                    // インデックスやブランチが変わった。
+                    Notice::Git(_) => workspace.refresh_git(cx),
                 });
                 if applied.is_err() {
                     break;
@@ -59,6 +61,7 @@ impl Workspace {
         if let Some(root) = &self.folder {
             files::invalidate_index(root);
         }
+        self.refresh_git(cx);
         for editor in self.editors.clone() {
             // 上のフォルダーの移動と削除も含める。
             let path = editor.read(cx).document.path.clone();
@@ -68,6 +71,12 @@ impl Workspace {
         }
         if let Some(explorer) = &self.explorer {
             explorer.update(cx, |explorer, cx| explorer.reload(cx));
+        }
+    }
+
+    pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        if let Some(git) = &self.git {
+            git.update(cx, |git, cx| git.refresh(cx));
         }
     }
 
@@ -143,20 +152,7 @@ impl Workspace {
                 tab
             }
             None => {
-                let current = self.current(window, cx);
-                let editor = current.filter(|id| self.editor(*id).is_some()).or_else(|| {
-                    self.editors
-                        .first()
-                        .map(|tab| PanelId::from(tab.entity_id()))
-                });
-                let terminal = self.tabs.first().map(|tab| PanelId::from(tab.entity_id()));
-                let (target, split) = match editor {
-                    Some(editor) => (self.node_of(editor, cx), None),
-                    None => (
-                        terminal.and_then(|id| self.node_of(id, cx)),
-                        Some(Placement::Left),
-                    ),
-                };
+                let (target, split) = self.editor_place(window, cx);
                 let tab = match self.create_editor(&path, window, cx) {
                     Ok(tab) => tab,
                     Err(error) => {

@@ -10,7 +10,6 @@ use sdedit_core::search::{self, SearchMatch};
 #[derive(Debug)]
 pub enum SearchEvent {
     Open(PathBuf, u32, u32),
-    Close,
 }
 
 #[derive(Clone, Copy)]
@@ -199,23 +198,7 @@ impl Render for SearchView {
             .flex_col()
             .gap_1()
             .text_size(px(12.))
-            .child(
-                div()
-                    .px_2()
-                    .pt_1()
-                    .flex()
-                    .justify_between()
-                    .text_color(rgb(0x999999))
-                    .child("検索")
-                    .child(
-                        div()
-                            .id("close-search")
-                            .px_1()
-                            .child("Explorer に戻る")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Close))),
-                    ),
-            )
-            .child(div().px_2().child(Input::new(&self.query)))
+            .child(div().px_2().pt_1().child(Input::new(&self.query)))
             .child(
                 div()
                     .px_2()

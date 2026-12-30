@@ -29,8 +29,10 @@ use sdedit_core::{
 
 use crate::color::Color;
 use crate::control::{Command, Handler};
+use crate::diff_view::DiffView;
 use crate::editor::EditorTab;
 use crate::explorer::{Explorer, ExplorerEvent, FileOp};
+use crate::git_view::GitView;
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::quick_open::QuickOpen;
 use crate::search_view::SearchView;
@@ -39,6 +41,7 @@ use crate::terminal::{Signal, TerminalEvent, TerminalView};
 
 mod editing;
 mod searching;
+mod source_control;
 
 const SIDEBAR_WIDTH: f32 = 240.;
 /// 前面のプロセスを調べる間隔。
@@ -56,6 +59,7 @@ actions!(
         QuickOpenFile,
         SearchFolder,
         ShowExplorer,
+        ShowGit,
         SplitRight,
         SplitDown,
         CloseTab,
@@ -72,6 +76,14 @@ actions!(
         PreviousTab
     ]
 );
+
+/// サイドバーに出している内容。
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Side {
+    Explorer,
+    Search,
+    Git,
+}
 
 /// 配置を読み込む間、用意した端末をドックに渡すための置き場。
 #[derive(Default)]
@@ -223,8 +235,9 @@ pub struct Workspace {
     editors: Vec<Entity<EditorTab>>,
     explorer: Option<Entity<Explorer>>,
     search: Option<Entity<SearchView>>,
-    /// サイドバーに検索を出している。
-    searching: bool,
+    git: Option<Entity<GitView>>,
+    diff: Option<Entity<DiffView>>,
+    side: Side,
     /// 表示中のクイックオープンと、閉じた時に戻すフォーカス。
     quick_open: Option<(Entity<QuickOpen>, Option<FocusHandle>)>,
     /// 最近開いたファイル（新しい順）。起動している間だけ持つ。
@@ -335,7 +348,9 @@ impl Workspace {
             editors: Vec::new(),
             explorer: None,
             search: None,
-            searching: false,
+            git: None,
+            diff: None,
+            side: Side::Explorer,
             quick_open: None,
             recent: Vec::new(),
             trash: sdedit_core::files::move_to_trash,
@@ -839,7 +854,11 @@ impl Workspace {
             let handle = Focusable::focus_handle(tab.read(cx), cx);
             (PanelId::from(tab.entity_id()), handle)
         });
-        terminals.chain(editors).collect()
+        let diff = self.diff.iter().map(|tab| {
+            let handle = Focusable::focus_handle(tab.read(cx), cx);
+            (PanelId::from(tab.entity_id()), handle)
+        });
+        terminals.chain(editors).chain(diff).collect()
     }
 
     /// フォーカスのある端末かエディタ。
@@ -930,6 +949,14 @@ impl Workspace {
         let Some(current) = self.current(window, cx) else {
             return;
         };
+        if self
+            .diff
+            .as_ref()
+            .is_some_and(|diff| PanelId::from(diff.entity_id()) == current)
+        {
+            self.close_diff(window, cx);
+            return;
+        }
         if let Some(editor) = self.editor(current) {
             self.close_editor(editor, window, cx);
             return;
@@ -1013,6 +1040,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &ShowGit, window, cx| this.show_git(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
                 this.sidebar = !this.sidebar;
                 cx.notify();
@@ -1053,7 +1081,7 @@ impl Render for Workspace {
             .bg(rgb(0x1f2329))
             .text_color(rgb(0xc9d1d9));
         let main = div().flex_1().min_w_0().h_full();
-        let main = if !self.tabs.is_empty() || !self.editors.is_empty() {
+        let main = if !self.tabs.is_empty() || !self.editors.is_empty() || self.diff.is_some() {
             main.child(self.area.clone())
         } else {
             let hint = if self.folder.is_some() {
@@ -1063,11 +1091,34 @@ impl Render for Workspace {
             };
             main.flex().items_center().justify_center().child(hint)
         };
-        let sidebar: Option<gpui::AnyView> = match (&self.search, self.searching) {
-            (Some(search), true) => Some(search.clone().into()),
-            _ => self.explorer.clone().map(Into::into),
+        let sidebar: Option<gpui::AnyView> = match self.side {
+            Side::Explorer => self.explorer.clone().map(Into::into),
+            Side::Search => self.search.clone().map(Into::into),
+            Side::Git => self.git.clone().map(Into::into),
         }
         .filter(|_| self.sidebar);
+        let side = self.side;
+        let switch = |of: Side, label: &'static str, action: fn() -> Box<dyn gpui::Action>| {
+            div()
+                .id(label)
+                .px_2()
+                .py_1()
+                .text_size(px(12.))
+                .text_color(rgb(if side == of { 0xffffff } else { 0x8b949e }))
+                .when(side == of, |tab| {
+                    tab.border_b_1().border_color(rgb(0x58a6ff))
+                })
+                .child(label)
+                .on_click(move |_, window, cx| window.dispatch_action(action(), cx))
+        };
+        let switches = div()
+            .flex()
+            .flex_none()
+            .child(switch(Side::Explorer, "ファイル", || {
+                Box::new(ShowExplorer)
+            }))
+            .child(switch(Side::Search, "検索", || Box::new(SearchFolder)))
+            .child(switch(Side::Git, "Git", || Box::new(ShowGit)));
         let quick_open = self.quick_open.as_ref().map(|(panel, _)| panel.clone());
         base.flex()
             .relative()
@@ -1079,7 +1130,10 @@ impl Render for Workspace {
                         .flex_none()
                         .border_r_1()
                         .border_color(rgb(0x333333))
-                        .child(view),
+                        .flex()
+                        .flex_col()
+                        .child(switches)
+                        .child(div().flex_1().min_h_0().child(view)),
                 )
             })
             .child(main)
@@ -1113,10 +1167,13 @@ impl Render for Workspace {
 mod tests {
     use super::*;
     use crate::backup::Backups;
+    use crate::diff::Kind;
     use crate::document::Stale;
     use crate::explorer::Ask;
+    use crate::git_view::GitEvent;
     use gpui::{TestAppContext, VisualTestContext};
     use gpui_kit::component::tree::TreeEvent;
+    use sdedit_core::trusted_folders;
     use std::time::{Duration, Instant};
 
     /// 利用者のシェルの設定を読まない。起動が遅くなり、途中で終了させると設定側のロックが残る。
@@ -1771,7 +1828,118 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(cursor(cx), ("alpha.rs".into(), 1, 2));
         cx.dispatch_action(ShowExplorer);
-        assert!(!workspace.read_with(cx, |w, _| w.searching));
+        assert!(workspace.read_with(cx, |w, _| w.side == Side::Explorer));
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn lists_changes_and_shows_diffs_only_in_a_trusted_folder(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let git = |args: &[&str]| {
+            let done = std::process::Command::new("git")
+                .current_dir(&root)
+                .args([
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                ])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(done.status.success(), "{args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("a.txt"), "one\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-q", "-m", "first"]);
+        std::fs::write(root.join("a.txt"), "two\n").unwrap();
+        std::fs::write(root.join("new.txt"), "new\n").unwrap();
+        let store = Store::new(data.path());
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(ShowGit);
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.git.clone().unwrap());
+        // 信頼するまで、状態を読まない。
+        assert!(view.read_with(cx, |view, _| !view.trusted && view.status.is_none()));
+        view.update_in(cx, |view, window, cx| view.ask_trust(window, cx));
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("キャンセル");
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |view, _| view.status.is_none()));
+        view.update_in(cx, |view, window, cx| view.ask_trust(window, cx));
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("信頼する");
+        cx.run_until_parked();
+        assert!(trusted_folders::is_trusted(data.path(), &root));
+        let names = |cx: &mut VisualTestContext, staged| {
+            view.read_with(cx, |view, _| {
+                view.changes(staged)
+                    .into_iter()
+                    .map(|(mark, target)| format!("{mark} {}", target.relative))
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(names(cx, false), ["M a.txt", "? new.txt"]);
+        assert!(names(cx, true).is_empty());
+
+        // 差分を開き、別のファイルでは同じタブを使う。
+        let open = |cx: &mut VisualTestContext, index: usize| {
+            view.update(cx, |view, cx| {
+                let target = view.changes(false)[index].1.clone();
+                cx.emit(GitEvent::Show(target));
+            });
+            cx.run_until_parked();
+        };
+        let shown = |cx: &mut VisualTestContext| {
+            let diff = workspace.read_with(cx, |w, _| w.diff.clone().unwrap());
+            diff.read_with(cx, |diff, _| {
+                diff.diff
+                    .lines
+                    .iter()
+                    .filter(|line| line.kind != Kind::Hunk && line.kind != Kind::Note)
+                    .map(|line| (line.kind, line.text.clone()))
+                    .collect::<Vec<_>>()
+            })
+        };
+        open(cx, 0);
+        assert_eq!(
+            shown(cx),
+            [(Kind::Removed, "one".into()), (Kind::Added, "two".into())]
+        );
+        let first = workspace.read_with(cx, |w, _| w.diff.as_ref().unwrap().entity_id());
+        open(cx, 1);
+        assert_eq!(shown(cx), [(Kind::Added, "new".into())]);
+        assert_eq!(
+            workspace.read_with(cx, |w, _| w.diff.as_ref().unwrap().entity_id()),
+            first
+        );
+
+        // ステージした状態を、読み直す。
+        git(&["add", "new.txt"]);
+        workspace.update(cx, |workspace, cx| workspace.refresh_git(cx));
+        cx.run_until_parked();
+        assert_eq!(names(cx, true), ["A new.txt"]);
+
+        cx.dispatch_action(CloseTab);
+        cx.run_until_parked();
+        assert!(workspace.read_with(cx, |w, _| w.diff.is_none()));
+
+        // 取り消すと、一覧と差分を消す。
+        open(cx, 0);
+        view.update(cx, |view, cx| view.revoke(cx));
+        cx.run_until_parked();
+        assert!(!trusted_folders::is_trusted(data.path(), &root));
+        assert!(view.read_with(cx, |view, _| view.status.is_none()));
+        assert!(workspace.read_with(cx, |w, _| w.diff.is_none()));
         pty.kill_all();
     }
 }

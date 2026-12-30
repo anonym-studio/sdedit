@@ -30,20 +30,20 @@ const CLEANUP_WAIT: Duration = Duration::from_secs(5);
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitFileStatus {
-    path: PathBuf,
-    relative_path: String,
-    index: char,
-    worktree: char,
+    pub path: PathBuf,
+    pub relative_path: String,
+    pub index: char,
+    pub worktree: char,
 }
 
 #[derive(Serialize)]
 pub struct GitStatus {
-    branch: Option<String>,
+    pub branch: Option<String>,
     /// ブランチにいない場合（デタッチ状態）の、短いコミット名
-    commit: Option<String>,
+    pub commit: Option<String>,
     /// 途中の操作。`merge`、`rebase`、`cherry-pick`、`revert`
-    operation: Option<&'static str>,
-    files: Vec<GitFileStatus>,
+    pub operation: Option<&'static str>,
+    pub files: Vec<GitFileStatus>,
 }
 
 fn git(root: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output, String> {
