@@ -8,6 +8,10 @@ use sdedit_core::files;
 
 use crate::backup::Backups;
 use crate::document::SaveError;
+use gpui_kit::component::input::InputEvent;
+
+/// 入力が止まってから自動保存するまで（今の版と同じ）。
+const AUTO_SAVE_DELAY: Duration = Duration::from_millis(1500);
 
 impl Workspace {
     /// フォルダーの一覧を作り、監視を始める。
@@ -124,6 +128,7 @@ impl Workspace {
         // ステータスバーの行と列を更新する。
         let state = tab.read(cx).state.clone();
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        self.auto_save(&tab, window, cx);
         // タブの帯はドックが描くため、ドックにも描き直しを伝える。
         cx.observe(&tab, |workspace, _, cx| {
             workspace.area.update(cx, |_, cx| cx.notify())
@@ -311,6 +316,43 @@ impl Workspace {
         }
     }
 
+    /// 設定に応じて、入力が止まった後か、フォーカスが外れた時に保存する。
+    fn auto_save(&mut self, tab: &Entity<EditorTab>, window: &mut Window, cx: &mut Context<Self>) {
+        let state = tab.read(cx).state.clone();
+        let editor = tab.downgrade();
+        let mut typed = 0u64;
+        let generation = std::rc::Rc::new(std::cell::Cell::new(typed));
+        cx.subscribe_in(
+            &state,
+            window,
+            move |_, _, event: &InputEvent, window, cx| {
+                let mode = crate::settings::get(cx).editor_auto_save;
+                let delay = match event {
+                    InputEvent::Change if mode == "afterDelay" => AUTO_SAVE_DELAY,
+                    InputEvent::Blur if mode == "onFocusChange" => Duration::ZERO,
+                    _ => return,
+                };
+                typed += 1;
+                generation.set(typed);
+                let (editor, generation, at) = (editor.clone(), generation.clone(), typed);
+                cx.spawn_in(window, async move |_, cx| {
+                    cx.background_executor().timer(delay).await;
+                    if generation.get() != at {
+                        return;
+                    }
+                    let _ = editor.update_in(cx, |editor, window, cx| {
+                        if editor.can_auto_save() {
+                            editor.tidy(window, cx);
+                            let _ = editor.save(false, cx);
+                        }
+                    });
+                })
+                .detach();
+            },
+        )
+        .detach();
+    }
+
     /// 保存する。ディスクが変わっていれば、上書きを確認する。`then_close` は保存の後に閉じる。
     fn save_editor(
         &mut self,
@@ -319,7 +361,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match editor.update(cx, |editor, cx| editor.save(false, cx)) {
+        match editor.update(cx, |editor, cx| {
+            editor.tidy(window, cx);
+            editor.save(false, cx)
+        }) {
             Ok(()) if then_close => self.remove_editor(editor, window, cx),
             Ok(()) | Err(SaveError::Failed(_)) => {}
             Err(SaveError::Conflict) => {

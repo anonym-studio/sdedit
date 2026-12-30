@@ -153,6 +153,25 @@ impl Document {
     }
 }
 
+/// 保存の前の整形（行末の空白の削除、最終行の改行）。改行の種類は保つ。
+pub fn tidy(text: &str, trim: bool, final_newline: bool) -> String {
+    let mut next = if trim {
+        text.split('\n')
+            .map(|line| match line.strip_suffix('\r') {
+                Some(line) => format!("{}\r", line.trim_end_matches([' ', '\t'])),
+                None => line.trim_end_matches([' ', '\t']).to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        text.to_owned()
+    };
+    if final_newline && !next.is_empty() && !next.ends_with('\n') {
+        next.push_str(if next.contains("\r\n") { "\r\n" } else { "\n" });
+    }
+    next
+}
+
 /// 色分けに使う言語の名前。拡張子で決め、なければ shebang を見る。
 pub fn language(path: &Path, content: &str) -> &'static str {
     let name = path
@@ -219,6 +238,14 @@ fn shebang(content: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tidies_line_ends_and_the_final_newline() {
+        assert_eq!(tidy("a  \r\nb\t", true, true), "a\r\nb\r\n");
+        assert_eq!(tidy("a  \n\n", true, false), "a\n\n");
+        assert_eq!(tidy("", true, true), "");
+        assert_eq!(tidy("a ", false, false), "a ");
+    }
     use std::fs;
 
     fn fixture(content: &str) -> (tempfile::TempDir, Document) {

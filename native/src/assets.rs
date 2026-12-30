@@ -68,6 +68,7 @@ mod tests {
             IconName::PanelLeft,
             IconName::PanelsTopLeft,
             IconName::Search,
+            IconName::Settings2,
             IconName::SquareTerminal,
             IconName::X,
         ] {

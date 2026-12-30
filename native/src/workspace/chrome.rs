@@ -202,6 +202,14 @@ impl Workspace {
                     }),
             )
             .child(tool("zoom", IconName::Maximize2, "", false, ToggleZoom))
+            .child(div().flex_1())
+            .child(tool(
+                "settings",
+                IconName::Settings2,
+                "",
+                self.settings_tab.is_some(),
+                OpenSettings,
+            ))
     }
 
     pub(super) fn status_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {

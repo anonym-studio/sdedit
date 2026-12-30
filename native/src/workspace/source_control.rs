@@ -110,6 +110,11 @@ impl Workspace {
                     .map(|tab| PanelId::from(tab.entity_id())),
             )
             .chain(self.search.iter().map(|tab| PanelId::from(tab.entity_id())))
+            .chain(
+                self.settings_tab
+                    .iter()
+                    .map(|tab| PanelId::from(tab.entity_id())),
+            )
             .collect();
         let current = self.current(window, cx).filter(|id| held.contains(id));
         match current.or_else(|| held.first().copied()) {

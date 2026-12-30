@@ -13,9 +13,12 @@ mod editor;
 mod explorer;
 mod git_panel;
 mod git_view;
+mod i18n;
 mod layout;
 mod quick_open;
 mod search_view;
+mod settings;
+mod settings_view;
 mod startup;
 mod status;
 mod terminal;
@@ -33,9 +36,9 @@ use sdedit_core::pty_manager::PtyManager;
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
     CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
-    NextTab, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, Save, SearchFolder,
-    ShowExplorer, ShowGit, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, ToggleSidebar,
-    Workspace,
+    NextTab, OpenSettings, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, Save,
+    SearchFolder, ShowExplorer, ShowGit, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter,
+    ToggleSidebar, Workspace,
 };
 
 fn main() {
@@ -47,6 +50,7 @@ fn main() {
     let app = gpui_kit::application().with_assets(assets::AppAssets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
+        settings::init(startup::data_dir(), cx);
         // 今の版の初期値に合わせる。テーマの設定は未実装。
         Theme::change(ThemeMode::Dark, None, cx);
         theme::apply(cx);
@@ -54,6 +58,7 @@ fn main() {
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-,", OpenSettings, None),
             KeyBinding::new("cmd-s", Save, None),
             KeyBinding::new("cmd-w", CloseTab, None),
             KeyBinding::new("cmd-b", ToggleSidebar, None),
@@ -89,7 +94,14 @@ fn main() {
             disabled: false,
         };
         cx.set_menus(vec![
-            menu("sdedit", vec![MenuItem::action("Quit sdedit", Quit)]),
+            menu(
+                "sdedit",
+                vec![
+                    MenuItem::action("Settings…", OpenSettings),
+                    MenuItem::separator(),
+                    MenuItem::action("Quit sdedit", Quit),
+                ],
+            ),
             menu(
                 "ファイル",
                 vec![

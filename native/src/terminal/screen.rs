@@ -88,6 +88,10 @@ impl Screen {
     }
 
     /// 出力を反映し、PTY に返すバイト列を受け取る。
+    pub fn set_scrollback(&mut self, lines: usize) {
+        let _ = self.terminal.set_scrollback_max_lines(Some(lines));
+    }
+
     pub fn feed(&mut self, data: &[u8]) -> Vec<u8> {
         self.terminal.vt_write(data);
         self.terminal

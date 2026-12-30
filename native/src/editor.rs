@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gpui::prelude::*;
 use gpui::{
-    div, relative, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window,
+    div, px, relative, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window,
 };
 use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent, PanelState},
@@ -15,6 +15,13 @@ use gpui_kit::component::{
 use crate::backup::{Backups, Draft};
 use crate::document::{self, Document, SaveError, Stale, Update};
 use crate::layout::{SavedEditor, EDITOR_PANEL};
+
+pub struct Summary {
+    pub line: u32,
+    pub column: u32,
+    pub newline: &'static str,
+    pub language: &'static str,
+}
 
 pub struct EditorTab {
     /// 配置と対応させるためのID。
@@ -64,11 +71,16 @@ impl EditorTab {
         };
         let dirty = document.dirty(&text);
         let language = document::language(&document.path, &text);
+        let settings = crate::settings::get(cx);
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language)
                 .line_number(true)
                 .folding(true)
+                .searchable(true)
+                .soft_wrap(settings.editor_word_wrap)
+                .indent_guides(settings.editor_indent_guides)
+                .show_whitespaces(settings.editor_render_whitespace)
                 .default_value(text)
         });
         Ok(cx.new(|cx| {
@@ -168,6 +180,40 @@ impl EditorTab {
     }
 
     /// 保存する。競合は呼び出し側で確認する。
+    /// 設定の変更を反映する。
+    pub fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = crate::settings::get(cx);
+        self.state.update(cx, |state, cx| {
+            state.set_soft_wrap(settings.editor_word_wrap, window, cx);
+            state.set_indent_guides(settings.editor_indent_guides, window, cx);
+            state.set_show_whitespaces(settings.editor_render_whitespace, window, cx);
+        });
+        cx.notify();
+    }
+
+    /// 保存の前の整形を、エディタの内容に反映する。
+    pub fn tidy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = crate::settings::get(cx);
+        let text = self.text(cx);
+        let next = document::tidy(
+            &text,
+            settings.editor_trim_trailing_whitespace,
+            settings.editor_insert_final_newline,
+        );
+        if next != text && !self.document.read_only {
+            self.state.update(cx, |state, cx| {
+                let position = state.cursor_position();
+                state.replace_all(next, window, cx);
+                state.set_cursor_position(position, window, cx);
+            });
+        }
+    }
+
+    /// 自動保存できる状態。競合と削除は、利用者が決める。
+    pub fn can_auto_save(&self) -> bool {
+        self.dirty && self.document.stale.is_none() && !self.document.read_only
+    }
+
     pub fn save(&mut self, overwrite: bool, cx: &mut Context<Self>) -> Result<(), SaveError> {
         let text = self.text(cx);
         let result = self.document.save(&text, overwrite);
@@ -215,24 +261,6 @@ fn characters(row: &str, utf16: u32) -> u32 {
         .count() as u32
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn counts_characters_up_to_a_utf16_column() {
-        assert_eq!(super::characters("abc", 2), 2);
-        assert_eq!(super::characters("😀ab", 3), 2);
-        assert_eq!(super::characters("日本", 1), 1);
-        assert_eq!(super::characters("a", 9), 1);
-    }
-}
-
-pub struct Summary {
-    pub line: u32,
-    pub column: u32,
-    pub newline: &'static str,
-    pub language: &'static str,
-}
-
 impl EventEmitter<PanelEvent> for EditorTab {}
 
 impl Focusable for EditorTab {
@@ -242,7 +270,9 @@ impl Focusable for EditorTab {
 }
 
 impl Render for EditorTab {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let settings = crate::settings::get(cx);
+        let family = settings.editor_font_family.clone();
         let notice = self.error.clone().or_else(|| match self.document.stale {
             Some(Stale::Changed) => {
                 Some("ディスクの内容が変わりました。保存すると、上書きの確認が出ます。".into())
@@ -268,11 +298,16 @@ impl Render for EditorTab {
                 )
             })
             .child(
-                div().flex_1().min_h_0().child(
-                    Editor::new(&self.state)
-                        .disabled(self.document.read_only)
-                        .h(relative(1.)),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .text_size(px(settings.editor_font_size as f32))
+                    .when(!family.is_empty(), |view| view.font_family(family))
+                    .child(
+                        Editor::new(&self.state)
+                            .disabled(self.document.read_only)
+                            .h(relative(1.)),
+                    ),
             )
     }
 }
@@ -306,5 +341,16 @@ impl Panel for EditorTab {
             title.push_str(" ●");
         }
         title
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn counts_characters_up_to_a_utf16_column() {
+        assert_eq!(super::characters("abc", 2), 2);
+        assert_eq!(super::characters("😀ab", 3), 2);
+        assert_eq!(super::characters("日本", 1), 1);
+        assert_eq!(super::characters("a", 9), 1);
     }
 }

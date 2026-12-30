@@ -35,9 +35,6 @@ use crate::workspace::{CloseTab, RenameTerminal, SplitDown, SplitRight, ToggleEn
 
 const FONT: &str = "Menlo";
 // 今の版の端末の初期値（14px、スクロールバック1000行）に合わせる。設定は未実装。
-const FONT_SIZE: f32 = 14.;
-const SCROLLBACK: usize = 1000;
-const LINE_HEIGHT: f32 = 17.;
 
 actions!(terminal, [Copy, Paste, SelectAll, Find]);
 
@@ -77,6 +74,8 @@ pub struct TerminalView {
     rename: Option<String>,
     /// ドラッグ中の始点。
     anchor: Option<select::Anchor>,
+    /// 設定の文字。
+    face: Face,
     /// 右クリックのメニューの位置。
     menu: Option<Point<Pixels>>,
     /// 検索中の状態。開いている間は、入力した文字が検索語になる。
@@ -96,7 +95,10 @@ impl TerminalView {
         cx: &mut Context<Workspace>,
     ) -> Result<Entity<Self>, String> {
         let grid = (80, 24);
-        let screen = Screen::new(grid.0, grid.1, SCROLLBACK).map_err(|e| e.to_string())?;
+        let settings = crate::settings::get(cx);
+        let face = Face::new(&settings);
+        let screen =
+            Screen::new(grid.0, grid.1, settings.scrollback as usize).map_err(|e| e.to_string())?;
 
         let render_state = RenderState::new().map_err(|e| e.to_string())?;
         let rows = RowIterator::new().map_err(|e| e.to_string())?;
@@ -132,6 +134,7 @@ impl TerminalView {
             details: String::new(),
             cwd,
             rename: None,
+            face,
             anchor: None,
             menu: None,
             find: None,
@@ -148,6 +151,15 @@ impl TerminalView {
             .detach();
         });
         Ok(view)
+    }
+
+    /// 設定の変更を反映する。
+    pub fn apply(&mut self, settings: &crate::settings::Settings, cx: &mut Context<Self>) {
+        self.face = Face::new(settings);
+        self.screen.set_scrollback(settings.scrollback as usize);
+        // 次の描画で、セルの大きさから行と列を決め直す。
+        self.grid = (0, 0);
+        cx.notify();
     }
 
     fn receive(&mut self, event: PtyEvent, cx: &mut Context<Self>) {
@@ -337,7 +349,7 @@ impl TerminalView {
     /// 画面の位置を、表示中の (列, 行) にする。
     fn cell_at(&self, position: Point<Pixels>) -> select::Cell {
         let x = ((position.x - self.bounds.origin.x) / self.cell_width).max(0.);
-        let y = ((position.y - self.bounds.origin.y) / px(LINE_HEIGHT)).max(0.);
+        let y = ((position.y - self.bounds.origin.y) / px(self.face.line)).max(0.);
         (
             (x as u16).min(self.grid.0 - 1),
             (y as u32).min(u32::from(self.grid.1) - 1),
@@ -518,7 +530,7 @@ impl TerminalView {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let lines = event.delta.pixel_delta(px(LINE_HEIGHT)).y / px(LINE_HEIGHT);
+        let lines = event.delta.pixel_delta(px(self.face.line)).y / px(self.face.line);
         let lines = if lines.abs() < 1. {
             lines.signum() as isize * isize::from(lines != 0.)
         } else {
@@ -558,10 +570,18 @@ impl TerminalView {
     }
 
     fn fit(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let line = shape(window, "M", base_font(), gpui::white(), None, None);
+        let line = shape(
+            window,
+            "M",
+            &self.face,
+            self.face.font(),
+            gpui::white(),
+            None,
+            None,
+        );
         self.cell_width = line.width;
         let cols = ((bounds.size.width / self.cell_width) as u16).max(2);
-        let rows = ((bounds.size.height / px(LINE_HEIGHT)) as u16).max(2);
+        let rows = ((bounds.size.height / px(self.face.line)) as u16).max(2);
         self.bounds = bounds;
         if (cols, rows) != self.grid {
             self.grid = (cols, rows);
@@ -569,7 +589,7 @@ impl TerminalView {
                 cols,
                 rows,
                 f32::from(self.cell_width) as u32,
-                LINE_HEIGHT as u32,
+                self.face.line as u32,
             );
             let _ = self.pty.resize(&self.id, cols, rows);
         }
@@ -614,7 +634,7 @@ impl TerminalView {
                     window.paint_quad(fill(
                         Bounds::new(
                             point(origin.x + cell_width * f32::from(x), y),
-                            size(cell_width * width, px(LINE_HEIGHT)),
+                            size(cell_width * width, px(self.face.line)),
                         ),
                         bg,
                     ));
@@ -632,7 +652,7 @@ impl TerminalView {
                 // 全角と、複数の符号でできた文字は、位置がずれないように単独で描く。
                 let single = wide == CellWide::Wide || graphemes.len() > 1;
                 if single || (!run.text.is_empty() && run.attributes != attributes) {
-                    run.paint(origin.x, y, cell_width, window, cx);
+                    run.paint(origin.x, y, cell_width, &self.face, window, cx);
                 }
                 if run.text.is_empty() {
                     if blank {
@@ -647,18 +667,18 @@ impl TerminalView {
                     run.text.extend(graphemes.iter());
                 }
                 if single {
-                    run.paint_free(origin.x, y, cell_width, window, cx);
+                    run.paint_free(origin.x, y, cell_width, &self.face, window, cx);
                 }
             }
-            run.paint(origin.x, y, cell_width, window, cx);
-            y += px(LINE_HEIGHT);
+            run.paint(origin.x, y, cell_width, &self.face, window, cx);
+            y += px(self.face.line);
         }
 
         if let Some((row, link)) = link {
             let (first, last) = link.cols;
             let at = point(
                 origin.x + cell_width * f32::from(first),
-                origin.y + px(LINE_HEIGHT) * (row as f32 + 1.) - px(2.),
+                origin.y + px(self.face.line) * (row as f32 + 1.) - px(2.),
             );
             let width = cell_width * f32::from(last - first + 1);
             window.paint_quad(fill(
@@ -670,7 +690,7 @@ impl TerminalView {
         if let Some(CursorViewport { x, y, .. }) = snapshot.cursor_viewport()? {
             let at = point(
                 origin.x + cell_width * f32::from(x),
-                origin.y + px(LINE_HEIGHT) * f32::from(y),
+                origin.y + px(self.face.line) * f32::from(y),
             );
             self.cursor = at;
             if snapshot.cursor_visible()? && self.marked.is_empty() {
@@ -678,7 +698,10 @@ impl TerminalView {
                 let width = if focused { cell_width } else { px(2.) };
                 let mut cursor = color(colors.cursor.unwrap_or(colors.foreground));
                 cursor.a = 0.5;
-                window.paint_quad(fill(Bounds::new(at, size(width, px(LINE_HEIGHT))), cursor));
+                window.paint_quad(fill(
+                    Bounds::new(at, size(width, px(self.face.line))),
+                    cursor,
+                ));
             }
         }
         if !self.marked.is_empty() {
@@ -686,7 +709,8 @@ impl TerminalView {
             let line = shape(
                 window,
                 &self.marked,
-                base_font(),
+                &self.face,
+                self.face.font(),
                 color(colors.foreground),
                 Some(UnderlineStyle {
                     thickness: px(1.),
@@ -696,12 +720,12 @@ impl TerminalView {
                 None,
             );
             window.paint_quad(fill(
-                Bounds::new(self.cursor, size(line.width, px(LINE_HEIGHT))),
+                Bounds::new(self.cursor, size(line.width, px(self.face.line))),
                 color(colors.background),
             ));
             let _ = line.paint(
                 self.cursor,
-                px(LINE_HEIGHT),
+                px(self.face.line),
                 TextAlign::Left,
                 None,
                 window,
@@ -742,8 +766,16 @@ struct Run {
 
 impl Run {
     /// 半角の並びを、セルの幅にそろえて描く。
-    fn paint(&mut self, x: Pixels, y: Pixels, cell: Pixels, window: &mut Window, cx: &mut App) {
-        self.draw(x, y, cell, Some(cell), window, cx);
+    fn paint(
+        &mut self,
+        x: Pixels,
+        y: Pixels,
+        cell: Pixels,
+        face: &Face,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.draw(x, y, cell, Some(cell), face, window, cx);
     }
 
     /// 全角などを、フォントの幅のまま描く。
@@ -752,25 +784,28 @@ impl Run {
         x: Pixels,
         y: Pixels,
         cell: Pixels,
+        face: &Face,
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.draw(x, y, cell, None, window, cx);
+        self.draw(x, y, cell, None, face, window, cx);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw(
         &mut self,
         x: Pixels,
         y: Pixels,
         cell: Pixels,
         force_width: Option<Pixels>,
+        style: &Face,
         window: &mut Window,
         cx: &mut App,
     ) {
         if self.text.is_empty() {
             return;
         }
-        let mut face = base_font();
+        let mut face = style.font();
         if self.attributes.bold {
             face.weight = FontWeight::BOLD;
         }
@@ -786,10 +821,10 @@ impl Run {
             color: None,
             wavy: false,
         });
-        let line = shape(window, &self.text, face, fg, underline, force_width);
+        let line = shape(window, &self.text, style, face, fg, underline, force_width);
         let _ = line.paint(
             point(x + cell * f32::from(self.start), y),
-            px(LINE_HEIGHT),
+            px(style.line),
             TextAlign::Left,
             None,
             window,
@@ -799,8 +834,32 @@ impl Run {
     }
 }
 
-fn base_font() -> Font {
-    font(FONT)
+/// 端末の文字。
+#[derive(Clone)]
+struct Face {
+    family: SharedString,
+    size: f32,
+    line: f32,
+}
+
+impl Face {
+    fn new(settings: &crate::settings::Settings) -> Self {
+        let family = settings.terminal_font_family.clone();
+        let size = settings.font_size as f32;
+        Self {
+            family: if family.is_empty() {
+                FONT.into()
+            } else {
+                family.into()
+            },
+            size,
+            line: (size * 1.21).round(),
+        }
+    }
+
+    fn font(&self) -> Font {
+        font(self.family.clone())
+    }
 }
 
 fn color(value: Rgb) -> Hsla {
@@ -810,6 +869,7 @@ fn color(value: Rgb) -> Hsla {
 fn shape(
     window: &mut Window,
     text: &str,
+    style: &Face,
     face: Font,
     fg: Hsla,
     underline: Option<UnderlineStyle>,
@@ -826,7 +886,7 @@ fn shape(
     };
     window
         .text_system()
-        .shape_line(text, px(FONT_SIZE), &[run], force_width)
+        .shape_line(text, px(style.size), &[run], force_width)
 }
 
 impl EntityInputHandler for TerminalView {
@@ -902,7 +962,7 @@ impl EntityInputHandler for TerminalView {
         // IME の候補の位置。
         Some(Bounds::new(
             self.cursor,
-            size(self.cell_width, px(LINE_HEIGHT)),
+            size(self.cell_width, px(self.face.line)),
         ))
     }
 

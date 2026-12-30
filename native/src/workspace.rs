@@ -38,6 +38,7 @@ use crate::git_view::GitView;
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::quick_open::QuickOpen;
 use crate::search_view::SearchView;
+use crate::settings_view::SettingsView;
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
 
@@ -56,6 +57,7 @@ actions!(
     terminal,
     [
         NewTerminal,
+        OpenSettings,
         Quit,
         Save,
         ToggleSidebar,
@@ -237,6 +239,7 @@ pub struct Workspace {
     /// 「Git の変更」のタブと、その中の差分。
     git_panel: Option<Entity<GitPanel>>,
     diff: Option<Entity<DiffView>>,
+    settings_tab: Option<Entity<SettingsView>>,
     /// 表示中のクイックオープンと、閉じた時に戻すフォーカス。
     quick_open: Option<(Entity<QuickOpen>, Option<FocusHandle>)>,
     /// 最近開いたファイル（新しい順）。起動している間だけ持つ。
@@ -350,6 +353,7 @@ impl Workspace {
             git: None,
             git_panel: None,
             diff: None,
+            settings_tab: None,
             quick_open: None,
             recent: Vec::new(),
             trash: sdedit_core::files::move_to_trash,
@@ -363,6 +367,10 @@ impl Workspace {
             saved: None,
         };
         window.focus(&workspace.focus, cx);
+        workspace
+            .control
+            .set_enabled(crate::settings::get(cx).terminal_control_enabled);
+        crate::settings::observe(cx, window, Workspace::apply_settings).detach();
         workspace.watch_folder(window, cx);
         let restored = workspace.restore(window, cx);
         workspace.reopen_drafts(window, cx);
@@ -381,6 +389,35 @@ impl Workspace {
                 .unwrap_or(true)
         });
         workspace
+    }
+
+    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self
+            .settings_tab
+            .get_or_insert_with(|| cx.new(|cx| SettingsView::new(window, cx)))
+            .clone();
+        let id = PanelId::from(view.entity_id());
+        if self.node_of(id, cx).is_none() {
+            let (node, split) = self.editor_place(window, cx);
+            let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(view));
+            self.insert(panel, id, node, split, window, cx);
+        } else {
+            self.focus_panel(id, window, cx);
+        }
+    }
+
+    /// 設定の変更を、開いている画面に反映する。
+    fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = crate::settings::get(cx);
+        self.control.set_enabled(settings.terminal_control_enabled);
+        for tab in self.tabs.clone() {
+            let view = tab.read(cx).view.clone();
+            view.update(cx, |view, cx| view.apply(&settings, cx));
+        }
+        for editor in self.editors.clone() {
+            editor.update(cx, |editor, cx| editor.apply(window, cx));
+        }
+        cx.notify();
     }
 
     /// 保存した配置があれば、端末を開き直して並べる。
@@ -536,7 +573,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<TerminalTab>> {
-        let socket = self.server.as_ref().map(ControlServer::socket_path);
+        let settings = crate::settings::get(cx);
+        let launch = match launch {
+            PtyLaunch::DefaultShell if !settings.shell_path.is_empty() => {
+                PtyLaunch::Shell(settings.shell_path.clone())
+            }
+            other => other,
+        };
+        let socket = self
+            .server
+            .as_ref()
+            .filter(|_| settings.terminal_control_enabled)
+            .map(ControlServer::socket_path);
         let pty = self.pty.clone();
         let view = TerminalView::new(id.clone(), pty, &cwd, launch, socket, window, cx)
             .map_err(|error| eprintln!("start a terminal: {error}"))
@@ -861,7 +909,16 @@ impl Workspace {
             let handle = Focusable::focus_handle(tab.read(cx), cx);
             (PanelId::from(tab.entity_id()), handle)
         });
-        terminals.chain(editors).chain(git).chain(search).collect()
+        let settings = self.settings_tab.iter().map(|tab| {
+            let handle = Focusable::focus_handle(tab.read(cx), cx);
+            (PanelId::from(tab.entity_id()), handle)
+        });
+        terminals
+            .chain(editors)
+            .chain(git)
+            .chain(search)
+            .chain(settings)
+            .collect()
     }
 
     /// フォーカスのある端末かエディタ。
@@ -968,6 +1025,18 @@ impl Workspace {
             self.close_search(window, cx);
             return;
         }
+        if self
+            .settings_tab
+            .as_ref()
+            .is_some_and(|tab| PanelId::from(tab.entity_id()) == current)
+        {
+            if let Some(view) = self.settings_tab.take() {
+                self.area
+                    .update(cx, |area, cx| area.remove_panel(view, window, cx));
+                self.focus_remaining(window, cx);
+            }
+            return;
+        }
         if let Some(editor) = self.editor(current) {
             self.close_editor(editor, window, cx);
             return;
@@ -1058,6 +1127,9 @@ impl Render for Workspace {
                 cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ShowGit, window, cx| this.show_git(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
                 this.sidebar = !this.sidebar;
                 cx.notify();
@@ -1103,6 +1175,7 @@ impl Render for Workspace {
             || !self.editors.is_empty()
             || self.git_panel.is_some()
             || self.search.is_some()
+            || self.settings_tab.is_some()
         {
             main.child(self.area.clone())
         } else {
@@ -1133,7 +1206,9 @@ impl Render for Workspace {
         let sidebar = self.explorer.clone().filter(|_| self.sidebar);
         let quick_open = self.quick_open.as_ref().map(|(panel, _)| panel.clone());
         let title = self.title_bar(cx);
-        let status = self.status_bar(window, cx);
+        let status = crate::settings::get(cx)
+            .show_status_bar
+            .then(|| self.status_bar(window, cx));
         base.flex()
             .flex_col()
             .relative()
@@ -1168,7 +1243,7 @@ impl Render for Workspace {
                             .child(main),
                     ),
             )
-            .child(status)
+            .children(status)
             .when_some(quick_open, |base, panel| {
                 base.child(
                     div()
@@ -2262,6 +2337,55 @@ mod tests {
         assert!(workspace.read_with(cx, |w, _| !w.sidebar));
         press(cx, "new-terminal");
         assert_eq!(workspace.read_with(cx, |w, _| w.tabs.len()), 2);
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn applies_settings_to_saving_and_new_terminals(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| {
+            crate::settings::update(cx, |settings| {
+                settings.editor_trim_trailing_whitespace = true;
+                settings.editor_insert_final_newline = true;
+                settings.editor_auto_save = "afterDelay".into();
+            })
+        });
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let path = root.join("note.txt");
+        std::fs::write(&path, "\n").unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_file(&path, None, window, cx)
+            })
+        });
+        cx.run_until_parked();
+        cx.simulate_input("two  ");
+        // 入力が止まるまでは保存しない。
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "\n");
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two\n");
+
+        // 設定のタブを開いて閉じる。
+        cx.dispatch_action(OpenSettings);
+        cx.run_until_parked();
+        assert!(workspace.read_with(cx, |w, _| w.settings_tab.is_some()));
+        cx.dispatch_action(CloseTab);
+        cx.run_until_parked();
+        assert!(workspace.read_with(cx, |w, _| w.settings_tab.is_none()));
+
+        // `wsctl` を無効にすると、待ち受けも拒否する。
+        cx.update(|_, cx| {
+            crate::settings::update(cx, |settings| settings.terminal_control_enabled = false)
+        });
+        cx.run_until_parked();
+        assert!(!workspace.read_with(cx, |w, _| w.control.is_enabled()));
         pty.kill_all();
     }
 }
