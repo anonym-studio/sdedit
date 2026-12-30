@@ -91,6 +91,29 @@ fn with_hooks(settings: &str, template: &str) -> Result<(String, usize), String>
     Ok((text, added))
 }
 
+/// 変わった行。並びと字下げをそろえてから比べる。
+fn changes(before: &str, after: &str) -> Vec<String> {
+    let tidy = |text: &str| {
+        let value = serde_json::from_str::<serde_json::Value>(text).ok();
+        value
+            .and_then(|value| serde_json::to_string_pretty(&value).ok())
+            .map(|text| text + "\n")
+            .unwrap_or_default()
+    };
+    let (before, after) = (tidy(before), tidy(after));
+    similar::TextDiff::from_lines(&before, &after)
+        .iter_all_changes()
+        .filter_map(|change| {
+            let mark = match change.tag() {
+                similar::ChangeTag::Insert => '+',
+                similar::ChangeTag::Delete => '-',
+                similar::ChangeTag::Equal => return None,
+            };
+            Some(format!("{mark} {}", change.value().trim_end()))
+        })
+        .collect()
+}
+
 type Agent = fn(&mut Settings) -> &mut AgentSetting;
 
 pub struct AgentsView {
@@ -99,6 +122,8 @@ pub struct AgentsView {
     /// 使用量の今の値。ウィンドウが更新する。
     snapshot: serde_json::Value,
     pub message: String,
+    /// 直前にまとめた設定で、変わった行。
+    changed: Vec<String>,
     focus: FocusHandle,
 }
 
@@ -116,6 +141,7 @@ impl AgentsView {
             home,
             snapshot: serde_json::Value::Null,
             message: String::new(),
+            changed: Vec::new(),
             focus: cx.focus_handle(),
         }
     }
@@ -135,6 +161,7 @@ impl AgentsView {
             .unwrap_or_default();
         match usage::with_status_line(&existing) {
             Ok(merged) => {
+                self.changed = changes(&existing, &merged);
                 cx.write_to_clipboard(ClipboardItem::new_string(merged));
                 self.message = tr(
                     "Copied the merged settings. Save them to ~/.claude/settings.json.",
@@ -158,6 +185,7 @@ impl AgentsView {
                 self.message = tr("The hooks are already there.", "フックは追加済みです。").into();
             }
             Ok((merged, added)) => {
+                self.changed = changes(&existing, &merged);
                 cx.write_to_clipboard(ClipboardItem::new_string(merged));
                 self.message = trf!(
                     "Added {added} hooks and copied. Save it to {target}.",
@@ -387,6 +415,17 @@ impl Render for AgentsView {
                         .child(self.message.clone()),
                 )
             })
+            .children(self.changed.iter().map(|line| {
+                div()
+                    .font_family("Menlo")
+                    .text_size(px(11.))
+                    .whitespace_nowrap()
+                    .bg(rgb(match line.starts_with('+') {
+                        true => theme::diff_added(),
+                        false => theme::diff_removed(),
+                    }))
+                    .child(line.clone())
+            }))
             .child(Self::heading(tr("USAGE", "使用量")))
             .children(usage_rows)
             .child(
@@ -452,6 +491,11 @@ mod tests {
         assert_eq!(added, 2);
         let value: serde_json::Value = serde_json::from_str(&merged).unwrap();
         assert_eq!(value["model"], "m");
+        let found = changes(existing, &merged);
+        assert!(found
+            .iter()
+            .any(|line| line.contains("wsctl hook claude waiting")));
+        assert!(!found.iter().any(|line| line.contains("\"model\"")));
         assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 2);
         assert_eq!(with_hooks(&merged, template).unwrap().1, 0);
         assert!(with_hooks("not json", template).is_err());
