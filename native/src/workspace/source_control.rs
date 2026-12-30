@@ -14,7 +14,7 @@ impl Workspace {
             Some(view) => view.clone().update(cx, |view, cx| view.refresh(cx)),
             None => {
                 let data_dir = self.store.as_ref().map(|store| store.dir().to_path_buf());
-                let view = cx.new(|cx| GitView::new(root, data_dir, cx));
+                let view = cx.new(|cx| GitView::new(root, data_dir, window, cx));
                 cx.subscribe_in(
                     &view,
                     window,

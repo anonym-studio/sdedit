@@ -1942,4 +1942,125 @@ mod tests {
         assert!(workspace.read_with(cx, |w, _| w.diff.is_none()));
         pty.kill_all();
     }
+
+    #[gpui::test]
+    fn stages_commits_and_discards_only_after_confirming(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let git = |args: &[&str]| {
+            let done = std::process::Command::new("git")
+                .current_dir(&root)
+                .args(args)
+                .output()
+                .unwrap();
+            (
+                done.status.success(),
+                String::from_utf8(done.stdout).unwrap(),
+            )
+        };
+        // コミットは利用者の設定に左右されないように、リポジトリの設定で決める。
+        let ok = |args: &[&str]| assert!(git(args).0, "{args:?}");
+        ok(&["init", "-q", "-b", "main"]);
+        for (key, value) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.invalid"),
+            ("commit.gpgsign", "false"),
+            ("core.hooksPath", "/var/empty"),
+        ] {
+            ok(&["config", key, value]);
+        }
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+        write("a.txt", "one\n");
+        ok(&["add", "."]);
+        ok(&["commit", "-q", "-m", "first"]);
+        write("a.txt", "two\n");
+        write("new.txt", "new\n");
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(ShowGit);
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.git.clone().unwrap());
+        // 信頼する前は、ステージしない。
+        view.update_in(cx, |view, window, cx| view.stage(None, window, cx));
+        cx.run_until_parked();
+        assert_eq!(git(&["diff", "--cached", "--name-only"]).1, "");
+        view.update_in(cx, |view, window, cx| view.ask_trust(window, cx));
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("信頼する");
+        cx.run_until_parked();
+
+        macro_rules! run {
+            (|$view:ident, $window:ident, $cx:ident| $body:expr) => {{
+                view.update_in(cx, |$view, $window, $cx| $body);
+                cx.run_until_parked();
+            }};
+        }
+        let count = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |view, _| {
+                (view.changes(true).len(), view.changes(false).len())
+            })
+        };
+        run!(|view, window, cx| view.stage(Some(root.join("a.txt")), window, cx));
+        assert_eq!(count(cx), (1, 1));
+        run!(|view, window, cx| view.unstage(None, window, cx));
+        assert_eq!(count(cx), (0, 2));
+        run!(|view, window, cx| view.stage(None, window, cx));
+        assert_eq!(count(cx), (2, 0));
+
+        // メッセージがなければ、コミットしない。
+        run!(|view, window, cx| view.commit(window, cx));
+        assert_eq!(count(cx), (2, 0));
+        cx.update(|window, cx| {
+            let input = view.read(cx).input.clone();
+            input.update(cx, |input, cx| input.focus(window, cx));
+        });
+        cx.simulate_input("second");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(git(&["log", "-1", "--format=%s"]).1, "second\n");
+        assert_eq!(count(cx), (0, 0));
+        assert_eq!(
+            view.read_with(cx, |view, cx| view.input.read(cx).value()),
+            ""
+        );
+
+        // 破棄は、確認してから。
+        write("a.txt", "three\n");
+        write("junk.txt", "junk\n");
+        for (name, button) in [("a.txt", "破棄する"), ("junk.txt", "削除する")] {
+            run!(|view, window, cx| view.discard(root.join(name), window, cx));
+            cx.simulate_prompt_answer("キャンセル");
+            cx.run_until_parked();
+            assert!(root.join(name).exists() && read(name) != "two\n");
+            run!(|view, window, cx| view.discard(root.join(name), window, cx));
+            cx.simulate_prompt_answer(button);
+            cx.run_until_parked();
+        }
+        assert_eq!(read("a.txt"), "two\n");
+        assert!(!root.join("junk.txt").exists());
+
+        // 競合の記号が残るファイルは、確認してからステージする。
+        ok(&["checkout", "-q", "-b", "other"]);
+        write("a.txt", "theirs\n");
+        ok(&["commit", "-q", "-am", "theirs"]);
+        ok(&["checkout", "-q", "main"]);
+        write("a.txt", "ours\n");
+        ok(&["commit", "-q", "-am", "ours"]);
+        assert!(!git(&["merge", "other"]).0);
+        run!(|view, _window, cx| view.refresh(cx));
+        run!(|view, window, cx| view.stage(Some(root.join("a.txt")), window, cx));
+        cx.simulate_prompt_answer("キャンセル");
+        cx.run_until_parked();
+        assert!(git(&["ls-files", "--unmerged"]).1.contains("a.txt"));
+        run!(|view, window, cx| view.stage(None, window, cx));
+        cx.simulate_prompt_answer("ステージする");
+        cx.run_until_parked();
+        assert_eq!(git(&["ls-files", "--unmerged"]).1, "");
+        pty.kill_all();
+    }
 }

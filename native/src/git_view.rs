@@ -3,8 +3,9 @@
 use std::path::PathBuf;
 
 use gpui::prelude::*;
-use gpui::{div, px, rgb, Context, EventEmitter, PromptLevel, Window};
-use sdedit_core::git::{self, GitStatus};
+use gpui::{div, px, rgb, Context, Entity, EventEmitter, PromptLevel, SharedString, Window};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use sdedit_core::git::{self, conflicts, GitStatus};
 use sdedit_core::{i18n, trusted_folders};
 
 use crate::diff_view::Target;
@@ -26,12 +27,34 @@ pub struct GitView {
     running: bool,
     /// 読み込みの間に変更があったので、もう一度読む。
     again: bool,
+    /// コミットのメッセージ。
+    pub input: Entity<InputState>,
+    /// ステージやコミットの実行中。終わるまで次の操作を受け付けない。
+    busy: bool,
+    /// 直近の操作の結果。一覧の読み直しでは消さない。
+    pub notice: String,
 }
 
 impl EventEmitter<GitEvent> for GitView {}
 
 impl GitView {
-    pub fn new(root: PathBuf, data_dir: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        root: PathBuf,
+        data_dir: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("コミットのメッセージ"));
+        cx.subscribe_in(
+            &input,
+            window,
+            |view, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => view.commit(window, cx),
+                InputEvent::Change => cx.notify(),
+                _ => {}
+            },
+        )
+        .detach();
         let trusted = data_dir
             .as_ref()
             .is_some_and(|dir| trusted_folders::is_trusted(dir, &root));
@@ -43,6 +66,9 @@ impl GitView {
             message: String::new(),
             running: false,
             again: false,
+            input,
+            busy: false,
+            notice: String::new(),
         };
         view.refresh(cx);
         view
@@ -83,6 +109,7 @@ impl GitView {
         }
         self.trusted = false;
         self.status = None;
+        self.notice.clear();
         cx.emit(GitEvent::Changed);
         cx.notify();
     }
@@ -128,6 +155,199 @@ impl GitView {
         .detach();
     }
 
+    /// `git` を別のスレッドで実行し、終わったら一覧を読み直す。
+    fn run(
+        &mut self,
+        work: impl FnOnce(&std::path::Path) -> Result<String, String> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.trusted || self.busy {
+            return;
+        }
+        self.busy = true;
+        self.notice.clear();
+        let root = self.root.clone();
+        let done = cx.background_executor().spawn(async move { work(&root) });
+        cx.spawn_in(window, async move |view, cx| {
+            let done = done.await;
+            let _ = view.update_in(cx, |view, _, cx| {
+                view.busy = false;
+                view.notice = done.unwrap_or_else(|error| error);
+                view.refresh(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// ステージする。`file` がなければ、フォルダー全体。
+    /// 競合の記号が残っている場合は、先に確認する。
+    pub fn stage(&mut self, file: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.trusted || self.busy {
+            return;
+        }
+        let (root, checked) = (self.root.clone(), file.clone());
+        let unresolved = cx
+            .background_executor()
+            .spawn(async move { conflicts::unresolved(&root, checked.as_deref()) });
+        cx.spawn_in(window, async move |view, cx| {
+            let unresolved = unresolved.await;
+            let answer = match &unresolved {
+                Ok(files) if !files.is_empty() => Some(view.update_in(cx, |_, window, cx| {
+                    window.prompt(
+                        PromptLevel::Warning,
+                        &i18n::confirm_stage_conflicts(true, files),
+                        None,
+                        &["ステージする", "キャンセル"],
+                        cx,
+                    )
+                })),
+                _ => None,
+            };
+            if let Some(answer) = answer {
+                let Ok(answer) = answer else {
+                    return;
+                };
+                if answer.await != Ok(0) {
+                    return;
+                }
+            }
+            let _ = view.update_in(cx, |view, window, cx| match unresolved {
+                Ok(_) => view.run(
+                    move |root| {
+                        match &file {
+                            Some(file) => git::set_staged(root, file, true),
+                            None => git::set_all_staged(root, true),
+                        }
+                        .map(|()| String::new())
+                    },
+                    window,
+                    cx,
+                ),
+                Err(error) => {
+                    view.notice = error;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn unstage(&mut self, file: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.run(
+            move |root| {
+                match &file {
+                    Some(file) => git::set_staged(root, file, false),
+                    None => git::set_all_staged(root, false),
+                }
+                .map(|()| String::new())
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let message = self.input.read(cx).value().to_string();
+        if !self.trusted || self.busy || message.trim().is_empty() {
+            return;
+        }
+        if self.changes(true).is_empty() {
+            self.notice = "ステージ済みの変更がありません".into();
+            cx.notify();
+            return;
+        }
+        self.busy = true;
+        self.notice = "コミット中…".into();
+        let (root, sent) = (self.root.clone(), message.clone());
+        let done = cx
+            .background_executor()
+            .spawn(async move { git::commit(&root, &sent) });
+        cx.spawn_in(window, async move |view, cx| {
+            let done = done.await;
+            let _ = view.update_in(cx, |view, window, cx| {
+                view.busy = false;
+                match done {
+                    Ok(()) => {
+                        view.notice = "コミットしました".into();
+                        // 実行中に書き足した内容は残す。
+                        view.input.update(cx, |input, cx| {
+                            if input.value() == message.as_str() {
+                                input.set_value("", window, cx);
+                            }
+                        });
+                    }
+                    Err(error) => view.notice = error,
+                }
+                view.refresh(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// 確認してから、未ステージの変更を破棄する。未追跡のファイルは削除する。
+    pub fn discard(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.trusted || self.busy {
+            return;
+        }
+        let check = |cx: &gpui::AsyncWindowContext, root: PathBuf, file: PathBuf| {
+            cx.background_executor()
+                .spawn(async move { git::is_untracked(&root, &file) })
+        };
+        let root = self.root.clone();
+        cx.spawn_in(window, async move |view, cx| {
+            let untracked = match check(cx, root.clone(), file.clone()).await {
+                Ok(untracked) => untracked,
+                Err(error) => {
+                    let _ = view.update(cx, |view, cx| {
+                        view.notice = error;
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let Ok(answer) = view.update_in(cx, |_, window, cx| {
+                window.prompt(
+                    PromptLevel::Warning,
+                    &i18n::confirm_git_discard(true, untracked, &file),
+                    None,
+                    &[
+                        if untracked {
+                            "削除する"
+                        } else {
+                            "破棄する"
+                        },
+                        "キャンセル",
+                    ],
+                    cx,
+                )
+            }) else {
+                return;
+            };
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = view.update_in(cx, |view, window, cx| {
+                view.run(
+                    move |root| {
+                        // 確認の間に状態が変わると、確認と違うことをするため、やめる。
+                        if git::is_untracked(root, &file)? != untracked {
+                            return Err("状態が変わったため、破棄しませんでした".into());
+                        }
+                        git::discard(root, &file, untracked).map(|()| String::new())
+                    },
+                    window,
+                    cx,
+                )
+            });
+        })
+        .detach();
+    }
+
     /// ステージ済みと、そうでない変更。
     pub fn changes(&self, staged: bool) -> Vec<(char, Target)> {
         let Some(status) = &self.status else {
@@ -155,6 +375,29 @@ impl GitView {
 
     fn section(&self, title: &'static str, staged: bool, cx: &mut Context<Self>) -> gpui::Div {
         let changes = self.changes(staged);
+        // 行を押すと差分が開くため、ボタンの操作は行に伝えない。
+        let button = |id: (&'static str, usize), label: &'static str| {
+            div()
+                .id(SharedString::from(format!("{}-{}", id.0, id.1)))
+                .flex_none()
+                .px_1()
+                .rounded_sm()
+                .text_color(rgb(0x8b949e))
+                .hover(|style| style.bg(rgb(0x454c56)).text_color(rgb(0xffffff)))
+                .child(label)
+        };
+        let all = button(
+            (title, usize::MAX),
+            if staged {
+                "すべて解除"
+            } else {
+                "すべてステージ"
+            },
+        )
+        .on_click(cx.listener(move |view, _, window, cx| match staged {
+            true => view.unstage(None, window, cx),
+            false => view.stage(None, window, cx),
+        }));
         div()
             .flex()
             .flex_col()
@@ -162,8 +405,14 @@ impl GitView {
                 div()
                     .px_2()
                     .pt_1()
+                    .flex()
                     .text_color(rgb(0x8b949e))
-                    .child(format!("{title}（{}）", changes.len())),
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(format!("{title}（{}）", changes.len())),
+                    )
+                    .when(!changes.is_empty(), |header| header.child(all)),
             )
             .children(
                 changes
@@ -176,6 +425,29 @@ impl GitView {
                             'U' => 0xd2a8ff,
                             _ => 0xd29922,
                         };
+                        let file = target.path.clone();
+                        let toggle = button(
+                            (if staged { "unstage" } else { "stage" }, index),
+                            if staged { "−" } else { "＋" },
+                        )
+                        .on_click(cx.listener(
+                            move |view, _, window, cx| {
+                                cx.stop_propagation();
+                                match staged {
+                                    true => view.unstage(Some(file.clone()), window, cx),
+                                    false => view.stage(Some(file.clone()), window, cx),
+                                }
+                            },
+                        ));
+                        let file = target.path.clone();
+                        let discard = (!staged).then(|| {
+                            button(("discard", index), "破棄").on_click(cx.listener(
+                                move |view, _, window, cx| {
+                                    cx.stop_propagation();
+                                    view.discard(file.clone(), window, cx)
+                                },
+                            ))
+                        });
                         div()
                             .id((title, index))
                             .px_2()
@@ -189,7 +461,15 @@ impl GitView {
                                     .text_color(rgb(color))
                                     .child(mark.to_string()),
                             )
-                            .child(div().min_w_0().truncate().child(target.relative.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(target.relative.clone()),
+                            )
+                            .children(discard)
+                            .child(toggle)
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.emit(GitEvent::Show(target.clone()))
                             }))
@@ -271,8 +551,27 @@ impl Render for GitView {
         .when(!self.message.is_empty(), |view| {
             view.child(div().px_2().child(self.message.clone()))
         })
+        .when(!self.notice.is_empty(), |view| {
+            view.child(
+                div()
+                    .px_2()
+                    .text_color(rgb(0x8b949e))
+                    .child(self.notice.clone()),
+            )
+        })
         .when(self.status.is_some(), |view| {
-            view.child(self.section("ステージ済み", true, cx))
+            let ready = !self.changes(true).is_empty()
+                && !self.busy
+                && !self.input.read(cx).value().trim().is_empty();
+            view.child(div().px_2().py_1().child(Input::new(&self.input)))
+                .child(
+                    div().px_2().flex().child(
+                        button("commit", "コミット")
+                            .when(!ready, |button| button.text_color(rgb(0x6e7681)))
+                            .on_click(cx.listener(|view, _, window, cx| view.commit(window, cx))),
+                    ),
+                )
+                .child(self.section("ステージ済み", true, cx))
                 .child(self.section("変更", false, cx))
         })
     }
