@@ -152,13 +152,12 @@ impl SettingsView {
         } else {
             tr("Off", "オフ")
         };
-        Self::row(
-            label,
-            Self::button(id.into(), text, on).on_click(move |_, window, cx| {
-                settings::update(cx, |settings| *field(settings) = !on);
-                window.refresh();
-            }),
-        )
+        let button = Self::button(id.into(), text, on).on_click(move |_, window, cx| {
+            settings::update(cx, |settings| *field(settings) = !on);
+            window.refresh();
+        });
+        // 欄の幅まで伸ばさない。
+        Self::row(label, div().flex().child(button))
     }
 
     fn choice(
