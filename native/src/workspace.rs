@@ -3974,4 +3974,50 @@ echo done
         assert_eq!(opened, [root.join("a.txt")], "{output}");
         pty.kill_all();
     }
+
+    #[gpui::test]
+    fn pinned_tabs_move_to_the_left(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(root.join(name), name).unwrap();
+        }
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        for name in ["a", "b", "c"] {
+            workspace.update_in(cx, |w, window, cx| {
+                w.open_path(&root.join(name), None, window, cx)
+            });
+            cx.run_until_parked();
+        }
+        let order = |cx: &mut gpui::VisualTestContext| {
+            workspace.read_with(cx, |w, cx| {
+                let (panels, _) = w
+                    .groups(cx)
+                    .into_iter()
+                    .find(|(panels, _)| w.editor(panels[0]).is_some())
+                    .unwrap();
+                panels
+                    .into_iter()
+                    .map(|id| w.editor(id).unwrap().read(cx).name())
+                    .collect::<String>()
+            })
+        };
+        assert_eq!(order(cx), "abc");
+        cx.dispatch_action(TogglePin);
+        cx.run_until_parked();
+        assert_eq!(order(cx), "cab");
+        workspace.update_in(cx, |w, window, cx| {
+            w.open_path(&root.join("b"), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(TogglePin);
+        cx.run_until_parked();
+        assert_eq!(order(cx), "cba");
+        pty.kill_all();
+    }
 }

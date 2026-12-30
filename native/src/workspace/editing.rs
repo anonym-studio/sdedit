@@ -251,14 +251,39 @@ impl Workspace {
         }
     }
 
+    /// ピン留めしたタブは、同じタブの集まりの左に寄せる。
     pub(super) fn toggle_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(editor) = self.current(window, cx).and_then(|id| self.editor(id)) {
-            editor.update(cx, |editor, cx| {
-                editor.pinned = !editor.pinned;
-                editor.preview = false;
-                cx.notify();
-            });
-        }
+        let Some(editor) = self.current(window, cx).and_then(|id| self.editor(id)) else {
+            return;
+        };
+        editor.update(cx, |editor, cx| {
+            editor.pinned = !editor.pinned;
+            editor.preview = false;
+            cx.notify();
+        });
+        let id = PanelId::from(editor.entity_id());
+        let Some(node) = self.node_of(id, cx) else {
+            return;
+        };
+        let group = self
+            .groups(cx)
+            .into_iter()
+            .find(|(panels, _)| panels.contains(&id));
+        let ahead = group.map_or(0, |(panels, _)| {
+            panels
+                .into_iter()
+                .filter(|other| *other != id)
+                .filter(|other| self.editor(*other).is_some_and(|tab| tab.read(cx).pinned))
+                .count()
+        });
+        let target = InsertTarget::Tabs {
+            node,
+            ix: Some(ahead),
+            activate: true,
+        };
+        self.area
+            .update(cx, |area, cx| area.move_panel(id, target, window, cx));
+        self.focus_panel(id, window, cx);
     }
 
     /// 開いていなければ、エディタのあるペインにタブで開く。エディタがなければ、端末の左に開く。

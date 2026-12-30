@@ -3,6 +3,7 @@
 use crate::i18n::tr;
 use crate::theme;
 use crate::trf;
+use crate::workspace::{FindReferences, FormatDocument, Save, ShowPreview};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -14,9 +15,9 @@ use gpui::{
 use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent, PanelState},
     input::{
-        Editor, EditorState, InputEvent, LineDecoration, LineDecorationCollection,
+        Editor, EditorState, GoToDefinition, InputEvent, LineDecoration, LineDecorationCollection,
         LineDecorationProvider, Position, RangeDecoration, RangeDecorationCollection,
-        RangeDecorationStyle, TabSize, TextDecoration, TextDecorationCollection,
+        RangeDecorationStyle, TabSize, TextDecoration, TextDecorationCollection, ToggleCodeActions,
     },
 };
 
@@ -645,6 +646,9 @@ impl Render for EditorTab {
             .size_full()
             .flex()
             .flex_col()
+            .when(settings.editor_show_toolbar, |view| {
+                view.child(self.toolbar(cx))
+            })
             .when(!self.conflicts.is_empty(), |view| {
                 let count = self.conflicts.len();
                 let choose = |id: &'static str, label: &'static str, choice: Choice| {
@@ -720,6 +724,76 @@ impl Render for EditorTab {
                             .h(relative(1.)),
                     ),
             )
+    }
+}
+
+impl EditorTab {
+    /// 保存、整形などのボタン。押すと、エディタにフォーカスを移して同じ操作を行う。
+    fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let markdown = self.language == "markdown";
+        let symbols = self.state.read(cx).lsp().definition_provider.is_some();
+        let button = |id: &'static str,
+                      label: &'static str,
+                      action: Box<dyn gpui::Action>,
+                      cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .px_2()
+                .rounded(px(5.))
+                .hover(|style| style.bg(rgb(theme::raised())))
+                .child(label)
+                .on_click(cx.listener(move |tab, _, window, cx| {
+                    let focus = tab.state.focus_handle(cx);
+                    window.focus(&focus, cx);
+                    window.dispatch_action(action.boxed_clone(), cx);
+                }))
+        };
+        let mut bar = div()
+            .flex()
+            .flex_none()
+            .gap_1()
+            .px_2()
+            .py_0p5()
+            .text_size(px(12.))
+            .border_b_1()
+            .border_color(rgb(theme::line()))
+            .child(button("save", tr("Save", "保存"), Box::new(Save), cx));
+        if symbols {
+            bar = bar
+                .child(button(
+                    "format",
+                    tr("Format", "整形"),
+                    Box::new(FormatDocument),
+                    cx,
+                ))
+                .child(button(
+                    "definition",
+                    tr("Definition", "定義"),
+                    Box::new(GoToDefinition),
+                    cx,
+                ))
+                .child(button(
+                    "references",
+                    tr("References", "参照"),
+                    Box::new(FindReferences),
+                    cx,
+                ))
+                .child(button(
+                    "quick-fix",
+                    tr("Quick Fix", "クイックフィックス"),
+                    Box::new(ToggleCodeActions),
+                    cx,
+                ));
+        }
+        if markdown {
+            bar = bar.child(button(
+                "preview",
+                tr("Preview", "プレビュー"),
+                Box::new(ShowPreview),
+                cx,
+            ));
+        }
+        bar
     }
 }
 

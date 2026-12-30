@@ -358,6 +358,12 @@ impl Render for SettingsView {
                 cx,
             ),
             Self::toggle(
+                "toolbar",
+                tr("Show toolbar", "ツールバーを表示"),
+                |s| &mut s.editor_show_toolbar,
+                cx,
+            ),
+            Self::toggle(
                 "wrap",
                 tr("Word wrap", "折り返し"),
                 |s| &mut s.editor_word_wrap,
