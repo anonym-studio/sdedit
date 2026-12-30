@@ -1,6 +1,7 @@
 //! ウィンドウの枠（タイトルバー、ツールバー、サイドバーの見出し、ステータスバー）。
 //! 寸法と並びは、今の版の `style.css` と `Workspace.tsx` に合わせる。
 
+use super::tools;
 use super::*;
 use crate::i18n::tr;
 
@@ -174,15 +175,22 @@ impl Workspace {
                 "search",
                 IconName::Search,
                 "",
-                self.search.is_some(),
+                self.has_tool(tools::SEARCH),
                 SearchFolder,
             ))
             .child(tool(
                 "git-changes",
                 IconName::FileDiff,
                 "",
-                self.git_panel.is_some(),
+                self.has_tool(tools::GIT),
                 ShowGit,
+            ))
+            .child(tool(
+                "terminal-status",
+                IconName::ListTree,
+                "",
+                self.has_tool(tools::TERMINALS),
+                ShowTerminals,
             ))
             .child(tool(
                 "next-notification",
@@ -212,7 +220,7 @@ impl Workspace {
                 "settings",
                 IconName::Settings2,
                 "",
-                self.settings_tab.is_some(),
+                self.has_tool(tools::SETTINGS),
                 OpenSettings,
             ))
     }

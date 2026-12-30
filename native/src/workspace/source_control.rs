@@ -1,5 +1,6 @@
 //! 「Git の変更」のタブ（GT1）。
 
+use super::tools;
 use super::*;
 
 use crate::diff_view::{DiffEvent, DiffView, Target};
@@ -27,15 +28,7 @@ impl Workspace {
             .git_panel
             .get_or_insert_with(|| cx.new(|cx| GitPanel::new(list, cx)))
             .clone();
-        let id = PanelId::from(panel.entity_id());
-        if self.node_of(id, cx).is_none() {
-            let (node, split) = self.editor_place(window, cx);
-            let view: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(panel));
-            self.insert(view, id, node, split, window, cx);
-        } else {
-            self.focus_panel(id, window, cx);
-        }
-        cx.notify();
+        self.open_tool(tools::GIT, panel, window, cx);
     }
 
     /// ステータスバーにブランチを出すため、フォルダーを開いた時に作る。
@@ -104,17 +97,7 @@ impl Workspace {
             .editors
             .iter()
             .map(|tab| PanelId::from(tab.entity_id()))
-            .chain(
-                self.git_panel
-                    .iter()
-                    .map(|tab| PanelId::from(tab.entity_id())),
-            )
-            .chain(self.search.iter().map(|tab| PanelId::from(tab.entity_id())))
-            .chain(
-                self.settings_tab
-                    .iter()
-                    .map(|tab| PanelId::from(tab.entity_id())),
-            )
+            .chain(self.tools.iter().map(|tool| tool.id))
             // これから入れるタブは数えない。
             .filter(|id| self.node_of(*id, cx).is_some())
             .collect();
@@ -143,15 +126,5 @@ impl Workspace {
         if let Some(panel) = &self.git_panel {
             panel.update(cx, |panel, cx| panel.show_diff(None, cx));
         }
-    }
-
-    pub(super) fn close_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_diff(cx);
-        let Some(panel) = self.git_panel.take() else {
-            return;
-        };
-        self.area
-            .update(cx, |area, cx| area.remove_panel(panel, window, cx));
-        self.focus_remaining(window, cx);
     }
 }

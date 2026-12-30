@@ -1,5 +1,6 @@
 //! 端末1つ分の表示と入力。
 
+use super::paste;
 use crate::i18n::tr;
 use crate::theme;
 use crate::trf;
@@ -48,6 +49,8 @@ pub enum TerminalEvent {
     /// 名前の入力を確定した。空なら、自動の名前に戻す。
     Rename(String),
     Color(Option<Color>),
+    /// 画面のパスを開く。
+    Open(PathBuf, u32, u32),
 }
 
 impl EventEmitter<TerminalEvent> for TerminalView {}
@@ -314,7 +317,53 @@ impl TerminalView {
         cx.notify();
     }
 
-    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+    /// 制御文字は貼り付けない。改行があれば、確認してから貼り付ける。
+    fn paste_checked(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() || self.exited {
+            return;
+        }
+        if paste::has_controls(&text) {
+            drop(window.prompt(
+                gpui::PromptLevel::Warning,
+                tr(
+                    "Cannot paste text that contains terminal control characters.",
+                    "端末の制御文字を含む文字列は、貼り付けられません。",
+                ),
+                None,
+                &[tr("Close", "閉じる")],
+                cx,
+            ));
+            return;
+        }
+        if !text.contains(['\n', '\r']) {
+            self.insert(&text, cx);
+            return;
+        }
+        let answer = window.prompt(
+            gpui::PromptLevel::Warning,
+            tr(
+                "Paste multiple lines into the terminal?",
+                "複数の行を端末に貼り付けますか？",
+            ),
+            Some(&paste::preview(&text)),
+            &[tr("Paste", "貼り付け"), tr("Cancel", "キャンセル")],
+            cx,
+        );
+        cx.spawn(async move |view, cx| {
+            if answer.await == Ok(0) {
+                let _ = view.update(cx, |view, cx| view.insert(&text, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn clear_scrollback(&mut self, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.screen.feed(b"\x1b[3J");
+        cx.notify();
+    }
+
+    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             if self.find.is_some() || self.rename.is_some() {
@@ -322,7 +371,7 @@ impl TerminalView {
                 cx.notify();
                 return;
             }
-            self.insert(&text, cx);
+            self.paste_checked(text, window, cx);
         }
         cx.notify();
     }
@@ -367,8 +416,13 @@ impl TerminalView {
         // ⌘クリックはリンクを開く。
         if event.modifiers.platform {
             self.anchor = None;
-            if let Some(link) = links::at(&self.screen.terminal, cell, self.grid.0) {
-                cx.open_url(&link.url);
+            if let Some(link) = links::at(&self.screen.terminal, cell, self.grid.0, &self.cwd) {
+                match link.target {
+                    links::Target::Url(url) => cx.open_url(&url),
+                    links::Target::File { path, line, column } => {
+                        cx.emit(TerminalEvent::Open(path, line, column))
+                    }
+                }
             }
             return;
         }
@@ -454,7 +508,11 @@ impl TerminalView {
                 .id(label)
                 .px_3()
                 .py_1()
-                .text_color(rgb(if enabled { 0xeeeeee } else { 0x666666 }))
+                .text_color(rgb(if enabled {
+                    theme::text()
+                } else {
+                    theme::muted()
+                }))
                 .hover(|style| style.bg(rgb(theme::terminal_selection())))
                 .child(label)
         };
@@ -529,6 +587,24 @@ impl TerminalView {
                         view.copy_value(view.cwd.to_string_lossy().into_owned(), cx)
                     })),
                 )
+                .child(
+                    item(
+                        tr(
+                            "Reveal Working Directory in Finder",
+                            "作業ディレクトリを Finder で表示",
+                        ),
+                        true,
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.menu = None;
+                        cx.reveal_path(&view.cwd);
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    item(tr("Clear Scrollback", "スクロールバックを消去"), true)
+                        .on_click(cx.listener(|view, _, _, cx| view.clear_scrollback(cx))),
+                )
                 .child(div().my_1().h(px(1.)).bg(rgb(theme::line())))
                 .child(
                     item(tr("Close Terminal", "端末を閉じる"), true).on_click(cx.listener(
@@ -557,7 +633,7 @@ impl TerminalView {
     /// マウスが指しているリンク。出力やスクロールで変わるため、毎回調べる。
     fn hovered_link(&self) -> Option<(u32, links::Link)> {
         let cell = self.hover?;
-        links::at(&self.screen.terminal, cell, self.grid.0).map(|link| (cell.1, link))
+        links::at(&self.screen.terminal, cell, self.grid.0, &self.cwd).map(|link| (cell.1, link))
     }
 
     fn header(&self) -> String {
@@ -578,7 +654,11 @@ impl TerminalView {
         }
         // 表示の文字と行き先が違うリンクもあるため、開く前に行き先を出す。
         if let Some((_, link)) = self.hovered_link() {
-            parts = vec![trf!("⌘-click to open: {}", "⌘クリックで開く: {}", link.url)];
+            parts = vec![trf!(
+                "⌘-click to open: {}",
+                "⌘クリックで開く: {}",
+                link.target.label()
+            )];
         }
         if self.exited {
             parts.push("(exited)".into());
@@ -1048,6 +1128,15 @@ impl Render for TerminalView {
             .child(
                 div()
                     .id("screen")
+                    // Finder などから落としたファイルは、パスを入力する。
+                    .on_drop(
+                        cx.listener(|view, paths: &gpui::ExternalPaths, window, cx| {
+                            let text =
+                                paste::quote_paths(paths.paths().iter().map(|path| path.as_path()));
+                            window.focus(&view.focus, cx);
+                            view.paste_checked(text, window, cx);
+                        }),
+                    )
                     .mx(px(9.))
                     .mb(px(7.))
                     .flex_1()

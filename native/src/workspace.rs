@@ -43,11 +43,13 @@ use crate::search_view::SearchView;
 use crate::settings_view::SettingsView;
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
+use crate::terminal_list::{ListEvent, Row, TerminalList};
 
 mod chrome;
 mod editing;
 mod searching;
 mod source_control;
+mod tools;
 
 const SIDEBAR_WIDTH: f32 = 240.;
 /// 前面のプロセスを調べる間隔。
@@ -60,6 +62,7 @@ actions!(
     [
         NewTerminal,
         OpenSettings,
+        ShowTerminals,
         Quit,
         Save,
         ToggleSidebar,
@@ -100,6 +103,8 @@ pub struct TerminalTab {
     /// 前面のプロセスの名前。
     process: String,
     ports: Vec<u16>,
+    /// 作業ディレクトリのブランチ。フォルダーを信頼している場合だけ調べる。
+    branch: Option<String>,
     /// 見ていない間に届いた通知がある。
     unread: bool,
     /// 今の状態になった時刻（起動からのミリ秒）。
@@ -183,6 +188,9 @@ impl TerminalTab {
             ),
             self.cwd.to_string_lossy().into_owned(),
         ];
+        if let Some(branch) = &self.branch {
+            parts.insert(2, branch.clone());
+        }
         if !self.ports.is_empty() {
             let ports: Vec<_> = self.ports.iter().map(u16::to_string).collect();
             parts.push(trf!("Ports {}", "ポート {}", ports.join(", ")));
@@ -219,6 +227,34 @@ impl Panel for TerminalTab {
     }
 }
 
+/// ウィンドウが前面にない間の OS の通知（今の版と同じ文面）。端末の出力は含めない。
+fn notify_in_background(state: State) {
+    let body = match state {
+        State::Completed => tr(
+            "A terminal command completed.",
+            "端末のコマンドが完了しました。",
+        ),
+        State::Error => tr(
+            "A terminal command ended with an error.",
+            "端末のコマンドがエラーで終了しました。",
+        ),
+        _ => tr(
+            "A terminal requested your attention.",
+            "端末が確認を求めています。",
+        ),
+    };
+    // テストでは、利用者の通知を出さない。
+    if cfg!(test) {
+        return;
+    }
+    let script = format!("display notification \"{body}\" with title \"sdedit\"");
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .status();
+    });
+}
+
 /// 開く端末の指定。
 struct Open {
     target: Option<PanelId>,
@@ -243,6 +279,11 @@ pub struct Workspace {
     git_panel: Option<Entity<GitPanel>>,
     diff: Option<Entity<DiffView>>,
     settings_tab: Option<Entity<SettingsView>>,
+    terminal_list: Option<Entity<TerminalList>>,
+    /// 開いている道具のタブ。
+    tools: Vec<tools::Tool>,
+    /// 実行中の端末があっても終了すると、利用者が答えた。
+    quit_confirmed: bool,
     /// 表示中のクイックオープンと、閉じた時に戻すフォーカス。
     quick_open: Option<(Entity<QuickOpen>, Option<FocusHandle>)>,
     /// 最近開いたファイル（新しい順）。起動している間だけ持つ。
@@ -310,13 +351,19 @@ impl Workspace {
         .detach();
         cx.spawn(async move |workspace, cx| loop {
             cx.background_executor().timer(PORT_INTERVAL).await;
-            let Ok((pty, sessions)) = workspace.read_with(cx, |workspace, cx| {
+            let Ok((pty, sessions, root)) = workspace.read_with(cx, |workspace, cx| {
                 let sessions: Vec<_> = workspace
                     .tabs
                     .iter()
-                    .map(|tab| tab.read(cx).id.clone())
+                    .map(|tab| (tab.read(cx).id.clone(), tab.read(cx).cwd.clone()))
                     .collect();
-                (workspace.pty.clone(), sessions)
+                // 信頼していないフォルダーでは、`git` を実行しない。
+                let root = workspace
+                    .git
+                    .as_ref()
+                    .filter(|git| git.read(cx).trusted)
+                    .and_then(|_| workspace.folder.clone());
+                (workspace.pty.clone(), sessions, root)
             }) else {
                 break;
             };
@@ -324,17 +371,21 @@ impl Workspace {
                 .background_spawn(async move {
                     sessions
                         .into_iter()
-                        .filter_map(|session| {
+                        .filter_map(|(session, cwd)| {
                             let metadata = pty.metadata(&session, true).ok()?;
-                            Some((session, metadata.ports.unwrap_or_default()))
+                            let branch = root
+                                .as_ref()
+                                .filter(|root| cwd.starts_with(root))
+                                .and_then(|_| sdedit_core::git::worktree(&cwd).0);
+                            Some((session, metadata.ports.unwrap_or_default(), branch))
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             let updated = workspace.update(cx, |workspace, cx| {
-                for (session, ports) in found {
+                for (session, ports, branch) in found {
                     if let Some(tab) = workspace.tab(&session, cx) {
-                        tab.update(cx, |tab, _| tab.ports = ports);
+                        tab.update(cx, |tab, _| (tab.ports, tab.branch) = (ports, branch));
                         workspace.refresh(&session, cx);
                     }
                 }
@@ -357,6 +408,9 @@ impl Workspace {
             git_panel: None,
             diff: None,
             settings_tab: None,
+            terminal_list: None,
+            tools: Vec::new(),
+            quit_confirmed: false,
             quick_open: None,
             recent: Vec::new(),
             trash: sdedit_core::files::move_to_trash,
@@ -399,14 +453,56 @@ impl Workspace {
             .settings_tab
             .get_or_insert_with(|| cx.new(|cx| SettingsView::new(window, cx)))
             .clone();
-        let id = PanelId::from(view.entity_id());
-        if self.node_of(id, cx).is_none() {
-            let (node, split) = self.editor_place(window, cx);
-            let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(view));
-            self.insert(panel, id, node, split, window, cx);
-        } else {
-            self.focus_panel(id, window, cx);
-        }
+        self.open_tool(tools::SETTINGS, view, window, cx);
+    }
+
+    fn open_terminal_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = match &self.terminal_list {
+            Some(view) => view.clone(),
+            None => {
+                let view = cx.new(TerminalList::new);
+                cx.subscribe_in(
+                    &view,
+                    window,
+                    |workspace, _, ListEvent::Select(session), window, cx| {
+                        if let Some(tab) = workspace.tab(session, cx) {
+                            let id = PanelId::from(tab.entity_id());
+                            workspace.focus_panel(id, window, cx);
+                            workspace.acknowledge(id, cx);
+                        }
+                    },
+                )
+                .detach();
+                self.terminal_list = Some(view.clone());
+                view
+            }
+        };
+        self.update_terminal_list(cx);
+        self.open_tool(tools::TERMINALS, view, window, cx);
+    }
+
+    fn update_terminal_list(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.terminal_list.clone() else {
+            return;
+        };
+        let rows = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                let tab = tab.read(cx);
+                Row {
+                    session: tab.id.clone(),
+                    title: tab.label(),
+                    state: tab.activity.state.label(),
+                    reason: tab.activity.reason.clone(),
+                    cwd: tab.cwd.to_string_lossy().into_owned(),
+                    branch: tab.branch.clone(),
+                    ports: tab.ports.clone(),
+                    unread: tab.unread,
+                }
+            })
+            .collect();
+        view.update(cx, |view, cx| view.show(rows, cx));
     }
 
     /// 設定の変更を、開いている画面に反映する。
@@ -601,6 +697,10 @@ impl Workspace {
         cx.subscribe_in(&view, window, {
             let id = id.clone();
             move |workspace, _, event: &TerminalEvent, window, cx| {
+                if let TerminalEvent::Open(path, line, column) = event {
+                    workspace.open_file(path, Some((*line, *column)), window, cx);
+                    return;
+                }
                 workspace.observe(&id, event, cx);
                 if matches!(event, TerminalEvent::Signal(_)) {
                     workspace.mark_unread(&id, window, cx);
@@ -614,6 +714,7 @@ impl Workspace {
             color: None,
             process: String::new(),
             ports: Vec::new(),
+            branch: None,
             unread: false,
             since: 0,
             activity: Activity::new("Terminal started"),
@@ -656,6 +757,7 @@ impl Workspace {
 
     /// 端末の名前と詳細の表示を更新する。変わった場合だけ描き直す。
     fn refresh(&mut self, session: &str, cx: &mut Context<Self>) {
+        self.update_terminal_list(cx);
         let Some(tab) = self.tab(session, cx) else {
             return;
         };
@@ -700,6 +802,7 @@ impl Workspace {
                 }
                 return;
             }
+            TerminalEvent::Open(..) => return,
             TerminalEvent::Input => Event::Input,
             TerminalEvent::Signal(Signal::Bell) => {
                 let ignored = self
@@ -808,6 +911,9 @@ impl Workspace {
         };
         let seen = window.is_window_active()
             && self.current(window, cx) == Some(PanelId::from(tab.entity_id()));
+        if !window.is_window_active() {
+            notify_in_background(tab.read(cx).activity.state);
+        }
         if !seen {
             tab.update(cx, |tab, _| tab.unread = true);
             self.refresh(session, cx);
@@ -910,24 +1016,8 @@ impl Workspace {
             let handle = Focusable::focus_handle(tab.read(cx), cx);
             (PanelId::from(tab.entity_id()), handle)
         });
-        let git = self.git_panel.iter().map(|tab| {
-            let handle = Focusable::focus_handle(tab.read(cx), cx);
-            (PanelId::from(tab.entity_id()), handle)
-        });
-        let search = self.search.iter().map(|tab| {
-            let handle = Focusable::focus_handle(tab.read(cx), cx);
-            (PanelId::from(tab.entity_id()), handle)
-        });
-        let settings = self.settings_tab.iter().map(|tab| {
-            let handle = Focusable::focus_handle(tab.read(cx), cx);
-            (PanelId::from(tab.entity_id()), handle)
-        });
-        terminals
-            .chain(editors)
-            .chain(git)
-            .chain(search)
-            .chain(settings)
-            .collect()
+        let tools = self.tools.iter().map(|tool| (tool.id, tool.focus.clone()));
+        terminals.chain(editors).chain(tools).collect()
     }
 
     /// フォーカスのある端末かエディタ。
@@ -1018,32 +1108,7 @@ impl Workspace {
         let Some(current) = self.current(window, cx) else {
             return;
         };
-        if self
-            .git_panel
-            .as_ref()
-            .is_some_and(|tab| PanelId::from(tab.entity_id()) == current)
-        {
-            self.close_git(window, cx);
-            return;
-        }
-        if self
-            .search
-            .as_ref()
-            .is_some_and(|tab| PanelId::from(tab.entity_id()) == current)
-        {
-            self.close_search(window, cx);
-            return;
-        }
-        if self
-            .settings_tab
-            .as_ref()
-            .is_some_and(|tab| PanelId::from(tab.entity_id()) == current)
-        {
-            if let Some(view) = self.settings_tab.take() {
-                self.area
-                    .update(cx, |area, cx| area.remove_panel(view, window, cx));
-                self.focus_remaining(window, cx);
-            }
+        if self.close_tool(current, window, cx) {
             return;
         }
         if let Some(editor) = self.editor(current) {
@@ -1139,6 +1204,9 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &ShowTerminals, window, cx| {
+                this.open_terminal_list(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
                 this.sidebar = !this.sidebar;
                 cx.notify();
@@ -1180,12 +1248,7 @@ impl Render for Workspace {
             .text_color(rgb(theme::text()))
             .text_size(px(12.5));
         let main = div().flex_1().min_h_0();
-        let main = if !self.tabs.is_empty()
-            || !self.editors.is_empty()
-            || self.git_panel.is_some()
-            || self.search.is_some()
-            || self.settings_tab.is_some()
-        {
+        let main = if !self.tabs.is_empty() || !self.editors.is_empty() || !self.tools.is_empty() {
             main.child(self.area.clone())
         } else {
             let (heading, hint) = if self.folder.is_some() {
@@ -2421,6 +2484,32 @@ mod tests {
         cx.run_until_parked();
         // 2つ目は、同じ場所のタブになる。
         assert_eq!(sizes(&workspace, cx), [2, 1]);
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn lists_terminals_and_returns_to_the_chosen_one(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(ShowTerminals);
+        cx.run_until_parked();
+        let list = workspace.read_with(cx, |w, _| w.terminal_list.clone().unwrap());
+        let session = list.read_with(cx, |list, _| {
+            assert_eq!(list.rows().len(), 1);
+            list.rows()[0].session.clone()
+        });
+        list.update(cx, |_, cx| cx.emit(ListEvent::Select(session.clone())));
+        cx.run_until_parked();
+        let current =
+            workspace.update_in(cx, |workspace, window, cx| workspace.current(window, cx));
+        let terminal = workspace.read_with(cx, |w, _| PanelId::from(w.tabs[0].entity_id()));
+        assert_eq!(current, Some(terminal));
         pty.kill_all();
     }
 }

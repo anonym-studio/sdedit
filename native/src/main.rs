@@ -22,6 +22,7 @@ mod settings_view;
 mod startup;
 mod status;
 mod terminal;
+mod terminal_list;
 mod theme;
 mod workspace;
 
@@ -37,8 +38,8 @@ use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
     CloseTab, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextNotification, NextPane,
     NextTab, OpenSettings, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameTerminal, Save,
-    SearchFolder, ShowExplorer, ShowGit, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter,
-    ToggleSidebar, Workspace,
+    SearchFolder, ShowExplorer, ShowGit, ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp,
+    ToggleEnter, ToggleSidebar, Workspace,
 };
 
 fn main() {
@@ -151,6 +152,7 @@ pub fn set_menus(cx: &mut App) {
                     tr("Go to Next Notification", "次の通知へ移動"),
                     NextNotification,
                 ),
+                MenuItem::action(tr("Terminal Status", "端末の状態"), ShowTerminals),
                 MenuItem::separator(),
                 MenuItem::action(
                     tr("Toggle Enter Sending", "Enter 送信の許可を切り替え"),

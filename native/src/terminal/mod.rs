@@ -3,6 +3,7 @@
 mod find;
 mod keys;
 mod links;
+mod paste;
 mod screen;
 mod select;
 mod view;

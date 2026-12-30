@@ -1,5 +1,6 @@
 //! クイックオープンと全文検索の表示（FS1）。
 
+use super::tools;
 use super::*;
 
 use crate::quick_open::{QuickOpen, QuickOpenEvent};
@@ -73,25 +74,8 @@ impl Workspace {
                 view
             }
         };
-        let id = PanelId::from(view.entity_id());
-        if self.node_of(id, cx).is_none() {
-            let (node, split) = self.editor_place(window, cx);
-            let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(view.clone()));
-            self.insert(panel, id, node, split, window, cx);
-        } else {
-            self.focus_panel(id, window, cx);
-        }
+        self.open_tool(tools::SEARCH, view.clone(), window, cx);
         view.update(cx, |view, cx| view.focus(window, cx));
-        cx.notify();
-    }
-
-    pub(super) fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(view) = self.search.take() else {
-            return;
-        };
-        self.area
-            .update(cx, |area, cx| area.remove_panel(view, window, cx));
-        self.focus_remaining(window, cx);
     }
 
     pub(super) fn show_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {

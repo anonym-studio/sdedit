@@ -483,13 +483,45 @@ impl Workspace {
         }
     }
 
+    /// 実行中の端末があれば確認して、後で閉じる。
+    fn may_end_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let busy = self.tabs.iter().any(|tab| {
+            self.pty
+                .foreground(&tab.read(cx).id)
+                .is_some_and(|foreground| !foreground.shell)
+        });
+        if !busy || self.quit_confirmed {
+            return true;
+        }
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            tr(
+                "Quit while terminals are still running?",
+                "実行中の端末があります。終了しますか？",
+            ),
+            None,
+            &[tr("Quit", "終了"), tr("Cancel", "キャンセル")],
+            cx,
+        );
+        cx.spawn_in(window, async move |workspace, cx| {
+            if answer.await == Ok(0) {
+                let _ = workspace.update_in(cx, |workspace, _, cx| {
+                    workspace.quit_confirmed = true;
+                    cx.quit();
+                });
+            }
+        })
+        .detach();
+        false
+    }
+
     /// 閉じてよければ `true`。未保存のファイルがあれば確認して、後で閉じる。
     pub(super) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.back_up(cx);
         self.save(cx);
         let unsaved = self.unsaved(cx);
         if unsaved.is_empty() {
-            return true;
+            return self.may_end_terminals(window, cx);
         }
         let names: Vec<_> = unsaved.iter().map(|tab| tab.read(cx).name()).collect();
         let answer = window.prompt(
