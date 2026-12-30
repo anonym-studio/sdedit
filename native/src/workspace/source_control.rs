@@ -69,6 +69,7 @@ impl Workspace {
                 GitEvent::Show(target) => workspace.show_diff(target.clone(), window, cx),
                 GitEvent::Changed => {
                     workspace.mark_changes(cx);
+                    workspace.load_bases(cx);
                     if view.read(cx).trusted {
                         workspace.reload_diff(cx);
                     } else {

@@ -29,10 +29,18 @@ icon_assets!(
     ]
 );
 
+/// 行番号の横の、変更の印。
+pub const CHANGE_BAR: &str = "icons/change-bar.svg";
+
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == CHANGE_BAR {
+            return Ok(Some(Cow::Borrowed(
+                br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="9" y="0" width="5" height="24"/></svg>"#,
+            )));
+        }
         match Added.load(path)? {
             Some(found) => Ok(Some(found)),
             None => Default.load(path),

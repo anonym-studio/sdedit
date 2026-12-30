@@ -41,6 +41,7 @@ use crate::explorer::{Explorer, ExplorerEvent, FileOp};
 use crate::git_panel::GitPanel;
 use crate::git_view::GitView;
 use crate::history::{History, Location};
+use crate::history_view::{HistoryView, Subject};
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::layout::{SavedGroup, SavedLayout};
 use crate::quick_open::QuickOpen;
@@ -56,6 +57,7 @@ use tab_groups::TabGroup;
 mod chrome;
 mod editing;
 mod editor_actions;
+mod git_actions;
 mod searching;
 mod source_control;
 mod tab_groups;
@@ -79,6 +81,10 @@ actions!(
         SaveAs,
         SaveAll,
         DuplicateLine,
+        RevertChange,
+        ShowLog,
+        ShowFileHistory,
+        ShowBlame,
         GoToLine,
         NextGroup,
         PreviousGroup,
@@ -337,6 +343,7 @@ pub struct Workspace {
     tools: Vec<tools::Tool>,
     agents: Option<Entity<AgentsView>>,
     compare: Option<Entity<CompareView>>,
+    history_view: Option<Entity<HistoryView>>,
     line_prompt: Option<Entity<InputState>>,
     history: History,
     /// このウィンドウの位置と大きさ。終了時に記録する。
@@ -478,6 +485,7 @@ impl Workspace {
             quit_confirmed: false,
             agents: None,
             compare: None,
+            history_view: None,
             line_prompt: None,
             history: History::default(),
             bounds: window.bounds(),
@@ -1535,6 +1543,18 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &DuplicateLine, window, cx| this.duplicate_line(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &RevertChange, window, cx| this.revert_change(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowLog, window, cx| this.show_history(None, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowFileHistory, window, cx| {
+                this.show_history(Some(Subject::File), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowBlame, window, cx| {
+                this.show_history(Some(Subject::Blame), window, cx)
+            }))
             .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.ask_line(window, cx)))
             .on_action(cx.listener(|this, _: &NewGroup, window, cx| this.add_group(window, cx)))
             .on_action(
@@ -3209,6 +3229,62 @@ mod tests {
         workspace.update_in(cx, |w, window, cx| w.open_file(&file, None, window, cx));
         cx.run_until_parked();
         assert_eq!(workspace.read_with(cx, |w, _| w.editors.len()), 2);
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn marks_changes_and_shows_history_in_a_trusted_folder(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .current_dir(&root)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        let file = root.join("a.txt");
+        std::fs::write(&file, "one\ntwo\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-qm", "first"]);
+        std::fs::write(&file, "one\nTWO\n").unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |w, window, cx| w.open_file(&file, None, window, cx));
+        cx.run_until_parked();
+        let editor = workspace.read_with(cx, |w, _| w.editors[0].clone());
+        // 信頼するまでは、`git` を実行しない。
+        assert!(editor.read_with(cx, |e, _| e.hunks.is_empty()));
+        cx.dispatch_action(ShowGit);
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.git.clone().unwrap());
+        cx.update(|window, cx| view.update(cx, |view, cx| view.ask_trust(window, cx)));
+        cx.run_until_parked();
+        cx.simulate_prompt_answer("信頼する");
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, |e, _| e.hunks.len()), 1);
+        cx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                e.go_to(2, 1, window, cx);
+                e.revert_change(window, cx)
+            })
+        });
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, |e, cx| e.text(cx)), "one\ntwo\n");
+        workspace.update_in(cx, |w, window, cx| w.show_history(None, window, cx));
+        cx.run_until_parked();
+        let history = workspace.read_with(cx, |w, _| w.history_view.clone().unwrap());
+        history.update(cx, |history, cx| history.choose(0, cx));
+        history.update(cx, |history, cx| history.choose(1, cx));
+        assert!(history.read_with(cx, |h, _| h.rows.len() == 2 && !h.patch.is_empty()));
         pty.kill_all();
     }
 }

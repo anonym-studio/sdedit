@@ -12,10 +12,14 @@ use gpui::{
 };
 use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent, PanelState},
-    input::{Editor, EditorState, InputEvent, Position, TabSize},
+    input::{
+        Editor, EditorState, InputEvent, LineDecoration, LineDecorationCollection,
+        LineDecorationProvider, Position, TabSize,
+    },
 };
 
 use crate::backup::{Backups, Draft};
+use crate::changes::{self, Change, Choice, Conflict, Hunk};
 use crate::document::{self, Document, SaveError, Stale, Update};
 use crate::editorconfig::{self, Rules};
 use crate::layout::{SavedEditor, EDITOR_PANEL};
@@ -44,6 +48,11 @@ pub struct EditorTab {
     /// 色分けの言語。利用者が変えられる。
     language: &'static str,
     rules: Rules,
+    /// HEAD の内容。信頼していないか、未追跡なら持たない。
+    base: Option<String>,
+    pub hunks: Vec<Hunk>,
+    pub conflicts: Vec<Conflict>,
+    marks: LineDecorationCollection,
     backups: Option<Backups>,
     /// 退避していない変更がある。
     pending: bool,
@@ -106,6 +115,7 @@ impl EditorTab {
         cx: &mut App,
     ) -> Entity<Self> {
         let dirty = document.dirty(&text);
+        let conflicts = changes::conflicts(&text);
         let language = document::language(&document.path, &text);
         let rules = editorconfig::rules(document.root(), &document.path);
         let tab_size = TabSize {
@@ -125,8 +135,9 @@ impl EditorTab {
                 .show_whitespaces(settings.editor_render_whitespace)
                 .default_value(text)
         });
-        state.update(cx, |state, _| {
+        let marks = state.update(cx, |state, cx| {
             state.lsp_mut().completion_provider = Some(Rc::new(crate::words::Words));
+            state.create_line_decorations_collection(Rc::new(Marks::default()), cx)
         });
         cx.new(|cx| {
             cx.subscribe(&state, |tab: &mut Self, _, event: &InputEvent, cx| {
@@ -144,6 +155,10 @@ impl EditorTab {
                 dirty,
                 language,
                 rules,
+                base: None,
+                hunks: Vec::new(),
+                conflicts,
+                marks,
                 backups,
                 pending: false,
                 error: None,
@@ -165,6 +180,7 @@ impl EditorTab {
 
     fn check(&mut self, cx: &mut Context<Self>) {
         self.dirty = self.document.dirty(&self.text(cx));
+        self.mark(cx);
         // 編集した仮開きは、固定する。
         self.preview &= !self.dirty;
         // 変更がなくなった時の退避は、すぐに消す。
@@ -173,6 +189,61 @@ impl EditorTab {
             false => self.discard(),
         }
         cx.notify();
+    }
+
+    pub fn set_base(&mut self, base: Option<String>, cx: &mut Context<Self>) {
+        if self.base != base {
+            self.base = base;
+            self.mark(cx);
+            cx.notify();
+        }
+    }
+
+    /// 変更と競合の位置を読み直して、行の印を更新する。
+    fn mark(&mut self, cx: &mut Context<Self>) {
+        let text = self.text(cx);
+        self.conflicts = changes::conflicts(&text);
+        self.hunks = self
+            .base
+            .as_ref()
+            .map(|base| changes::hunks(base, &text))
+            .unwrap_or_default();
+        let marks = Marks(Rc::new(self.hunks.clone()));
+        self.marks.set_provider(Rc::new(marks), cx);
+    }
+
+    /// カーソルの行の変更を、HEAD の内容に戻す。
+    pub fn revert_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let row = self.state.read(cx).cursor_position().line as usize;
+        let Some(base) = self.base.clone().filter(|_| !self.document.read_only) else {
+            return;
+        };
+        if let Some(hunk) = self.hunks.iter().find(|hunk| hunk.covers(row)) {
+            let next = changes::revert(&base, &self.text(cx), hunk);
+            self.set_text(next, window, cx);
+            self.check(cx);
+        }
+    }
+
+    /// カーソル以降の競合（なければ最初）を、選んだ側にする。
+    pub fn resolve_conflict(
+        &mut self,
+        choice: Choice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let row = self.state.read(cx).cursor_position().line as usize;
+        let found = self
+            .conflicts
+            .iter()
+            .find(|conflict| conflict.end >= row)
+            .or(self.conflicts.first())
+            .cloned();
+        if let Some(conflict) = found.filter(|_| !self.document.read_only) {
+            let next = changes::resolve(&self.text(cx), &conflict, choice);
+            self.set_text(next, window, cx);
+            self.check(cx);
+        }
     }
 
     /// 退避していない変更を書き出す。入力のたびには書かず、ウィンドウが間隔を置いて呼ぶ。
@@ -431,6 +502,32 @@ fn duplicate_lines(text: &str, range: std::ops::Range<usize>) -> (String, u32) {
     (next, block.matches('\n').count() as u32 + 1)
 }
 
+/// 行番号の横の、変更の印。
+#[derive(Default)]
+struct Marks(Rc<Vec<Hunk>>);
+
+impl LineDecorationProvider for Marks {
+    fn line_decorations(&self, rows: std::ops::Range<usize>, _: &App) -> Vec<LineDecoration> {
+        rows.filter_map(|row| {
+            let hunk = self.0.iter().find(|hunk| hunk.covers(row))?;
+            let color = match hunk.change {
+                Change::Added => theme::added_mark(),
+                Change::Modified => theme::modified_mark(),
+                Change::Deleted => theme::danger(),
+            };
+            Some(
+                LineDecoration::new(row)
+                    .with_gutter_icon(crate::assets::CHANGE_BAR, rgb(color).into()),
+            )
+        })
+        .collect()
+    }
+
+    fn has_gutter_icons(&self) -> bool {
+        true
+    }
+}
+
 /// 列の指定は UTF-16 の位置（今の版と同じ）。エディタの部品は文字数で数える。
 fn characters(row: &str, utf16: u32) -> u32 {
     let mut seen = 0;
@@ -477,6 +574,42 @@ impl Render for EditorTab {
             .size_full()
             .flex()
             .flex_col()
+            .when(!self.conflicts.is_empty(), |view| {
+                let count = self.conflicts.len();
+                let choose = |id: &'static str, label: &'static str, choice: Choice| {
+                    div().id(id).underline().child(label).on_click(cx.listener(
+                        move |tab, _, window, cx| tab.resolve_conflict(choice, window, cx),
+                    ))
+                };
+                view.child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .px_2()
+                        .py_1()
+                        .bg(rgb(theme::notice_bg()))
+                        .text_color(rgb(theme::notice_fg()))
+                        .child(div().flex_1().child(trf!(
+                            "{count} merge conflicts. The one at the cursor:",
+                            "マージの競合が{count}か所あります。カーソルの位置の競合:"
+                        )))
+                        .child(choose(
+                            "conflict-current",
+                            tr("Accept Current", "現在の内容"),
+                            Choice::Current,
+                        ))
+                        .child(choose(
+                            "conflict-incoming",
+                            tr("Accept Incoming", "取り込む内容"),
+                            Choice::Incoming,
+                        ))
+                        .child(choose(
+                            "conflict-both",
+                            tr("Accept Both", "両方"),
+                            Choice::Both,
+                        )),
+                )
+            })
             .when_some(notice, |view, notice| {
                 view.child(
                     div()

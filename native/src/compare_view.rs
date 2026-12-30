@@ -24,6 +24,8 @@ pub enum CompareEvent {
 pub struct CompareView {
     pub path: PathBuf,
     pub diff: Diff,
+    /// 競合の解決で開いた。どちらを残すかを選べる。
+    pub choosable: bool,
     focus: FocusHandle,
 }
 
@@ -45,6 +47,7 @@ impl CompareView {
         Self {
             path,
             diff: compare(disk, mine),
+            choosable: true,
             focus: cx.focus_handle(),
         }
     }
@@ -86,30 +89,32 @@ impl Render for CompareView {
                     .gap_2()
                     .px_2()
                     .py_1()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_color(rgb(theme::muted()))
-                            .child(tr("- on disk, + being edited", "- がディスク、+ が編集中")),
-                    )
-                    .child(
-                        button(
-                            "use-disk",
-                            tr("Use the Disk Version", "ディスクの内容にする"),
+                    .when(self.choosable, |row| {
+                        row.child(
+                            div()
+                                .flex_1()
+                                .text_color(rgb(theme::muted()))
+                                .child(tr("- on disk, + being edited", "- がディスク、+ が編集中")),
                         )
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            cx.emit(CompareEvent::UseDisk(view.path.clone()))
-                        })),
-                    )
-                    .child(
-                        button(
-                            "keep-mine",
-                            tr("Overwrite with Mine", "編集中の内容で上書き"),
+                        .child(
+                            button(
+                                "use-disk",
+                                tr("Use the Disk Version", "ディスクの内容にする"),
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                cx.emit(CompareEvent::UseDisk(view.path.clone()))
+                            })),
                         )
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            cx.emit(CompareEvent::KeepMine(view.path.clone()))
-                        })),
-                    ),
+                        .child(
+                            button(
+                                "keep-mine",
+                                tr("Overwrite with Mine", "編集中の内容で上書き"),
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                cx.emit(CompareEvent::KeepMine(view.path.clone()))
+                            })),
+                        )
+                    }),
             )
             .child(
                 uniform_list(

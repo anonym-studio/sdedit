@@ -6,6 +6,7 @@ mod agents_view;
 mod app;
 mod assets;
 mod backup;
+mod changes;
 mod color;
 mod compare_view;
 mod control;
@@ -18,6 +19,7 @@ mod explorer;
 mod git_panel;
 mod git_view;
 mod history;
+mod history_view;
 mod i18n;
 mod layout;
 mod quick_open;
@@ -47,9 +49,9 @@ use crate::workspace::{
     MoveToNextGroup, MoveUp, NavigateBack, NavigateForward, NewFile, NewGroup, NewTerminal,
     NewWindow, NextGroup, NextNotification, NextPane, NextTab, OpenFolder, OpenSettings,
     PreviousGroup, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameGroup, RenameTerminal,
-    ReopenClosed, Save, SaveAll, SaveAs, SearchFolder, ShowAgents, ShowExplorer, ShowGit,
-    ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin,
-    ToggleSidebar,
+    ReopenClosed, RevertChange, Save, SaveAll, SaveAs, SearchFolder, ShowAgents, ShowBlame,
+    ShowExplorer, ShowFileHistory, ShowGit, ShowLog, ShowTerminals, SplitDown, SplitLeft,
+    SplitRight, SplitUp, ToggleEnter, TogglePin, ToggleSidebar,
 };
 
 fn main() {
@@ -237,6 +239,13 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action("Explorer", ShowExplorer),
                 MenuItem::action(tr("Search in Folder", "フォルダー内を検索"), SearchFolder),
                 MenuItem::action(tr("Git Changes", "Git の変更"), ShowGit),
+                MenuItem::action(tr("Commit History", "コミットの履歴"), ShowLog),
+                MenuItem::action(tr("File History", "ファイルの履歴"), ShowFileHistory),
+                MenuItem::action("Blame", ShowBlame),
+                MenuItem::action(
+                    tr("Revert Change at Cursor", "カーソル位置の変更を戻す"),
+                    RevertChange,
+                ),
                 MenuItem::action(
                     tr("Toggle Sidebar", "サイドバーの表示を切り替え"),
                     ToggleSidebar,

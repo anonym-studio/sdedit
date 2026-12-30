@@ -49,6 +49,8 @@ pub enum ExplorerEvent {
     /// `true` は仮開き（1回のクリック）。
     Open(PathBuf, bool),
     Do(FileOp),
+    /// 選んだ2つのファイルを比べる。
+    Compare(PathBuf, PathBuf),
 }
 
 impl EventEmitter<ExplorerEvent> for Explorer {}
@@ -365,6 +367,18 @@ impl Explorer {
             .map(|explorer| explorer.read(cx).root.clone())
             .unwrap_or_default();
         let relative = path.strip_prefix(&root).unwrap_or(&path);
+        let pair = explorer
+            .upgrade()
+            .map(|explorer| explorer.read(cx).targets(&path))
+            .filter(|targets| targets.len() == 2 && targets.iter().all(|path| path.is_file()));
+        let compare = pair.map(|pair| {
+            item(
+                tr("Compare Selected", "選んだ2つを比較"),
+                Box::new(move |_, _, cx| {
+                    cx.emit(ExplorerEvent::Compare(pair[0].clone(), pair[1].clone()))
+                }),
+            )
+        });
         let reveal = {
             let path = path.clone();
             item(
@@ -403,6 +417,7 @@ impl Explorer {
             relative.to_string_lossy().into_owned(),
         ))
         .item(reveal)
+        .when_some(compare, |menu, compare| menu.item(compare))
     }
 
     fn paste(&mut self, dir: PathBuf, cx: &mut Context<Self>) {

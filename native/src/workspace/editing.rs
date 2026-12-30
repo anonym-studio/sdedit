@@ -31,6 +31,9 @@ impl Workspace {
                     workspace.open_from_explorer(path, *preview, window, cx)
                 }
                 ExplorerEvent::Do(op) => workspace.file_op(op, window, cx),
+                ExplorerEvent::Compare(before, after) => {
+                    workspace.compare_files(before, after, window, cx)
+                }
             },
         )
         .detach();
@@ -177,6 +180,7 @@ impl Workspace {
         })
         .detach();
         self.editors.push(tab.clone());
+        self.load_base(tab, cx);
     }
 
     /// Explorer の1回のクリックは仮開き、2回目で固定する。
