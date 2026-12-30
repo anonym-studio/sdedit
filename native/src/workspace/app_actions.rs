@@ -112,36 +112,40 @@ impl Workspace {
                 return;
             }
         };
+        // 利用者の場所と、全体の場所。書き込む権限がなければ、内容を示すエラーになる。
         let content = info.content;
-        let Some(target) = info.targets.into_iter().find(|target| target.id == "user") else {
-            return;
-        };
-        let installed = matches!(target.state, "installed" | "outdated");
-        let detail = format!("{}\n\n{content}", target.path.display());
-        let answer = window.prompt(
-            PromptLevel::Info,
-            title,
-            Some(&detail),
-            &[
-                match installed {
-                    true => tr("Remove", "削除する"),
-                    false => tr("Install", "導入する"),
-                },
-                tr("Cancel", "キャンセル"),
-            ],
-            cx,
-        );
+        let choices: Vec<_> = info
+            .targets
+            .into_iter()
+            .map(|target| {
+                let installed = matches!(target.state, "installed" | "outdated");
+                let folder = match target.id {
+                    "system" => "/usr/local/bin",
+                    _ => "~/.local/bin",
+                };
+                let label = match installed {
+                    true => trf!("Remove from {folder}", "{folder} から削除"),
+                    false => trf!("Install to {folder}", "{folder} へ導入"),
+                };
+                (label, target.path, installed)
+            })
+            .collect();
+        let mut buttons: Vec<&str> = choices.iter().map(|(label, ..)| label.as_str()).collect();
+        buttons.push(tr("Cancel", "キャンセル"));
+        let answer = window.prompt(PromptLevel::Info, title, Some(&content), &buttons, cx);
         cx.spawn_in(window, async move |workspace, cx| {
-            if answer.await != Ok(0) {
+            let Some((_, path, installed)) = answer.await.ok().and_then(|at| choices.get(at))
+            else {
                 return;
-            }
+            };
             let done = match installed {
-                true => command_installer::uninstall(&target.path, &content),
-                false => command_installer::install(&target.path, &content),
+                true => command_installer::uninstall(path, &content),
+                false => command_installer::install(path, &content),
             };
             if let Err(error) = done {
+                let detail = format!("{}\n{error}", path.display());
                 let _ = workspace.update_in(cx, |_, window, cx| {
-                    editing::report(title, &error, window, cx)
+                    editing::report(title, &detail, window, cx)
                 });
             }
         })

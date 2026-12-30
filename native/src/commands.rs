@@ -81,8 +81,8 @@ commands! {
     "markdown-preview", "Markdown Preview", "Markdown のプレビュー", ShowPreview, EDITOR, ["cmd-shift-v"];
     "navigate-back", "Go Back", "戻る", NavigateBack, None, ["ctrl--"];
     "navigate-forward", "Go Forward", "進む", NavigateForward, None, ["ctrl-shift--"];
-    "go-to-definition", "Go to Definition", "定義へ移動", GoToDefinition, EDITOR, ["f12"], hidden;
-    "rename-symbol", "Rename Symbol", "名前を変更（シンボル）", Rename, EDITOR, ["f2"], hidden;
+    "go-to-definition", "Go to Definition", "定義へ移動", GoToDefinition, EDITOR, ["f12"];
+    "rename-symbol", "Rename Symbol", "名前を変更（シンボル）", Rename, EDITOR, ["f2"];
     "find-references", "Find References", "参照を検索", FindReferences, EDITOR, ["shift-f12"];
     "format-document", "Format Document", "ドキュメントの整形", FormatDocument, EDITOR, ["shift-alt-f"];
     "problems", "Problems", "問題", ShowProblems, None, [];
@@ -104,10 +104,10 @@ commands! {
     "agent-integration", "Agent Integration", "エージェント連携", ShowAgents, None, [];
     "next-attention", "Go to Next Notification", "次の通知へ移動", NextNotification, None, ["cmd-shift-j"];
     "toggle-enter", "Toggle Enter Sending", "Enter 送信の許可を切り替え", ToggleEnter, None, [];
-    "terminal-copy", "Copy (Terminal)", "コピー（端末）", Copy, TERMINAL, ["cmd-c"], hidden;
-    "terminal-paste", "Paste (Terminal)", "貼り付け（端末）", Paste, TERMINAL, ["cmd-v"], hidden;
-    "terminal-select-all", "Select All (Terminal)", "すべて選択（端末）", SelectAll, TERMINAL, ["cmd-a"], hidden;
-    "terminal-find", "Find (Terminal)", "検索（端末）", Find, TERMINAL, ["cmd-f"], hidden;
+    "terminal-copy", "Copy (Terminal)", "コピー（端末）", Copy, TERMINAL, ["cmd-c"];
+    "terminal-paste", "Paste (Terminal)", "貼り付け（端末）", Paste, TERMINAL, ["cmd-v"];
+    "terminal-select-all", "Select All (Terminal)", "すべて選択（端末）", SelectAll, TERMINAL, ["cmd-a"];
+    "terminal-find", "Find (Terminal)", "検索（端末）", Find, TERMINAL, ["cmd-f"];
     "split-left", "Split Left", "左に分割", SplitLeft, None, [], pane;
     "split-right", "Split Right", "右に分割", SplitRight, None, [], pane;
     "split-above", "Split Up", "上に分割", SplitUp, None, [], pane;
