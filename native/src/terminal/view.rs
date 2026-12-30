@@ -1,14 +1,17 @@
 //! 端末1つ分の表示と入力。
 
-use std::{ops::Range, path::Path};
+use std::{
+    ops::Range,
+    path::{Path, PathBuf},
+};
 
 use gpui::prelude::*;
 use gpui::{
     actions, anchored, canvas, deferred, div, fill, font, point, px, rgb, size, App, Bounds,
-    ClipboardItem, Context, ElementInputHandler, Entity, EntityInputHandler, FocusHandle,
-    Focusable, Font, FontStyle, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, ScrollEvent, SharedString, TextAlign, TextRun, UTF16Selection,
-    UnderlineStyle, Window,
+    ClipboardItem, Context, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, Font, FontStyle, FontWeight, Hsla, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, SharedString, TextAlign, TextRun,
+    UTF16Selection, UnderlineStyle, Window,
 };
 use libghostty_vt::{
     color::Rgb,
@@ -21,8 +24,12 @@ use libghostty_vt::{
 
 use sdedit_core::pty_manager::{PtyEvent, PtyLaunch, PtyManager};
 
-use super::{find, keys, links, screen::Screen, select};
-use crate::workspace::{CloseTerminal, SplitDown, SplitRight, Workspace};
+use super::{
+    find, keys, links,
+    screen::{Screen, Signal},
+    select,
+};
+use crate::workspace::{CloseTerminal, SplitDown, SplitRight, ToggleEnter, Workspace};
 
 const FONT: &str = "Menlo";
 // 今の版の端末の初期値（14px、スクロールバック1000行）に合わせる。設定は未実装。
@@ -32,6 +39,15 @@ const LINE_HEIGHT: f32 = 17.;
 const SELECTION: u32 = 0x2f5a8f;
 
 actions!(terminal, [Copy, Paste, SelectAll, Find]);
+
+/// ウィンドウに知らせる出来事。
+pub enum TerminalEvent {
+    /// Enter を送った。
+    Input,
+    Signal(Signal),
+}
+
+impl EventEmitter<TerminalEvent> for TerminalView {}
 
 pub struct TerminalView {
     id: String,
@@ -47,6 +63,8 @@ pub struct TerminalView {
     cursor: Point<Pixels>,
     marked: String,
     exited: bool,
+    /// `send --enter` を受け付けるか。右クリックのメニューの表示に使う。
+    pub allow_enter: bool,
     /// ドラッグ中の始点。
     anchor: Option<select::Anchor>,
     /// 右クリックのメニューの位置。
@@ -62,6 +80,8 @@ impl TerminalView {
         id: String,
         pty: PtyManager,
         folder: &Path,
+        launch: PtyLaunch,
+        control: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Result<Entity<Self>, String> {
@@ -77,8 +97,8 @@ impl TerminalView {
             folder,
             grid.0,
             grid.1,
-            None,
-            PtyLaunch::DefaultShell,
+            control,
+            launch,
             move |event| sender.send_blocking(event).is_ok(),
         )
         .map_err(|e| format!("{e:?}"))?;
@@ -97,6 +117,7 @@ impl TerminalView {
             cursor: Point::default(),
             marked: String::new(),
             exited: false,
+            allow_enter: false,
             anchor: None,
             menu: None,
             find: None,
@@ -121,6 +142,9 @@ impl TerminalView {
                 let replies = self.screen.feed(&data);
                 if !replies.is_empty() {
                     self.send(&replies);
+                }
+                for signal in self.screen.signals() {
+                    cx.emit(TerminalEvent::Signal(signal));
                 }
             }
             _ => self.exited = true,
@@ -155,6 +179,9 @@ impl TerminalView {
             select::clear(&self.screen.terminal);
             let _ = self.screen.terminal.scroll_viewport(ScrollViewport::Bottom);
             self.send(&bytes);
+            if stroke.key == "enter" {
+                cx.emit(TerminalEvent::Input);
+            }
             cx.stop_propagation();
             cx.notify();
         }
@@ -228,10 +255,25 @@ impl TerminalView {
                 cx.notify();
                 return;
             }
-            let text = self.screen.paste(&text);
-            self.type_text(&text);
+            self.insert(&text, cx);
         }
         cx.notify();
+    }
+
+    /// 貼り付けと同じ方法で入力する。
+    pub fn insert(&mut self, text: &str, cx: &mut Context<Self>) {
+        let text = self.screen.paste(text);
+        self.type_text(&text);
+        // 括弧付き貼り付けでなければ、改行は Enter と同じ。
+        if !text.starts_with("\x1b[200~") && text.contains('\r') {
+            cx.emit(TerminalEvent::Input);
+        }
+    }
+
+    /// Enter を送る。
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
+        self.type_text("\r");
+        cx.emit(TerminalEvent::Input);
     }
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
@@ -357,6 +399,19 @@ impl TerminalView {
                     })),
                 )
                 .child(
+                    item(
+                        if self.allow_enter {
+                            "Enter 送信を禁止"
+                        } else {
+                            "Enter 送信を許可"
+                        },
+                        !self.exited,
+                    )
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.dispatch(Box::new(ToggleEnter), window, cx)
+                    })),
+                )
+                .child(
                     item("端末を閉じる", true).on_click(cx.listener(|view, _, window, cx| {
                         view.dispatch(Box::new(CloseTerminal), window, cx)
                     })),
@@ -387,7 +442,7 @@ impl TerminalView {
     }
 
     fn header(&self) -> String {
-        let mut parts = vec![self.id.clone()];
+        let mut parts = Vec::new();
         for value in [self.screen.terminal.title(), self.screen.terminal.pwd()]
             .into_iter()
             .flatten()
@@ -395,9 +450,6 @@ impl TerminalView {
             if !value.is_empty() {
                 parts.push(String::from_utf8_lossy(value).into_owned());
             }
-        }
-        if !self.screen.notice().is_empty() {
-            parts.push(self.screen.notice().to_owned());
         }
         if let Some(find) = &self.find {
             parts = vec![format!("検索: {}▏ {}", find.query, find.status)];

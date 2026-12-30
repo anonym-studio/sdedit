@@ -14,8 +14,17 @@ use libghostty_vt::{
 struct Effects {
     /// 端末が問い合わせに返すバイト列。`vt_write` の後に PTY へ書く。
     replies: Vec<u8>,
-    /// 最後に届いた通知。OSC 9／777／133 とベル。
-    notice: String,
+    signals: Vec<Signal>,
+}
+
+/// 端末のプログラムからの合図。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Signal {
+    Bell,
+    /// OSC 9／777 の通知。
+    Notice(String),
+    /// OSC 133;D の、コマンドの終了コード。
+    Exit(i32),
 }
 
 impl OnPtyWrite for Effects {
@@ -26,7 +35,7 @@ impl OnPtyWrite for Effects {
 
 impl OnBell for Effects {
     fn on_bell(&mut self, _: &Terminal<'_>) {
-        self.notice = "bell".into();
+        self.signals.push(Signal::Bell);
     }
 }
 
@@ -36,18 +45,20 @@ impl OnDesktopNotification for Effects {
         _: &'t Terminal<'_>,
         notification: DesktopNotification<'t>,
     ) {
-        self.notice = format!(
-            "notification: {} {}",
-            String::from_utf8_lossy(notification.title()),
-            String::from_utf8_lossy(notification.body())
-        );
+        let parts = [notification.title(), notification.body()];
+        let message: Vec<_> = parts
+            .iter()
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect();
+        self.signals.push(Signal::Notice(message.join(" · ")));
     }
 }
 
 impl OnSemanticPrompt for Effects {
     fn on_semantic_prompt<'t>(&mut self, _: &'t Terminal<'_>, prompt: SemanticPrompt<'t>) {
-        if let Ok(kind) = prompt.kind() {
-            self.notice = format!("prompt: {kind:?} {:?}", prompt.exit_code());
+        if let Some(code) = prompt.exit_code() {
+            self.signals.push(Signal::Exit(code));
         }
     }
 }
@@ -78,10 +89,12 @@ impl Screen {
             .unwrap_or_default()
     }
 
-    pub fn notice(&self) -> &str {
+    /// 前に呼んでから届いた合図。
+    pub fn signals(&mut self) -> Vec<Signal> {
         self.terminal
-            .effect_handler::<Effects>()
-            .map_or("", |effects| effects.notice.as_str())
+            .effect_handler_mut::<Effects>()
+            .map(|effects| std::mem::take(&mut effects.signals))
+            .unwrap_or_default()
     }
 
     /// 貼り付けで PTY に送る文字列。
@@ -106,14 +119,16 @@ mod tests {
     }
 
     #[test]
-    fn answers_queries_and_keeps_the_last_notice() {
+    fn answers_queries_and_reports_signals() {
         let mut screen = screen();
         assert_eq!(screen.feed(b"\x1b[6n"), b"\x1b[1;1R");
         assert!(screen.feed(b"plain").is_empty());
-        screen.feed(b"\x07");
-        assert_eq!(screen.notice(), "bell");
-        screen.feed(b"\x1b]9;done\x07");
-        assert!(screen.notice().contains("done"));
+        screen.feed(b"\x07\x1b]9;done\x07\x1b]133;D;2\x07");
+        assert_eq!(
+            screen.signals(),
+            [Signal::Bell, Signal::Notice("done".into()), Signal::Exit(2)]
+        );
+        assert!(screen.signals().is_empty());
     }
 
     #[test]

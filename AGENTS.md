@@ -40,7 +40,7 @@ npm ci            # 依存関係の準備
 npm run check     # 完了前の検証一式（型検査とビルド、整形確認、clippy、テスト）
 ```
 
-`native/`（macOS）のビルドには Zig 0.17.0 が必要です。`PATH` に置くか、環境変数 `ZIG` で実行ファイルを指定します。初回は Ghostty のソースを取得します。
+`native/`（macOS）のビルドには Zig 0.17.0 が必要です。`PATH` に置くか、環境変数 `ZIG` で実行ファイルを指定します。初回は Ghostty のソースを取得します。開発中のアプリで `wsctl` を使う場合は、`cargo build --manifest-path cli/Cargo.toml --target-dir native/target` で隣に置きます。
 
 個別に実行する場合は次を使います。
 

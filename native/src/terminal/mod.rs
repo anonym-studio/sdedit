@@ -7,4 +7,5 @@ mod screen;
 mod select;
 mod view;
 
-pub use view::{Copy, Find, Paste, SelectAll, TerminalView};
+pub use screen::Signal;
+pub use view::{Copy, Find, Paste, SelectAll, TerminalEvent, TerminalView};

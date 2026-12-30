@@ -12,6 +12,7 @@ gpui = "0.3.0"
 gpui-kit = "1.2.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
 # crates.io の 0.2.2 は Zig 0.15 が必要で、macOS 27 の SDK にリンクできないため、開発版を固定して使う。
+sdedit-control = { path = "../cli" }
 libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs.git", rev = "d02969b987f5bb413bff1a08e42c5ad70af4acf8", features = ["vendored"] }
 sdedit-core = { path = "../core" }
 
@@ -28,5 +29,4 @@ strip = true
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
 gpui-kit = { version = "1.2.0", features = ["test-support"] }
-sdedit-control = { path = "../cli" }
 tempfile = "3"

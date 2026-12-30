@@ -2,7 +2,9 @@
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
+mod control;
 mod startup;
+mod status;
 mod terminal;
 mod workspace;
 
@@ -17,7 +19,7 @@ use sdedit_core::pty_manager::PtyManager;
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
     CloseTerminal, MoveDown, MoveLeft, MoveRight, MoveUp, NewTerminal, NextPane, NextTab,
-    PreviousPane, PreviousTab, SplitDown, SplitRight, Workspace,
+    PreviousPane, PreviousTab, SplitDown, SplitRight, ToggleEnter, Workspace,
 };
 
 actions!(sdedit, [Quit]);
@@ -71,6 +73,7 @@ fn main() {
                     MenuItem::action("右に分割", SplitRight),
                     MenuItem::action("下に分割", SplitDown),
                     MenuItem::separator(),
+                    MenuItem::action("Enter 送信の許可を切り替え", ToggleEnter),
                     MenuItem::action("端末を閉じる", CloseTerminal),
                 ],
             ),
