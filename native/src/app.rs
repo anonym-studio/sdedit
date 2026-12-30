@@ -89,6 +89,20 @@ fn remember_folder(folder: &Path, dir: Option<&Path>) {
     write(dir, RECENT_FILE, &recent);
 }
 
+/// 最近のフォルダーの一覧から外す。フォルダーは変えない。
+pub fn forget_folder(folder: &Path, cx: &App) {
+    let dir = cx
+        .try_global::<Shell>()
+        .and_then(|shell| shell.data_dir.clone());
+    forget(folder, dir.as_deref());
+}
+
+fn forget(folder: &Path, dir: Option<&Path>) {
+    let mut recent: Vec<PathBuf> = read(dir, RECENT_FILE);
+    recent.retain(|seen| seen != folder);
+    write(dir, RECENT_FILE, &recent);
+}
+
 pub fn saved_windows(cx: &App) -> Vec<SavedWindow> {
     let dir = cx.global::<Shell>().data_dir.clone();
     read(dir.as_deref(), SESSION_FILE)
@@ -343,6 +357,10 @@ mod tests {
         let recent: Vec<PathBuf> = read(Some(dir.path()), RECENT_FILE);
         assert_eq!(recent.len(), MAX_RECENT);
         assert_eq!(recent[..2], [PathBuf::from("/w/5"), PathBuf::from("/w/9")]);
+        forget(Path::new("/w/5"), Some(dir.path()));
+        let recent: Vec<PathBuf> = read(Some(dir.path()), RECENT_FILE);
+        assert_eq!(recent.len(), MAX_RECENT - 1);
+        assert_eq!(recent[0], PathBuf::from("/w/9"));
     }
 
     #[gpui::test]

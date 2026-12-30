@@ -621,11 +621,26 @@ impl Workspace {
             .filter(|folder| folder.is_dir())
             .map(|folder| {
                 let label: SharedString = folder.display().to_string().into();
+                let forgotten = folder.clone();
+                let remove = div()
+                    .id(SharedString::from(format!("forget-{label}")))
+                    .px_1()
+                    .text_color(rgb(theme::muted()))
+                    .hover(|style| style.text_color(rgb(theme::text())))
+                    .child("×")
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.stop_propagation();
+                        crate::app::forget_folder(&forgotten, cx);
+                        cx.notify();
+                    }));
                 row(label.clone(), label)
+                    .flex()
+                    .gap_2()
                     .text_color(rgb(theme::muted()))
                     .on_click(cx.listener(move |_, _, window, cx| {
                         Self::open_in_place(folder.clone(), window, cx)
                     }))
+                    .child(remove)
             })
             .collect::<Vec<_>>();
         div()

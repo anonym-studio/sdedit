@@ -108,6 +108,8 @@ pub struct Explorer {
     clipboard: Option<(Vec<PathBuf>, bool)>,
     /// `⌘クリック` で複数選んだ項目。
     marked: BTreeSet<SharedString>,
+    /// `⇧クリック` で範囲を選ぶ時の起点。
+    anchor: Option<SharedString>,
     /// Git の変更の印。フォルダーには、中に変更があることを示す。
     git: Rc<BTreeMap<PathBuf, char>>,
 }
@@ -131,6 +133,7 @@ impl Explorer {
             prompt: None,
             clipboard: None,
             marked: BTreeSet::new(),
+            anchor: None,
             git: Rc::default(),
         };
         explorer.reload(cx);
@@ -200,8 +203,23 @@ impl Explorer {
             }
         }
         if !self.marked.remove(&id) {
-            self.marked.insert(id);
+            self.marked.insert(id.clone());
         }
+        self.anchor = Some(id);
+        cx.notify();
+    }
+
+    /// 起点から `id` まで、表示している順に選ぶ。
+    pub fn mark_range(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        let position = |id: &SharedString| self.shown.iter().position(|(shown, _)| shown == id);
+        let Some(end) = position(&id) else {
+            return;
+        };
+        let start = self.anchor.as_ref().and_then(position).unwrap_or(end);
+        self.marked = self.shown[start.min(end)..=start.max(end)]
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect();
         cx.notify();
     }
 
@@ -688,7 +706,14 @@ impl Render for Explorer {
                                     });
                                     return;
                                 }
+                                if event.modifiers().shift {
+                                    let _ = explorer.update(cx, |explorer, cx| {
+                                        explorer.mark_range(id.clone(), cx)
+                                    });
+                                    return;
+                                }
                                 let _ = explorer.update(cx, |explorer, cx| {
+                                    explorer.anchor = Some(id.clone());
                                     explorer.marked.clear();
                                     cx.notify();
                                 });
@@ -706,5 +731,31 @@ impl Render for Explorer {
                     }),
                 ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn marks_the_visible_range_from_the_anchor(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_kit::init);
+        let folder = tempfile::tempdir().unwrap();
+        let root = sdedit_core::paths::canonicalize(folder.path()).unwrap();
+        for name in ["a", "b", "c", "d"] {
+            std::fs::write(root.join(name), "").unwrap();
+        }
+        let explorer = cx.add_window(|_, cx| Explorer::new(root.clone(), cx));
+        let id = |name: &str| SharedString::from(root.join(name).to_string_lossy().into_owned());
+        explorer
+            .update(cx, |explorer, _, cx| {
+                explorer.toggle_mark(id("c"), cx);
+                explorer.mark_range(id("a"), cx);
+                assert_eq!(explorer.marked, [id("a"), id("b"), id("c")].into());
+                explorer.mark_range(id("d"), cx);
+                assert_eq!(explorer.marked, [id("c"), id("d")].into());
+            })
+            .unwrap();
     }
 }

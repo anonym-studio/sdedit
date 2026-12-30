@@ -99,7 +99,6 @@ Settings, key assignments, recent folders, trusted folders, layouts, unsaved con
 
 - macOS only.
 - No Go to Symbol in a file.
-- The Explorer selects several items with `⌘click`; there is no range selection, and a recent folder cannot be removed from the list.
 - The indent width cannot be changed from the status bar.
 - A change in the editor is reverted from the context menu, not by clicking the gutter mark.
 - Links with spaces inside quotes or split across lines cannot be `⌘click`ed in terminals.
