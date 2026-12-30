@@ -2,7 +2,10 @@
 
 use crate::i18n::tr;
 use gpui::prelude::*;
-use gpui::{div, px, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window};
+use gpui::{
+    canvas, div, px, relative, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    Window,
+};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 
 use crate::diff_view::DiffView;
@@ -10,11 +13,14 @@ use crate::git_view::GitView;
 use crate::theme;
 
 const LIST_WIDTH: f32 = 280.;
+/// これより狭い欄では、一覧と差分を上下に並べる。
+const STACK_WIDTH: f32 = 640.;
 
 pub struct GitPanel {
     list: Entity<GitView>,
     diff: Option<Entity<DiffView>>,
     focus: FocusHandle,
+    stacked: bool,
 }
 
 impl GitPanel {
@@ -23,12 +29,23 @@ impl GitPanel {
             list,
             diff: None,
             focus: cx.focus_handle(),
+            stacked: false,
         }
     }
 
     pub fn show_diff(&mut self, diff: Option<Entity<DiffView>>, cx: &mut Context<Self>) {
         self.diff = diff;
         cx.notify();
+    }
+}
+
+impl GitPanel {
+    fn fit(&mut self, width: f32, cx: &mut Context<Self>) {
+        let stacked = width < STACK_WIDTH;
+        if self.stacked != stacked {
+            self.stacked = stacked;
+            cx.notify();
+        }
     }
 }
 
@@ -41,35 +58,59 @@ impl Focusable for GitPanel {
 }
 
 impl Render for GitPanel {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let stacked = self.stacked;
+        let view = cx.entity().downgrade();
+        let list = div()
+            .flex_none()
+            .border_color(rgb(theme::line()))
+            .bg(rgb(theme::sidebar()))
+            .map(|list| match stacked {
+                true => list.w_full().h(relative(0.45)).border_b_1(),
+                false => list.w(px(LIST_WIDTH)).h_full().border_r_1(),
+            })
+            .child(self.list.clone());
+        let diff = div().flex_1().min_w_0().min_h_0();
+        let diff = match &self.diff {
+            Some(view) => diff.child(view.clone()),
+            None => diff
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(rgb(theme::muted()))
+                .child(tr(
+                    "Select a file to see its changes",
+                    "ファイルを選ぶと、差分を表示します",
+                )),
+        };
         div()
             .track_focus(&self.focus)
             .size_full()
             .flex()
+            .flex_col()
+            // 欄の幅を測る。描画の途中では状態を変えられないため、後で反映する。
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        let width = f32::from(bounds.size.width);
+                        cx.defer(move |cx| {
+                            let _ = view.update(cx, |view, cx| view.fit(width, cx));
+                        });
+                    },
+                    |_, _, _, _| {},
+                )
+                .w_full()
+                .h(px(0.)),
+            )
             .child(
                 div()
-                    .w(px(LIST_WIDTH))
-                    .h_full()
-                    .flex_none()
-                    .border_r_1()
-                    .border_color(rgb(theme::line()))
-                    .bg(rgb(theme::sidebar()))
-                    .child(self.list.clone()),
-            )
-            .child(match &self.diff {
-                Some(diff) => div().flex_1().min_w_0().h_full().child(diff.clone()),
-                None => div()
                     .flex_1()
-                    .h_full()
+                    .min_h_0()
                     .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(rgb(theme::muted()))
-                    .child(tr(
-                        "Select a file to see its changes",
-                        "ファイルを選ぶと、差分を表示します",
-                    )),
-            })
+                    .when(stacked, |body| body.flex_col())
+                    .child(list)
+                    .child(diff),
+            )
     }
 }
 
