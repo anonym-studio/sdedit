@@ -132,7 +132,7 @@ export const limit: number = 'ten'
         case 'lsp_configure': return null;
         case 'usage_configure': case 'usage_refresh': return null;
         case 'usage_snapshot': return usage;
-        case 'get_app_info': return { version: '0.1.4', debug: false, os: 'macos', arch: 'aarch64', logPath: '/sample-project/sdedit.log' };
+        case 'get_app_info': return { version: '0.1.6', debug: false, os: 'macos', arch: 'aarch64', logPath: '/sample-project/sdedit.log' };
         case 'set_restore_windows': case 'set_display_language': case 'set_terminal_control_enabled': case 'set_recent_folders':
         case 'set_menu_state': case 'set_terminal_title': case 'set_terminal_status':
         case 'pty_resize': case 'pty_ack_output': case 'pty_write': case 'pty_kill':

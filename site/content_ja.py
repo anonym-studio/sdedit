@@ -25,7 +25,7 @@ COPY = {
     'cards': [
         ('タブのレイアウト', 'Explorer 以外の主な画面（エディタ、端末、検索、Git の変更、問題、出力、設定など）はタブです。ドラッグで分割・移動し、ペインを最大化できます。別のフォルダーは、別のウィンドウで同時に開けます。'),
         ('タブグループ', '作業ごとにタブと分割配置をまとめ、キー操作で切り替えます。隠れたグループの端末は動き続け、配置は次回に復元します。'),
-        ('ローカルで動くアプリ', 'Tauri v2（Rust と OS の WebView）と CodeMirror 6 で構成します。エディタと端末の機能に外部のサービスは使いません。配布アーカイブは約 7〜9 MB です（v0.1.5）。'),
+        ('ローカルで動くアプリ', 'Tauri v2（Rust と OS の WebView）と CodeMirror 6 で構成します。エディタと端末の機能に外部のサービスは使いません。配布アーカイブは約 7〜9 MB です（v0.1.6）。'),
         ('複数の端末', '端末ごとに実行中・入力待ち・完了・異常・待機の状態と判定の根拠を保持し、待ち時間順の一覧から移動できます。状態は端末の合図と wsctl の通知から判定します。'),
         ('外部編集と未保存内容', '外部で変更されたファイルは、未編集なら再読み込みします。未保存の変更がある場合は上書きせず、比較して選びます。未保存の内容は退避して復元します（上限があります）。'),
         ('wsctl と権限', 'アプリ内の端末から、ファイル表示、ペイン分割、通知、状態の取得、文字列の送信ができます。送信先での実行は、受け側で許可した端末だけです。信頼していないフォルダーでは Git を実行しません。'),
@@ -63,6 +63,10 @@ COPY = {
         ('エージェントに wsctl の使い方を渡す', 'terminals-and-agents/#skill'),
         ('別の端末にコマンドを送る', 'wsctl/#send'),
         ('外部編集と競合したファイルを直す', 'editor-and-files/#conflicts'),
+        ('Rust / Python の診断と補完を使う', 'editor-and-files/#language-servers'),
+        ('ブランチを切り替えて pull / push する', 'git-and-trust/#branches'),
+        ('エラーや選択範囲をエージェントへ送る', 'terminals-and-agents/#send-to-terminal'),
+        ('エージェントの利用枠を確認する', 'terminals-and-agents/#usage'),
         ('Git が無効と表示される', 'git-and-trust/#trust'),
         ('エラーログを探して報告する', 'settings-and-faq/#report'),
         ('使えない機能を確認する', 'limitations/#about'),
@@ -70,8 +74,8 @@ COPY = {
     'limits_title': '現在できないこと',
     'limits_lead': 'プレリリースのため、一般的なエディタにある機能の一部はまだありません。主なものは次のとおりです。',
     'limits_main': [
-        'TypeScript / JavaScript 以外の言語サーバー機能と整形',
-        'マージ競合解決の専用画面、ブランチ操作や push / pull',
+        'TypeScript / JavaScript、Rust、Python 以外の型の診断や定義への移動',
+        'マージ、リベース、stash、ブランチの削除などの操作',
         'UTF-8 以外の文字コードと、1 MiB を超えるファイルの編集',
         'タスク実行、テスト一覧、デバッガー',
         '拡張機能・プラグインの追加と、自動更新',
@@ -228,7 +232,24 @@ sdedit /path/to/project
 <tr><td>シンボルの名前変更（変更内容を確認してから適用）</td><td><kbd>F2</kbd></td></tr>
 <tr><td>ドキュメントの整形</td><td><kbd>Alt+Shift+F</kbd></td></tr>
 </tbody></table>
-<p><strong>問題</strong> タブは診断を一覧し、選ぶと該当箇所を開きます。1 MiB を超えるソースファイルと、4 MiB を超える依存パッケージの型定義は解析に読み込まないため、その場合は「一部の結果のみ」と表示します。他の言語の診断や補完（LSP）には未対応です。</p>'''),
+<p><strong>問題</strong> タブは診断を一覧し、選ぶと該当箇所を開きます。1 MiB を超えるソースファイルと、4 MiB を超える依存パッケージの型定義は解析に読み込まないため、その場合は「一部の結果のみ」と表示します。Rust と Python は<a href="#language-servers">言語サーバー</a>を使います。</p>'''),
+                ('language-servers', 'Rust / Python の言語サーバー', '''<p>導入済みの言語サーバーを使い、診断、ホバー、補完、シグネチャヘルプ、定義への移動、参照の一覧、名前の変更、整形ができます。キーは TypeScript / JavaScript と同じです。言語サーバーは同梱していません。</p>
+<table><thead><tr><th>言語</th><th>サーバー</th><th>導入の例</th></tr></thead><tbody>
+<tr><td>Rust</td><td><code>rust-analyzer</code></td><td><code>rustup component add rust-analyzer</code></td></tr>
+<tr><td>Python</td><td>Pyright または basedpyright</td><td><code>npm install -g pyright</code> または <code>pip install basedpyright</code></td></tr>
+</tbody></table>
+<ol>
+<li>フォルダーを開き、<code>.rs</code> か <code>.py</code> のファイルを開きます。ステータスバーに <strong>未許可</strong> と表示します。</li>
+<li>表示を押し、実行ファイルとフォルダーの場所を確認して許可します。</li>
+<li>読み込みが終わると <strong>使用中</strong> になります。</li>
+</ol>
+<ul>
+<li>サーバーはプロジェクトのコード（<code>build.rs</code> など）を実行することがあります。許可はフォルダーと言語ごとで、Git の信頼とは別です。<strong>設定</strong> の <strong>信頼済みフォルダー</strong> で取り消せます。</li>
+<li>実行ファイルは自動で検出します。場所の指定とオフは、設定の <strong>言語サーバー</strong> で行います。</li>
+<li>サーバーがエラーで停止した場合は、ステータスバーの表示を押すと起動し直します。</li>
+<li>整形はサーバーが対応する場合だけです。Pyright と basedpyright は整形に対応していません。クイックフィックスは使えません。</li>
+<li>開いたフォルダーの外にある定義は、読み取り専用で開きます。</li>
+</ul>'''),
                 ('search', '検索と置換', '''<p><kbd>Cmd/Ctrl+Shift+F</kbd> でワークスペース全体を検索します。大文字と小文字の区別、単語単位、正規表現、対象・除外ファイルのパターン（例: <code>src/**, *.ts</code>）を指定できます。</p>
 <p>置換する場合は <strong>置換</strong> を有効にし、<strong>置換をプレビュー</strong> で内容を確認してから <strong>置換を適用</strong> します。</p>
 <p><code>.gitignore</code> で除外したファイルと <code>.git</code> は検索しません。1 MiB を超えるファイルとバイナリファイルも対象外で、結果は 500 件までです。</p>'''),
@@ -255,14 +276,14 @@ sdedit /path/to/project
         },
         'git-and-trust': {
             'title': 'Git とフォルダーの信頼',
-            'summary': 'フォルダーを信頼する意味、変更の確認、ステージ、コミット、破棄。',
+            'summary': 'フォルダーの信頼、変更の確認、コミット、ブランチと同期、履歴、競合の解決。',
             'sections': [
                 ('trust', 'フォルダーを信頼する', '''<p>Git の設定には、手元のプログラムを実行できるものがあります。そのため sdedit は、フォルダーを信頼するまで Git コマンドを実行しません。</p>
 <figure><img src="{assets}/img/img03-ja.webp" alt="Explorer の上部に「信頼するまで Git は無効です。」と「信頼…」ボタン、ステータスバーに「Git: 未信頼」を表示した画面" loading="lazy"><figcaption>信頼する前の画面</figcaption></figure>
 <ol><li>内容を確認できるフォルダーであることを確かめます。</li><li>Explorer の <strong>信頼…</strong> か、ステータスバーの <strong>Git: 未信頼</strong> を押します。</li><li>確認ダイアログの内容を読んで承認します。</li></ol>
 <p>信頼は保存されます。<strong>設定</strong> の <strong>信頼済みフォルダー</strong> で一覧を確認し、取り消せます。信頼したフォルダーでも、<code>core.fsmonitor</code> は無効にして実行します。</p>'''),
                 ('changes', '変更を確認する', '''<p>Explorer は変更したファイルに状態の印を表示します。その上位のフォルダーにも <strong>●</strong> を表示するため、折りたたんだままでも場所がわかります。</p>
-<p><strong>Git の変更</strong> タブはツールバーかステータスバーのブランチ名から開きます。状態バッジ付きのファイル一覧から対象を選び、<strong>作業ツリー</strong>と<strong>ステージ済み</strong>の差分を <strong>Unified</strong>／<strong>左右比較</strong> で切り替え、行内の変更強調や前後の変更箇所への移動ができます。<strong>ファイルを比較</strong> では 2 つのファイルを比べられます。</p>
+<p><strong>Git の変更</strong> タブはツールバー、またはステータスバーのブランチ名で開く<a href="#branches">ブランチの画面</a>から開きます。状態バッジ付きのファイル一覧から対象を選び、<strong>作業ツリー</strong>と<strong>ステージ済み</strong>の差分を <strong>Unified</strong>／<strong>左右比較</strong> で切り替え、行内の変更強調や前後の変更箇所への移動ができます。<strong>ファイルを比較</strong> では 2 つのファイルを比べられます。</p>
 <p>ファイルの一覧には見出しと件数を表示します。ファイルごとのステージと解除は各行の右端のボタン、すべての項目の操作は見出しの横のボタンで行います。一覧と差分の境目をドラッグすると、一覧の高さを変えられます。</p>
 <figure><img src="{assets}/img/git-changes-ja.webp" alt="ステージのボタンが付いた変更ファイルの一覧と、差分を表示した Git の変更 タブ" loading="lazy"><figcaption>Git の変更</figcaption></figure>
 <p>エディタの行番号の横にも追加・変更・削除のマーカーを表示し、マーカーをクリックするとその変更箇所を元に戻せます（<kbd>Cmd/Ctrl+Z</kbd> で取り消し可能）。</p>'''),
@@ -271,21 +292,39 @@ sdedit /path/to/project
 <li>コミットメッセージを入力して <strong>コミット</strong> します。ステージ済みの変更がコミットされます。開いたフォルダーの外にステージ済みの変更がある場合は、コミットを中止します。</li>
 <li><strong>破棄</strong> は未ステージの変更を取り消します。<strong>未追跡ファイルの破棄は完全な削除</strong>で、ごみ箱には入りません。確認ダイアログの対象を確かめてください。</li>
 </ul>'''),
+                ('branches', 'ブランチと同期', '''<p>信頼したフォルダーでは、ステータスバーのブランチ名を押すとブランチの画面を開きます。</p>
+<ul>
+<li>ローカルブランチの切り替えと、現在のコミットからの作成ができます。未コミットの変更がある場合は、切り替える前に確認します。</li>
+<li><strong>fetch</strong>、<strong>pull</strong>（fast-forward のみ）、<strong>push</strong>（強制はしません）ができます。上流がないブランチの push は、送り先を確認してから上流を設定します。</li>
+<li>認証は OS の資格情報ヘルパーと SSH の鍵を使います。パスワードや鍵のパスフレーズを入力する画面はありません。</li>
+<li>通信は 120 秒で打ち切ります。<strong>中止</strong> で止められます。</li>
+</ul>'''),
+                ('history', '履歴と blame', '''<ul>
+<li><strong>Git の変更</strong> の <strong>履歴</strong> で、コミットの一覧と、選んだコミットの変更を表示します。</li>
+<li>ファイルの履歴は、エディタ、タブ、Explorer の右クリックメニューから開きます。</li>
+<li>エディタの右クリックメニューかコマンドパレットの <strong>行ごとの最終変更を表示 (blame)</strong> で、行ごとの作者と日付を表示します。4,000 行を超えるファイルは対象外です。</li>
+</ul>'''),
+                ('merge', 'マージ競合の解決', '''<ol>
+<li>端末でマージやリベースをして競合すると、<strong>Git の変更</strong> に <strong>競合</strong> と表示します。</li>
+<li>ファイルを開き、各箇所のボタンで <strong>現在側を使う</strong>、<strong>相手側を使う</strong>、<strong>両方を使う</strong> を選びます。</li>
+<li>保存してステージします。競合の記号が残っている場合は、ステージの前に確認します。</li>
+<li>続行と中止は端末で行います。</li>
+</ol>'''),
                 ('limits', 'Git の制限', '''<ul>
-<li>プッシュ、プル、ブランチの切り替え、マージなどは、端末で <code>git</code> を実行してください。</li>
+<li>マージ、リベース、stash、ブランチの削除、リモートブランチのチェックアウトは、端末で <code>git</code> を実行してください。強制 push と履歴のグラフはありません。</li>
 <li>コミットは 30 秒で打ち切ります。時間のかかるフックや、端末での入力が必要な操作がある場合は、端末で実行してください。</li>
-<li>行単位のステージと、マージ競合解決の専用画面は未対応です。</li>
+<li>行単位のステージは未対応です。</li>
 </ul>
 <p>まだないその他の機能は<a href="{manual}limitations/#git">現在できないこと</a>を参照してください。</p>'''),
             ],
         },
         'terminals-and-agents': {
             'title': '端末とエージェント',
-            'summary': '複数の端末、状態と通知の仕組み、フック設定、エージェント用スキル。',
+            'summary': '複数の端末、状態と通知、端末へ送る操作、使用量の表示、フック設定、エージェント用スキル。',
             'sections': [
                 ('terminals', '端末を使う', '''<p>ツールバーの <strong>ターミナル</strong>、メニュー、コマンドパレットから端末を追加します。Claude Code、Codex CLI、Gemini CLI などは、端末でいつものコマンドを実行します。</p>
 <p>既定のシェルは、macOS と Linux では利用者のシェル、Windows では PowerShell です。設定でシェルの絶対パスを指定できます。</p>
-<p>端末の上部には、状態に加え、取得できる場合に Git のブランチと Worktree（信頼したフォルダーのみ）、待ち受けているポートを表示します。</p>'''),
+<p>端末の上部には、状態に加え、取得できる場合に Git のブランチと Worktree（信頼したフォルダーのみ）を表示します。端末で起動したプロセスがポートを待ち受けている場合は <strong>待ち受けポート</strong> を表示し、番号を押すと <code>http://localhost:ポート</code> をコピーします。</p>'''),
                 ('terminal-menu', '端末の右クリックメニュー', '''<p>端末の<strong>本文</strong>を右クリックすると、次の操作ができます。</p>
 <ul><li>端末内の検索（macOS は <kbd>Cmd+F</kbd> でも開きます。ほかの OS は設定でキーを割り当てられます）</li><li>右または下への分割、端末を閉じる</li><li>端末 ID と作業ディレクトリのパスのコピー、作業ディレクトリを OS で表示</li><li>端末名の変更</li><li><code>wsctl send --enter</code> の許可と解除</li><li>タブの色（既定、青、緑、黄、赤、紫）</li><li>選択範囲のコピー、貼り付け、すべて選択、スクロールバックの消去</li></ul>'''),
                 ('input', '貼り付けとリンク', '''<ul>
@@ -294,6 +333,15 @@ sdedit /path/to/project
 <li>出力の URL と <code>src/main.ts:12:3</code> のようなパスは、<kbd>Cmd/Ctrl</kbd> を押しながらクリックして開きます。</li>
 <li>画面の履歴は初期状態で 1,000 行です。設定で 0〜100,000 行に変更できます。</li>
 </ul>'''),
+                ('send-to-terminal', '端末へ送る', '''<p>問題の項目、エディタの選択範囲、端末の出力の選択範囲を、右クリックの <strong>端末へ送る</strong> でエージェントに渡せます。ファイルと行を付けます。</p>
+<ul>
+<li>内容の全文と宛先を確認してから、端末に入力します。<strong>Enter は押しません。</strong></li>
+<li>宛先は同じウィンドウの端末です。</li>
+<li>1 行ごとにコマンドとして実行するプログラム（シェルなど）には、複数行を送りません。</li>
+<li>端末の出力には秘密情報が含まれることがあります。送る前に全文を確認してください。</li>
+</ul>
+<h3>行へのコメント</h3>
+<p>エディタか差分の行を右クリックし、<strong>この行にコメント</strong> を選びます。<strong>コメント</strong> タブで一覧し、選んだものをまとめて端末へ送れます。コメントはアプリのデータに保存し、プロジェクトには書き込みません。行の内容が変わった場合は、位置がずれた可能性を表示します。</p>'''),
                 ('status', '状態と通知', '''<p>端末の状態は、端末が送る合図と <code>wsctl</code> から判定します。<strong>合図を出さないプログラムの入力待ちは検出できません。</strong>エージェントには<a href="#hooks">フックの設定</a>をおすすめします。</p>
 <table><thead><tr><th>合図</th><th>状態</th></tr></thead><tbody>
 <tr><td>端末で Enter を入力</td><td>実行中</td></tr>
@@ -309,6 +357,14 @@ sdedit /path/to/project
 <li>シェルの組み込みコマンド（<code>read</code> など）の実行中は待機、<code>ssh</code>、<code>tmux</code>、シェル内で起動したシェルは実行中になります。バックグラウンドと中断したジョブは反映しません。</li>
 <li>Windows の端末は、合図（通知など）を受けるまで状態を表示しません。</li>
 </ul>'''),
+                ('usage', 'エージェントの使用量', '''<p>Claude Code、Codex CLI、Antigravity CLI の利用枠の使用率とリセット時刻を、<strong>使用量</strong> タブとステータスバーに表示します。macOS と Linux では、エージェントを実行中の端末の上部にも、そのエージェントの値を表示します（<code>node</code> を経由して動く場合を除きます）。<strong>最初はすべてオフです。</strong>各 CLI が出した値だけを表示し、認証情報は読みません。</p>
+<figure><img src="{assets}/img/usage-ja.webp" alt="Claude Code、Codex CLI、Antigravity CLI の5時間と週間の使用率を並べた使用量タブ" loading="lazy"><figcaption>使用量タブ</figcaption></figure>
+<p>コマンドパレットの <strong>エージェントの使用量</strong> か、設定でエージェントごとに有効にします。</p>
+<table><thead><tr><th>エージェント</th><th>取得の方法</th></tr></thead><tbody>
+<tr><td>Claude Code</td><td>ステータスラインに渡る値から、使用率とリセット時刻だけを受け取ります。設定の <strong>statusLine の設定</strong> に <code>~/.claude/settings.json</code> の内容を貼り付け、コピーした内容でファイル全体を置き換えます。今のステータスラインはそのまま表示されます。sdedit はこのファイルを読み書きしません。</td></tr>
+<tr><td>Codex CLI</td><td>ログの末尾から利用枠だけを取り出します。最後に Codex が応答した時点の値です。</td></tr>
+<tr><td>Antigravity CLI</td><td><code>agy usage --json</code> を実行します。通信を伴います。間隔は 5、15、30 分ごとか、手動のみです。</td></tr>
+</tbody></table>'''),
                 ('hooks', 'エージェントのフック設定', '''<p>エージェントのフックから <code>wsctl hook</code> を呼ぶと、入力待ちや完了を端末の状態に反映できます。<code>wsctl hook</code> は、sdedit の外では何もせず終了コード 0 で終了します。ただし <code>wsctl</code> が自動で <code>PATH</code> に入るのは sdedit の端末内だけです。利用者共通の設定に入れて sdedit の外でもエージェントを動かす場合は、<code>wsctl</code> に <code>PATH</code> が通っている必要があります。</p>
 <p>テンプレートは、各エージェントの実機では確認していません。Codex CLI のテンプレートは完了の通知だけです。</p>
 <table><thead><tr><th>テンプレート</th><th>設定ファイル</th><th>使うイベント</th></tr></thead><tbody>
@@ -372,6 +428,7 @@ sdedit /path/to/project
 <tr><td><code>wsctl open FILE [LINE [COLUMN]]</code></td><td>呼び出した端末の隣でファイルを開きます。その端末が別のタブグループにある場合は、表示中のグループを切り替えずに開きます。ファイルはワークスペース内に限ります。</td></tr>
 <tr><td><code>wsctl notify KIND MESSAGE [PANE]</code></td><td><code>notice</code>、<code>completed</code>、<code>error</code> の通知を送ります。メッセージは 300 文字までです。</td></tr>
 <tr><td><code>wsctl hook AGENT EVENT</code></td><td>フック用の通知を送ります（<code>claude</code> / <code>gemini</code> / <code>codex</code>、<code>waiting</code> / <code>completed</code> / <code>error</code>）。sdedit 外では何もせず終了 0。</td></tr>
+<tr><td><code>wsctl statusline claude [COMMAND]</code></td><td>Claude Code のステータスラインから使用率とリセット時刻を受け取り、指定したコマンドを実行します。</td></tr>
 <tr><td><code>wsctl split DIRECTION [PROGRAM [ARGS...]]</code></td><td><code>left</code>、<code>right</code>、<code>up</code>、<code>down</code> に端末を分割し、登録完了を待ってから新しい端末の ID を出力します。作業ディレクトリはワークスペース内に限ります。</td></tr>
 <tr><td><code>wsctl send [--enter] PANE TEXT</code></td><td>ID で指定した端末に文字列を送ります。</td></tr>
 <tr><td><code>wsctl send [--enter] --to TITLE TEXT</code></td><td>利用者が付けた端末名で指定した端末に文字列を送ります。</td></tr>
@@ -395,7 +452,7 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <p><code>--to</code> の対象は、利用者が付けた端末名だけです。自動で表示するタブ名では指定できません。大文字と小文字は区別しません。一致する端末が複数ある場合は、<code>wsctl list</code> で調べた ID を指定します。Enter の許可は端末ごとで、端末を開き直すと無効に戻ります。</p>
 <p><strong>注意:</strong> <code>--enter</code> を許可すると、他の端末のプロセスがその端末でコマンドを実行できます。必要な端末だけで許可してください。</p>'''),
                 ('permissions', '権限と安全性', '''<table><thead><tr><th>コマンド</th><th>設定の「端末間操作」</th><th>接続元の確認（macOS / Linux）</th></tr></thead><tbody>
-<tr><td><code>ping</code>、<code>open</code>、<code>notify</code>、<code>hook</code></td><td>影響しない</td><td>なし</td></tr>
+<tr><td><code>ping</code>、<code>open</code>、<code>notify</code>、<code>hook</code>、<code>statusline</code></td><td>影響しない</td><td>なし</td></tr>
 <tr><td><code>list</code>、<code>status</code>、<code>wait</code>、<code>split</code>、<code>send</code></td><td>有効が必要</td><td>sdedit の端末から起動したプロセスのみ</td></tr>
 </tbody></table>
 <p>Windows では、現在のユーザーに限定したローカルの名前付きパイプを使い、接続元プロセスの確認はしません。</p>
@@ -502,6 +559,8 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td><code>terminalPaneShortcuts</code></td><td>端末内のペイン分割・移動キー</td><td><code>true</code></td></tr>
 <tr><td><code>terminalControlEnabled</code></td><td><code>wsctl</code> の端末間操作</td><td><code>true</code></td></tr>
 <tr><td><code>restoreWindows</code></td><td>起動時に前回のウィンドウを開き直す</td><td><code>true</code></td></tr>
+<tr><td><code>languageServers</code></td><td>言語サーバー（<code>rust</code>、<code>python</code>）の有効・無効と実行ファイルの場所</td><td>有効、自動で検出</td></tr>
+<tr><td><code>usage</code></td><td>エージェントごとの使用量の取得と表示</td><td>すべてオフ</td></tr>
 <tr><td><code>shortcuts</code></td><td>変更したキー割り当て（JSON モードで読み書き）</td><td>変更なし</td></tr>
 </tbody></table>
 <p>追加の配色は <code>nord</code>、<code>monokai</code>、<code>solarized-dark</code>、<code>catppuccin-frappe</code>、<code>one-dark</code>、<code>everforest-dark</code>、<code>gruvbox-material-dark</code>、<code>solarized-light</code>、<code>rose-pine-dawn</code> です。配色の<a href="{repo}/blob/main/docs/third_party_themes.md">出典</a>を公開しています。</p>'''),
@@ -536,18 +595,19 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 </tbody></table>'''),
                 ('language', '言語機能と整形', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
 <tr><td>Less など一部言語の構文ハイライト</td><td>色分けなしのテキストとして編集できます。</td></tr>
-<tr><td>TypeScript / JavaScript 以外の型や意味の診断、定義への移動、参照、名前変更（言語サーバー未対応）</td><td>端末でコンパイラーや検査ツールを実行します。</td></tr>
+<tr><td>TypeScript / JavaScript、Rust、Python 以外の型や意味の診断、定義への移動、参照、名前変更</td><td>端末でコンパイラーや検査ツールを実行します。</td></tr>
+<tr><td>言語サーバー（Rust / Python）のクイックフィックス</td><td>手動で修正します。</td></tr>
 <tr><td>TS / JS の複数ファイルにまたがるクイックフィックス、保存時の import 自動整理・一括修正、ファイル名変更時の import 自動更新</td><td>単一ファイル内のクイックフィックスは <kbd>Cmd/Ctrl+.</kbd> で利用できます。それ以外は手動で修正し 問題 で確認します。</td></tr>
-<tr><td>TS / JS 以外の整形と、Prettier、ESLint、<code>rustfmt</code>、<code>gofmt</code> などの呼び出し</td><td>端末で実行します。変更は自動で再読み込みします。</td></tr>
+<tr><td>TS / JS と、言語サーバーが整形に対応する言語以外の整形、Prettier、ESLint、<code>rustfmt</code>、<code>gofmt</code> などの呼び出し</td><td>端末で実行します。変更は自動で再読み込みします。</td></tr>
 <tr><td>ワークスペース全体のシンボル検索、パンくず、アウトライン表示</td><td>全文検索を使います。TS / JS はファイル内のシンボル一覧があります。</td></tr>
 <tr><td>JSON / YAML のスキーマによる検証</td><td>代わりの機能はありません。</td></tr>
 </tbody></table>'''),
                 ('git', '差分と Git', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
 <tr><td>差分画面での直接編集、差分の構文ハイライト、極端に大きい差分の仮想スクロール</td><td>左右比較・Unified 表示は閲覧専用です。行番号をクリックするとエディタで該当行を開けます。</td></tr>
 <tr><td>Git 変更ガターでの Index 比較、戻す前の差分ポップアップ、4,000 行超ファイルでのガター表示</td><td>ガターは <code>HEAD</code> と比較します。クリックで戻した変更は <kbd>Cmd/Ctrl+Z</kbd> で取り消せます。</td></tr>
-<tr><td>マージ競合を解決する専用の画面</td><td>競合の記号をエディタで直接編集します。</td></tr>
-<tr><td>ブランチの作成と切り替え、fetch、pull、push、マージ、stash</td><td>git の操作は<a href="{manual}git-and-trust/#limits">端末</a>で実行します。</td></tr>
-<tr><td>コミット履歴、blame、ファイルの履歴の表示</td><td>git の操作は<a href="{manual}git-and-trust/#limits">端末</a>で実行します。</td></tr>
+<tr><td>3 ペインのマージ画面</td><td><a href="{manual}git-and-trust/#merge">エディタの中で解決</a>します。</td></tr>
+<tr><td>マージ、リベース、stash、ブランチの削除、リモートブランチのチェックアウト、強制 push</td><td>git の操作は<a href="{manual}git-and-trust/#limits">端末</a>で実行します。</td></tr>
+<tr><td>履歴のグラフ、4,000 行を超えるファイルの blame</td><td>端末で <code>git log --graph</code> や <code>git blame</code> を実行します。</td></tr>
 <tr><td>行や範囲単位のステージ</td><td>ファイル単位またはワークスペース配下の一括ステージ、または端末を使います。</td></tr>
 </tbody></table>'''),
                 ('files', 'ファイルとワークスペース', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>
@@ -574,7 +634,6 @@ wsctl send --enter --to agent "npm test"   # 許可した端末で実行</code><
 <tr><td><code>wsctl</code> で別の端末の出力内容や通知本文（<code>reason</code>）を読み取る</td><td>秘密情報保護のため対象外です。状態取得・完了待ち（<code>status</code> / <code>wait</code>）、送信、通知を利用できます。</td></tr>
 <tr><td>エージェント用スキルの任意パスへの配置・アプリからのアンインストール、フック設定の自動書き換え</td><td>スキルは固定の 5 箇所へ確認付きで配置します。フックはプレビューをコピーして手動反映します。</td></tr>
 <tr><td>エージェントによる変更の時系列表示、チェックポイントからの復元、未確認の変更の管理</td><td>Git でコミットや差分を使います。</td></tr>
-<tr><td>差分や行にコメントを付けて、エージェントへ送る</td><td>内容を端末に貼り付けるか、ファイルを端末へドロップします。</td></tr>
 <tr><td>端末のタブを、別のタブグループへ移動する</td><td>エディタとツールのタブは移動できます。移動先のグループで端末を開きます。</td></tr>
 </tbody></table>'''),
                 ('app', 'アプリ全体と配布', '''<table><thead><tr><th>できないこと</th><th>代わりの方法・補足</th></tr></thead><tbody>

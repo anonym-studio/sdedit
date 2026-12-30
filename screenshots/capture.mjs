@@ -14,7 +14,7 @@ const scenarios = [
   { name: 'welcome', query: '?welcome', ready: '.empty', actions: [], required: ['.empty', 'text=sample-project'] },
   { name: 'workspace', actions: [], required: ['.cm-editor'] },
   { name: 'split', actions: ['split-right', 'terminal', 'split-below'], required: ['.cm-editor', '.xterm-screen'] },
-  { name: 'problems-output', actions: ['terminal', 'split-below', 'output', 'problems'], required: ['text=Problems', 'text=Output', 'text=counter.ts:13'] },
+  { name: 'problems-output', actions: ['terminal', 'split-below', 'output', 'problems'], required: ['text=Problems', 'text=Output', 'text=counter.ts:13'], requiredJa: ['text=問題', 'text=出力', 'text=counter.ts:13'] },
   { name: 'tab-groups', actions: ['workset-new', 'terminal', 'workset-prev'], required: ['text=Group 1', 'text=Group 2'], requiredJa: ['text=グループ 1', 'text=グループ 2'] },
   { name: 'git-changes', query: '?git', actions: ['diff'], required: ['.diff-file-list', '.diff-lines'] },
   { name: 'markdown-preview', actions: [], clicks: { en: ['.dv-tab:has-text("README.md")', 'button:visible:text-is("Split")'], ja: ['.dv-tab:has-text("README.md")', 'button:visible:text-is("分割")'] }, required: ['table', 'h1'] },
