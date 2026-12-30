@@ -6629,6 +6629,8 @@ dependencies = [
  "libghostty-vt",
  "sdedit-control",
  "sdedit-core",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

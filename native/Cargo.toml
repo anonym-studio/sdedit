@@ -15,6 +15,8 @@ gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] 
 sdedit-control = { path = "../cli" }
 libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs.git", rev = "d02969b987f5bb413bff1a08e42c5ad70af4acf8", features = ["vendored"] }
 sdedit-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 # 端末の状態を持つライブラリは、開発用のビルドでも最適化する。最適化しないと出力の解析が約100倍遅い。
 [profile.dev.package.libghostty-vt-sys]

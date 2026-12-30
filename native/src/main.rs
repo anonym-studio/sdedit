@@ -3,13 +3,14 @@
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
 mod control;
+mod layout;
 mod startup;
 mod status;
 mod terminal;
 mod workspace;
 
 use gpui::{
-    actions, px, size, App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
+    actions, App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
     WindowBounds, WindowOptions,
 };
 use gpui_kit::component::dock::ToggleZoom;
@@ -87,7 +88,7 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(1200.), px(800.)),
+                startup::window_size(std::env::var("SDEDIT_WINDOW_SIZE").ok().as_deref()),
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
@@ -97,8 +98,9 @@ fn main() {
             ..Default::default()
         };
         let (pty, folder) = (pty.clone(), folder.clone());
+        let store = startup::data_dir().map(|dir| layout::Store::new(&dir));
         gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| Workspace::new(folder, pty, window, cx))
+            cx.new(|cx| Workspace::new(folder, pty, store, window, cx))
         })
         .detach();
         cx.activate(true);

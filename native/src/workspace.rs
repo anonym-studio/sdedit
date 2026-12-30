@@ -1,18 +1,19 @@
 //! ウィンドウの中身。端末をドックに並べ、分割、タブ、最大化、フォーカスの移動を扱う（LY1）。
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    actions, div, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, PromptLevel,
-    SharedString, Window,
+    actions, div, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Global,
+    PromptLevel, SharedString, Window,
 };
 use gpui_kit::component::dock::{
-    BasePanel, BasePanelView, DockArea, DockPlacement, DockSkin, InsertTarget, NodeId, PaneRef,
-    Panel, PanelEvent, PanelHandle, PanelId, PanelStyle,
+    register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockPlacement, DockSkin,
+    InsertTarget, NodeId, PaneRef, Panel, PanelEvent, PanelHandle, PanelId, PanelState, PanelStyle,
 };
 use gpui_kit::component::Placement;
 use sdedit_control::Direction;
@@ -24,6 +25,7 @@ use sdedit_core::{
 };
 
 use crate::control::{Command, Handler};
+use crate::layout::{self, SavedTerminal, Store, TERMINAL_PANEL};
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
 
@@ -49,11 +51,19 @@ actions!(
     ]
 );
 
+/// 配置を読み込む間、用意した端末をドックに渡すための置き場。
+#[derive(Default)]
+struct Restoring(HashMap<String, Arc<dyn BasePanelView>>);
+
+impl Global for Restoring {}
+
 /// ドックの1枚分。
 pub struct TerminalTab {
     name: SharedString,
     activity: Activity,
     id: String,
+    /// 今の作業ディレクトリ。配置と一緒に保存する。
+    cwd: PathBuf,
     pty: PtyManager,
     view: Entity<TerminalView>,
 }
@@ -74,7 +84,16 @@ impl Render for TerminalTab {
 
 impl BasePanel for TerminalTab {
     fn panel_name(&self) -> &'static str {
-        "Terminal"
+        TERMINAL_PANEL
+    }
+
+    fn dump(&self, _: &App) -> PanelState {
+        SavedTerminal {
+            key: self.id.clone(),
+            name: self.name.to_string(),
+            cwd: self.cwd.clone(),
+        }
+        .state()
     }
 
     // 閉じる操作は、実行中の確認があるため `CloseTerminal` だけにする。
@@ -123,12 +142,16 @@ pub struct Workspace {
     /// `wsctl` の待ち受け。ウィンドウと一緒に閉じる。
     server: Option<ControlServer>,
     started: Instant,
+    store: Option<Store>,
+    /// 最後に保存した配置。変わった時だけ書き込む。
+    saved: Option<DockAreaState>,
 }
 
 impl Workspace {
     pub fn new(
         folder: Option<PathBuf>,
         pty: PtyManager,
+        store: Option<Store>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -180,10 +203,88 @@ impl Workspace {
             control,
             server,
             started: Instant::now(),
+            store,
+            saved: None,
         };
         window.focus(&workspace.focus, cx);
-        workspace.open(None, window, cx);
+        if !workspace.restore(window, cx) {
+            workspace.open(None, window, cx);
+        }
+        cx.on_app_quit(|workspace, cx| {
+            workspace.save(cx);
+            async {}
+        })
+        .detach();
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = this.update(cx, |workspace, cx| workspace.save(cx));
+            true
+        });
         workspace
+    }
+
+    /// 保存した配置があれば、端末を開き直して並べる。
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (Some(store), Some(folder)) = (&self.store, self.folder.clone()) else {
+            return false;
+        };
+        let Some(mut state) = store.load(&folder) else {
+            return false;
+        };
+        let mut panels = HashMap::new();
+        let mut opened = 0;
+        for saved in layout::terminals(&state.center) {
+            // 消えたフォルダーや、ワークスペースの外は、ルートで開く。
+            let cwd = if saved.cwd.starts_with(&folder) && saved.cwd.is_dir() {
+                saved.cwd.clone()
+            } else {
+                folder.clone()
+            };
+            let id = generate_session_id();
+            let number = saved.name.rsplit('-').next();
+            opened = opened.max(number.and_then(|n| n.parse().ok()).unwrap_or(0));
+            let launch = PtyLaunch::DefaultShell;
+            if let Some(tab) = self.spawn(id, saved.name.into(), cwd, launch, window, cx) {
+                let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab));
+                panels.insert(saved.key, panel);
+            }
+        }
+        let Some(center) = layout::prune(&state.center, &|key| panels.contains_key(key)) else {
+            return false;
+        };
+        state.center = center;
+        self.opened = opened.max(self.tabs.len());
+        cx.set_global(Restoring(panels));
+        register_panel(cx, TERMINAL_PANEL, |context, _, cx| {
+            let saved = SavedTerminal::read(context.state());
+            saved
+                .and_then(|saved| cx.global_mut::<Restoring>().0.remove(&saved.key))
+                .expect("every terminal in the pruned layout was prepared")
+        });
+        let loaded = self
+            .area
+            .update(cx, |area, cx| area.load(state, window, cx));
+        if let Err(error) = loaded {
+            eprintln!("restore the layout: {error}");
+        }
+        if let Some((panels, active)) = self.groups(cx).first() {
+            self.focus_panel(panels[*active], window, cx);
+        }
+        !self.tabs.is_empty()
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let (Some(store), Some(folder)) = (&self.store, &self.folder) else {
+            return;
+        };
+        let state = self.area.read(cx).dump(cx);
+        if self.saved.as_ref() == Some(&state) {
+            return;
+        }
+        match store.save(folder, &state) {
+            Ok(()) => self.saved = Some(state),
+            Err(error) => eprintln!("save the layout: {error}"),
+        }
     }
 
     /// 端末を開く。`split` があれば、今の端末の横か下に分ける。なければ同じ場所のタブにする。
@@ -210,37 +311,11 @@ impl Workspace {
             launch,
         } = request;
         let target = target.and_then(|id| self.node_of(id, cx));
-        let socket = self.server.as_ref().map(ControlServer::socket_path);
-        let view = match TerminalView::new(
-            id.clone(),
-            self.pty.clone(),
-            &cwd,
-            launch,
-            socket,
-            window,
-            cx,
-        ) {
-            Ok(view) => view,
-            Err(error) => {
-                eprintln!("start a terminal: {error}");
-                return;
-            }
+        let name = format!("term-{}", self.opened + 1);
+        let Some(tab) = self.spawn(id, name.into(), cwd, launch, window, cx) else {
+            return;
         };
         self.opened += 1;
-        let name = format!("term-{}", self.opened);
-        self.control.set_title(&id, &name, false);
-        cx.subscribe(&view, {
-            let id = id.clone();
-            move |workspace, _, event: &TerminalEvent, cx| workspace.observe(&id, event, cx)
-        })
-        .detach();
-        let tab = cx.new(|_| TerminalTab {
-            name: name.into(),
-            activity: Activity::new("Terminal started"),
-            id,
-            pty: self.pty.clone(),
-            view,
-        });
         let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab.clone()));
         let panel_id = PanelId::from(tab.entity_id());
         self.area.update(cx, |area, cx| {
@@ -262,9 +337,41 @@ impl Workspace {
                 (None, _) => {}
             }
         });
-        self.tabs.push(tab);
         self.focus_panel(panel_id, window, cx);
         cx.notify();
+    }
+
+    /// 端末を起動して、タブを用意する。ドックには呼び出し側が入れる。
+    fn spawn(
+        &mut self,
+        id: String,
+        name: SharedString,
+        cwd: PathBuf,
+        launch: PtyLaunch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<TerminalTab>> {
+        let socket = self.server.as_ref().map(ControlServer::socket_path);
+        let pty = self.pty.clone();
+        let view = TerminalView::new(id.clone(), pty, &cwd, launch, socket, window, cx)
+            .map_err(|error| eprintln!("start a terminal: {error}"))
+            .ok()?;
+        self.control.set_title(&id, &name, false);
+        cx.subscribe(&view, {
+            let id = id.clone();
+            move |workspace, _, event: &TerminalEvent, cx| workspace.observe(&id, event, cx)
+        })
+        .detach();
+        let tab = cx.new(|_| TerminalTab {
+            name,
+            activity: Activity::new("Terminal started"),
+            id,
+            cwd,
+            pty: self.pty.clone(),
+            view,
+        });
+        self.tabs.push(tab.clone());
+        Some(tab)
     }
 
     fn tab(&self, session: &str, cx: &App) -> Option<Entity<TerminalTab>> {
@@ -327,6 +434,19 @@ impl Workspace {
         for (session, foreground) in self.pty.foregrounds() {
             self.advance(&session, Event::Foreground(foreground), cx);
             self.advance(&session, Event::Tick, cx);
+            self.follow_cwd(&session, cx);
+        }
+        self.save(cx);
+    }
+
+    fn follow_cwd(&mut self, session: &str, cx: &mut Context<Self>) {
+        let cwd = self
+            .pty
+            .metadata(session, false)
+            .ok()
+            .and_then(|metadata| metadata.cwd);
+        if let (Some(cwd), Some(tab)) = (cwd, self.tab(session, cx)) {
+            tab.update(cx, |tab, _| tab.cwd = Path::new(&cwd).into());
         }
     }
 
@@ -597,6 +717,18 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext};
     use std::time::{Duration, Instant};
 
+    /// 利用者のシェルの設定を読まない。起動が遅くなり、途中で終了させると設定側のロックが残る。
+    fn init(cx: &mut TestAppContext) {
+        static SHELL: std::sync::Once = std::sync::Once::new();
+        SHELL.call_once(|| {
+            std::env::set_var("SHELL", "/bin/zsh");
+            std::env::set_var("ZDOTDIR", "/var/empty");
+        });
+        // PTY の出力は別のスレッドから届く。
+        cx.executor().allow_parking();
+        cx.update(gpui_kit::init);
+    }
+
     fn sizes(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<usize> {
         workspace.read_with(cx, |workspace, cx| {
             workspace
@@ -609,13 +741,11 @@ mod tests {
 
     #[gpui::test]
     fn opens_splits_moves_and_closes_terminals(cx: &mut TestAppContext) {
-        // PTY の出力は別のスレッドから届く。
-        cx.executor().allow_parking();
-        cx.update(gpui_kit::init);
+        init(cx);
         let folder = tempfile::tempdir().unwrap();
         let pty = PtyManager::default();
         let (workspace, cx) = cx.add_window_view(|window, cx| {
-            Workspace::new(Some(folder.path().into()), pty.clone(), window, cx)
+            Workspace::new(Some(folder.path().into()), pty.clone(), None, window, cx)
         });
         cx.run_until_parked();
         assert_eq!(sizes(&workspace, cx), [1]);
@@ -667,12 +797,11 @@ mod tests {
 
     #[gpui::test]
     fn a_notice_from_wsctl_reaches_the_tab(cx: &mut TestAppContext) {
-        cx.executor().allow_parking();
-        cx.update(gpui_kit::init);
+        init(cx);
         let folder = tempfile::tempdir().unwrap();
         let pty = PtyManager::default();
         let (workspace, cx) = cx.add_window_view(|window, cx| {
-            Workspace::new(Some(folder.path().into()), pty.clone(), window, cx)
+            Workspace::new(Some(folder.path().into()), pty.clone(), None, window, cx)
         });
         cx.run_until_parked();
         let (socket, session) = workspace.read_with(cx, |workspace, cx| {
@@ -697,6 +826,76 @@ mod tests {
         });
         assert_eq!(activity.state, State::Waiting);
         assert_eq!(activity.reason, "needs input");
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn restores_the_layout_names_and_directories(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = sdedit_core::paths::canonicalize(folder.path()).unwrap();
+        std::fs::create_dir(root.join("sub")).unwrap();
+        let store = Store::new(data.path());
+        let pty = PtyManager::default();
+        let (first, window) = cx.add_window_view(|window, cx| {
+            Workspace::new(
+                Some(root.clone()),
+                pty.clone(),
+                Some(store.clone()),
+                window,
+                cx,
+            )
+        });
+        window.run_until_parked();
+        window.dispatch_action(SplitRight);
+        window.dispatch_action(NewTerminal);
+        let session = first.read_with(window, |workspace, cx| {
+            workspace.tabs[2].read(cx).id.clone()
+        });
+        pty.write(&session, "cd sub\r").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            assert!(Instant::now() < deadline, "timed out");
+            let cwd = pty.metadata(&session, false).unwrap().cwd;
+            if cwd.is_some_and(|cwd| cwd.ends_with("sub")) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        first.update(window, |workspace, cx| workspace.watch(cx));
+        pty.kill_all();
+
+        let pty = PtyManager::default();
+        let (second, window) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        window.run_until_parked();
+        assert_eq!(sizes(&second, window), [1, 2]);
+        let restored: Vec<_> = second.read_with(window, |workspace, cx| {
+            workspace
+                .tabs
+                .iter()
+                .map(|tab| {
+                    let tab = tab.read(cx);
+                    (tab.name.to_string(), tab.cwd.clone())
+                })
+                .collect()
+        });
+        assert_eq!(
+            restored,
+            [
+                ("term-1".into(), root.clone()),
+                ("term-2".into(), root.clone()),
+                ("term-3".into(), root.join("sub")),
+            ]
+        );
+        // 続きの番号で開く。
+        window.dispatch_action(NewTerminal);
+        let name = second.read_with(window, |workspace, cx| {
+            workspace.tabs[3].read(cx).name.to_string()
+        });
+        assert_eq!(name, "term-4");
         pty.kill_all();
     }
 }
