@@ -31,6 +31,7 @@ mod language;
 mod language_view;
 mod layout;
 mod migrate;
+mod notify;
 mod outline;
 mod palette;
 mod preview_view;

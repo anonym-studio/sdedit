@@ -311,12 +311,7 @@ fn notify_in_background(state: State) {
     if cfg!(test) {
         return;
     }
-    let script = format!("display notification \"{body}\" with title \"sdedit\"");
-    std::thread::spawn(move || {
-        let _ = std::process::Command::new("/usr/bin/osascript")
-            .args(["-e", &script])
-            .status();
-    });
+    crate::notify::send(body);
 }
 
 /// 使用量の収集。開いているフォルダーの中の実行ファイルは使わない。
