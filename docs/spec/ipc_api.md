@@ -262,3 +262,9 @@ export type ControlActionPayload =
 | イベント | `onAgentStateChange`、`onFileSaved`、`onWorkspaceOpen` | アプリから発行するのは `onWorkspaceOpen` だけ |
 | UI の拡張 | タブの描画、コマンドの登録 | コマンドは実行できる。タブの描画は画面に接続していない |
 | ホストの操作 | タブを開く、端末の分割と送信、Output と Problems への追加 | 画面側の実装を渡していない |
+
+## 次の版への引き継ぎ（MG1）
+
+| コマンド | 引数 | 戻り値 | 内容 |
+| --- | --- | --- | --- |
+| `migration_export` | `items`（`sdedit.` で始まる `localStorage` のキーと値） | 書き出したファイルのパス | アプリの設定の場所の `export-v1.json`（`{"version":1,"items":{…}}`）を、本人だけが読める権限で置き換え、Finder で示す。未保存の内容を含む |
