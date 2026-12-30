@@ -1,0 +1,146 @@
+//! アプリ全体の操作（AP1）。コマンドパレット、About、`sdedit` コマンドの導入、ドロップで開く。
+
+use gpui::{ClipboardItem, ExternalPaths};
+use sdedit_core::{command_installer, error_log, open_request};
+
+use super::*;
+use crate::commands::COMMANDS;
+use crate::palette::{Palette, PaletteEvent};
+use crate::shortcuts_view::ShortcutsView;
+
+impl Workspace {
+    pub(super) fn show_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            return;
+        }
+        let previous = window.focused(cx);
+        let panel = cx.new(|cx| Palette::new(window, cx));
+        cx.subscribe_in(&panel, window, |workspace, _, event, window, cx| {
+            let Some((_, previous)) = workspace.palette.take() else {
+                return;
+            };
+            if let Some(previous) = previous {
+                window.focus(&previous, cx);
+            }
+            // 開く前の場所に対して実行する。
+            if let PaletteEvent::Run(index) = event {
+                window.dispatch_action((COMMANDS[*index].action)(), cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        self.palette = Some((panel, previous));
+        cx.notify();
+    }
+
+    pub(super) fn show_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self
+            .shortcuts_view
+            .get_or_insert_with(|| cx.new(ShortcutsView::new))
+            .clone();
+        self.open_tool(tools::SHORTCUTS, view, window, cx);
+    }
+
+    pub(super) fn show_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let log = self
+            .store
+            .as_ref()
+            .map(|store| error_log::log_file_path(store.dir()).display().to_string());
+        let detail = format!(
+            "{} {}\nmacOS ({})\n{}\nMIT License",
+            tr("Version", "版"),
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::ARCH,
+            log.as_deref().unwrap_or_default(),
+        );
+        let answer = window.prompt(
+            PromptLevel::Info,
+            "sdedit",
+            Some(&detail),
+            &[
+                tr("Close", "閉じる"),
+                tr("Copy", "コピー"),
+                tr("Project Page", "プロジェクトのページ"),
+            ],
+            cx,
+        );
+        cx.spawn(async move |_, cx| match answer.await {
+            Ok(1) => {
+                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(detail)));
+            }
+            Ok(2) => {
+                cx.update(|cx| cx.open_url("https://github.com/anonym-studio/sdedit"));
+            }
+            _ => {}
+        })
+        .detach();
+    }
+
+    /// 端末から `sdedit` で開くための起動用のファイルを、導入・削除する。
+    pub(super) fn install_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = tr("sdedit command", "sdedit コマンド");
+        let found = std::env::var_os("HOME")
+            .zip(std::env::current_exe().ok())
+            .ok_or_else(|| "No home folder.".to_owned())
+            .and_then(|(home, program)| {
+                // 起動用のファイルは、`sdedit` という名前の実行ファイルだけを扱う。
+                if program.file_name().is_none_or(|name| name != "sdedit") {
+                    return Err(tr(
+                        "Available in the packaged app.",
+                        "配布版のアプリで使えます。",
+                    )
+                    .to_owned());
+                }
+                command_installer::info(Path::new(&home), &program)
+            });
+        let info = match found {
+            Ok(info) => info,
+            Err(error) => {
+                editing::report(title, &error, window, cx);
+                return;
+            }
+        };
+        let content = info.content;
+        let Some(target) = info.targets.into_iter().find(|target| target.id == "user") else {
+            return;
+        };
+        let installed = matches!(target.state, "installed" | "outdated");
+        let detail = format!("{}\n\n{content}", target.path.display());
+        let answer = window.prompt(
+            PromptLevel::Info,
+            title,
+            Some(&detail),
+            &[
+                match installed {
+                    true => tr("Remove", "削除する"),
+                    false => tr("Install", "導入する"),
+                },
+                tr("Cancel", "キャンセル"),
+            ],
+            cx,
+        );
+        cx.spawn_in(window, async move |workspace, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let done = match installed {
+                true => command_installer::uninstall(&target.path, &content),
+                false => command_installer::install(&target.path, &content),
+            };
+            if let Err(error) = done {
+                let _ = workspace.update_in(cx, |_, window, cx| {
+                    editing::report(title, &error, window, cx)
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// ウィンドウに落としたフォルダーやファイルを開く。
+    pub(super) fn open_dropped(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        let request = open_request::from_dropped(paths.paths().to_vec());
+        if !request.is_empty() && crate::app::manages_windows(cx) {
+            cx.defer(|cx| crate::app::open_request(request, cx));
+        }
+    }
+}

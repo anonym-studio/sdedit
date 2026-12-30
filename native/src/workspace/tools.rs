@@ -22,6 +22,7 @@ pub(super) const HISTORY: &str = "history";
 pub(super) const PREVIEW: &str = "preview";
 pub(super) const LANGUAGE: &str = "language";
 pub(super) const COMMENTS: &str = "comments";
+pub(super) const SHORTCUTS: &str = "shortcuts";
 
 impl Workspace {
     /// タブを開くか、開いていればそこに移る。
@@ -84,6 +85,7 @@ impl Workspace {
             PREVIEW => self.preview_view = None,
             LANGUAGE => self.language_view = None,
             COMMENTS => self.comments_view = None,
+            SHORTCUTS => self.shortcuts_view = None,
             _ => {}
         }
         self.area_of(id, cx)

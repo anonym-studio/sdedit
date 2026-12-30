@@ -762,6 +762,10 @@ fn checked_name(name: &str) -> Result<&str, String> {
 }
 
 pub(super) fn report(title: &str, detail: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+    if let Some(dir) = crate::settings::dir(cx) {
+        let message = format!("{title}: {detail}");
+        let _ = sdedit_core::error_log::append_error(&dir, "app", &message);
+    }
     // 閉じるだけなので、答えは待たない。
     drop(window.prompt(
         PromptLevel::Warning,

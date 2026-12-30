@@ -10,6 +10,7 @@ mod assets;
 mod backup;
 mod changes;
 mod color;
+mod commands;
 mod compare_view;
 mod control;
 mod diff;
@@ -26,11 +27,13 @@ mod i18n;
 mod language;
 mod language_view;
 mod layout;
+mod palette;
 mod preview_view;
 mod quick_open;
 mod search_view;
 mod settings;
 mod settings_view;
+mod shortcuts_view;
 mod startup;
 mod status;
 mod terminal;
@@ -41,24 +44,14 @@ mod words;
 mod workspace;
 
 use crate::i18n::tr;
-use gpui::{App, KeyBinding, Menu, MenuItem};
+use gpui::{App, Menu, MenuItem};
 use gpui_kit::component::dock::ToggleZoom;
 use sdedit_core::{
     instance_lock::{try_forward_at, InstanceServer},
     open_request::parse_args,
 };
 
-use crate::terminal::{Copy, Find, Paste, SelectAll};
-use crate::workspace::{
-    AddComment, CloseGroup, CloseTab, CloseWindow, DuplicateLine, FindReferences, FormatDocument,
-    GoToLine, MoveDown, MoveLeft, MoveRight, MoveToNextGroup, MoveUp, NavigateBack,
-    NavigateForward, NewFile, NewGroup, NewTerminal, NewWindow, NextGroup, NextNotification,
-    NextPane, NextTab, OpenFolder, OpenSettings, PreviousGroup, PreviousPane, PreviousTab,
-    QuickOpenFile, Quit, RenameGroup, RenameTerminal, ReopenClosed, RevertChange, Save, SaveAll,
-    SaveAs, SearchFolder, SendProblems, SendSelection, ShowAgents, ShowBlame, ShowComments,
-    ShowExplorer, ShowFileHistory, ShowGit, ShowLog, ShowPreview, ShowProblems, ShowTerminals,
-    SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin, ToggleSidebar,
-};
+use crate::workspace::*;
 
 fn main() {
     let cwd = std::env::current_dir().unwrap_or_else(|_| "/".into());
@@ -80,6 +73,15 @@ fn main() {
         .ok()
     });
 
+    // 落ちた原因を、後から調べられるようにする。
+    if let Some(dir) = startup::data_dir() {
+        let default = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let _ = sdedit_core::error_log::append_error(&dir, "panic", &info.to_string());
+            default(info);
+        }));
+    }
+
     let app = gpui_kit::application().with_assets(assets::AppAssets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
@@ -87,57 +89,11 @@ fn main() {
         theme::apply(&settings::get(cx), None, cx);
         // ウィンドウがない場合の終了。ウィンドウがあれば、未保存の確認を先にする。
         cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.bind_keys([
-            KeyBinding::new("cmd-q", Quit, None),
-            KeyBinding::new("cmd-,", OpenSettings, None),
-            KeyBinding::new("cmd-s", Save, None),
-            KeyBinding::new("cmd-n", NewFile, None),
-            KeyBinding::new("cmd-shift-s", SaveAs, None),
-            KeyBinding::new("cmd-alt-s", SaveAll, None),
-            KeyBinding::new("ctrl-g", GoToLine, Some("FileEditor")),
-            KeyBinding::new("cmd-shift-d", DuplicateLine, Some("FileEditor")),
-            KeyBinding::new("cmd-shift-v", ShowPreview, Some("FileEditor")),
-            KeyBinding::new("cmd-shift-m", ShowProblems, None),
-            KeyBinding::new("cmd-alt-m", AddComment, Some("FileEditor")),
-            KeyBinding::new("cmd-alt-enter", SendSelection, None),
-            KeyBinding::new("shift-f12", FindReferences, Some("FileEditor")),
-            KeyBinding::new("shift-alt-f", FormatDocument, Some("FileEditor")),
-            KeyBinding::new(
-                "f12",
-                gpui_kit::component::input::GoToDefinition,
-                Some("FileEditor"),
-            ),
-            KeyBinding::new("f2", gpui_kit::component::input::Rename, Some("FileEditor")),
-            KeyBinding::new("cmd-w", CloseTab, None),
-            KeyBinding::new("cmd-shift-w", CloseWindow, None),
-            KeyBinding::new("cmd-shift-n", NewWindow, None),
-            KeyBinding::new("cmd-o", OpenFolder, None),
-            KeyBinding::new("cmd-b", ToggleSidebar, None),
-            KeyBinding::new("cmd-p", QuickOpenFile, None),
-            KeyBinding::new("cmd-shift-f", SearchFolder, None),
-            KeyBinding::new("cmd-shift-e", ShowExplorer, None),
-            KeyBinding::new("cmd-shift-g", ShowGit, None),
-            KeyBinding::new("cmd-c", Copy, Some("Terminal")),
-            KeyBinding::new("cmd-v", Paste, Some("Terminal")),
-            KeyBinding::new("cmd-a", SelectAll, Some("Terminal")),
-            KeyBinding::new("cmd-f", Find, Some("Terminal")),
-            // 今の版の既定の割り当て。設定での変更は未実装。
-            KeyBinding::new("cmd-shift-m", ToggleZoom, None),
-            KeyBinding::new("cmd-shift-j", NextNotification, None),
-            KeyBinding::new("ctrl--", NavigateBack, None),
-            KeyBinding::new("ctrl-shift--", NavigateForward, None),
-            KeyBinding::new("cmd-shift-t", ReopenClosed, None),
-            KeyBinding::new("cmd-alt-left", PreviousGroup, None),
-            KeyBinding::new("cmd-alt-right", NextGroup, None),
-            KeyBinding::new("alt-shift-left", MoveLeft, None),
-            KeyBinding::new("alt-shift-right", MoveRight, None),
-            KeyBinding::new("alt-shift-up", MoveUp, None),
-            KeyBinding::new("alt-shift-down", MoveDown, None),
-            KeyBinding::new("alt-pageup", PreviousPane, None),
-            KeyBinding::new("alt-pagedown", NextPane, None),
-            KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
-            KeyBinding::new("ctrl-tab", NextTab, None),
-        ]);
+        commands::init(
+            startup::data_dir(),
+            settings::get(cx).terminal_pane_shortcuts,
+            cx,
+        );
         app::init(startup::data_dir(), cx);
         cx.on_app_quit(|cx| {
             app::end_all(cx);
@@ -182,7 +138,14 @@ pub fn set_menus(cx: &mut App) {
         menu(
             "sdedit",
             vec![
+                MenuItem::action(tr("About sdedit", "sdedit について"), ShowAbout),
+                MenuItem::separator(),
                 MenuItem::action(tr("Settings…", "設定…"), OpenSettings),
+                MenuItem::action(tr("Keyboard Shortcuts", "キー割り当て"), ShowShortcuts),
+                MenuItem::action(
+                    tr("Install the sdedit Command…", "sdedit コマンドを導入…"),
+                    InstallCommand,
+                ),
                 MenuItem::separator(),
                 MenuItem::action(tr("Quit sdedit", "sdedit を終了"), Quit),
             ],
@@ -254,6 +217,7 @@ pub fn set_menus(cx: &mut App) {
         menu(
             tr("View", "表示"),
             vec![
+                MenuItem::action(tr("Command Palette…", "コマンドパレット…"), ShowPalette),
                 MenuItem::action("Explorer", ShowExplorer),
                 MenuItem::action(tr("Search in Folder", "フォルダー内を検索"), SearchFolder),
                 MenuItem::action(tr("Git Changes", "Git の変更"), ShowGit),

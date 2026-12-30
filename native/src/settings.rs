@@ -223,6 +223,12 @@ pub fn init(dir: Option<PathBuf>, cx: &mut App) {
 }
 
 /// 今の設定。`init` の前（テスト）は初期値。
+/// 保存先。テストでは持たない。
+pub fn dir(cx: &App) -> Option<PathBuf> {
+    cx.try_global::<Current>()
+        .and_then(|current| current.dir.clone())
+}
+
 pub fn get(cx: &App) -> Settings {
     cx.try_global::<Current>()
         .map(|current| current.settings.clone())

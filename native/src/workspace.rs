@@ -47,11 +47,13 @@ use crate::language::Languages;
 use crate::language_view::{LanguageView, Mode as LanguageMode};
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::layout::{SavedGroup, SavedLayout};
+use crate::palette::Palette;
 use crate::preview_view::{self, PreviewEvent, PreviewView};
 use crate::quick_open::QuickOpen;
 use crate::search_view::SearchView;
 use crate::settings::AgentSetting;
 use crate::settings_view::SettingsView;
+use crate::shortcuts_view::ShortcutsView;
 use crate::status::{Activity, Event, State};
 use crate::terminal::{Signal, TerminalEvent, TerminalView};
 use crate::terminal_list::{ListEvent, Row, TerminalList};
@@ -59,6 +61,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use tab_groups::TabGroup;
 
 mod agent_actions;
+mod app_actions;
 mod chrome;
 mod editing;
 mod editor_actions;
@@ -96,6 +99,10 @@ actions!(
         ShowComments,
         SendSelection,
         SendProblems,
+        ShowPalette,
+        ShowShortcuts,
+        ShowAbout,
+        InstallCommand,
         ShowLog,
         ShowFileHistory,
         ShowBlame,
@@ -364,6 +371,8 @@ pub struct Workspace {
     comments_view: Option<Entity<CommentsView>>,
     send_dialog: Option<Entity<SendDialog>>,
     last_sent: Option<EntityId>,
+    palette: Option<(Entity<Palette>, Option<FocusHandle>)>,
+    shortcuts_view: Option<Entity<ShortcutsView>>,
     line_prompt: Option<Entity<InputState>>,
     history: History,
     /// このウィンドウの位置と大きさ。終了時に記録する。
@@ -512,6 +521,8 @@ impl Workspace {
             comments_view: None,
             send_dialog: None,
             last_sent: None,
+            palette: None,
+            shortcuts_view: None,
             line_prompt: None,
             history: History::default(),
             bounds: window.bounds(),
@@ -802,6 +813,7 @@ impl Workspace {
         }
         crate::theme::apply(&settings, Some(window), cx);
         crate::set_menus(cx);
+        crate::commands::apply(settings.terminal_pane_shortcuts, cx);
         for tab in self.tabs.clone() {
             let view = tab.read(cx).view.clone();
             view.update(cx, |view, cx| view.apply(&settings, cx));
@@ -1575,6 +1587,23 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &DuplicateLine, window, cx| this.duplicate_line(window, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &ShowPalette, window, cx| this.show_palette(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowShortcuts, window, cx| this.show_shortcuts(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowAbout, window, cx| this.show_about(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &InstallCommand, window, cx| {
+                    this.install_command(window, cx)
+                }),
+            )
+            .on_drop(
+                cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+                    this.open_dropped(paths, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &AddComment, window, cx| this.add_comment(window, cx)))
             .on_action(
                 cx.listener(|this, _: &ShowComments, window, cx| this.show_comments(window, cx)),
@@ -1719,6 +1748,7 @@ impl Render for Workspace {
             .show_status_bar
             .then(|| self.status_bar(window, cx));
         let line_prompt = self.line_prompt.clone();
+        let palette = self.palette.as_ref().map(|(panel, _)| panel.clone());
         base.flex()
             .flex_col()
             .relative()
@@ -1788,6 +1818,18 @@ impl Render for Workspace {
                         .items_start()
                         .pt(px(80.))
                         .child(dialog),
+                )
+            })
+            .when_some(palette, |base, panel| {
+                base.child(
+                    div()
+                        .absolute()
+                        .top(px(60.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(panel),
                 )
             })
             .when_some(quick_open, |base, panel| {
@@ -3655,6 +3697,57 @@ while True:
         cx.run_until_parked();
         assert!(workspace.read_with(cx, |w, _| w.send_dialog.is_none()));
         assert!(view.read_with(cx, |v, _| v.comments[0].sent));
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn the_palette_and_changed_keys_run_commands(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| crate::commands::init(None, true, cx));
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        let shown =
+            |cx: &mut VisualTestContext| workspace.read_with(cx, |w, _| w.shortcuts_view.is_some());
+        cx.simulate_keystrokes("cmd-shift-p");
+        cx.run_until_parked();
+        cx.simulate_input("keyboard short");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(shown(cx));
+        assert!(workspace.read_with(cx, |w, _| w.palette.is_none()));
+        let view = workspace.read_with(cx, |w, _| w.shortcuts_view.clone().unwrap());
+        let index = crate::commands::COMMANDS
+            .iter()
+            .position(|command| command.id == "toggle-explorer")
+            .unwrap();
+        // 押したキーは、割り当てだけに使い、今の操作は実行しない。
+        view.update(cx, |view, cx| view.record(index, cx));
+        cx.simulate_keystrokes("cmd-shift-u");
+        cx.run_until_parked();
+        let sidebar = |cx: &mut VisualTestContext| workspace.read_with(cx, |w, _| w.sidebar);
+        assert!(sidebar(cx));
+        cx.simulate_keystrokes("cmd-shift-u");
+        cx.run_until_parked();
+        assert!(!sidebar(cx));
+        // 前のキーは外れる。
+        cx.simulate_keystrokes("cmd-b");
+        cx.run_until_parked();
+        assert!(!sidebar(cx));
+        // 使われているキーは、割り当てない。
+        view.update(cx, |view, cx| view.record(index, cx));
+        cx.simulate_keystrokes("cmd-s");
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |view, _| view.message.contains("save")));
+        view.update(cx, |view, cx| view.replace(Default::default(), cx));
+        cx.simulate_keystrokes("cmd-b");
+        cx.run_until_parked();
+        assert!(sidebar(cx));
         pty.kill_all();
     }
 }
