@@ -8,6 +8,7 @@ mod agents_view;
 mod app;
 mod assets;
 mod backup;
+mod brackets;
 mod changes;
 mod color;
 mod commands;

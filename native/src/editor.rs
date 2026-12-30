@@ -8,13 +8,15 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    div, px, relative, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window,
+    div, px, relative, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    HighlightStyle, Window,
 };
 use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent, PanelState},
     input::{
         Editor, EditorState, InputEvent, LineDecoration, LineDecorationCollection,
-        LineDecorationProvider, Position, TabSize,
+        LineDecorationProvider, Position, RangeDecoration, RangeDecorationCollection,
+        RangeDecorationStyle, TabSize, TextDecoration, TextDecorationCollection,
     },
 };
 
@@ -53,6 +55,8 @@ pub struct EditorTab {
     pub hunks: Vec<Hunk>,
     pub conflicts: Vec<Conflict>,
     marks: LineDecorationCollection,
+    depths: TextDecorationCollection,
+    sides: RangeDecorationCollection,
     backups: Option<Backups>,
     /// 退避していない変更がある。
     pending: bool,
@@ -135,9 +139,13 @@ impl EditorTab {
                 .show_whitespaces(settings.editor_render_whitespace)
                 .default_value(text)
         });
-        let marks = state.update(cx, |state, cx| {
+        let (marks, depths, sides) = state.update(cx, |state, cx| {
             state.lsp_mut().completion_provider = Some(Rc::new(crate::words::Words));
-            state.create_line_decorations_collection(Rc::new(Marks::default()), cx)
+            (
+                state.create_line_decorations_collection(Rc::new(Marks::default()), cx),
+                state.create_decorations_collection(Vec::new(), cx),
+                state.create_range_decorations_collection(Vec::new(), cx),
+            )
         });
         cx.new(|cx| {
             cx.subscribe(&state, |tab: &mut Self, _, event: &InputEvent, cx| {
@@ -146,7 +154,7 @@ impl EditorTab {
                 }
             })
             .detach();
-            Self {
+            let mut tab = Self {
                 preview: false,
                 pinned: false,
                 key,
@@ -159,10 +167,14 @@ impl EditorTab {
                 hunks: Vec::new(),
                 conflicts,
                 marks,
+                depths,
+                sides,
                 backups,
                 pending: false,
                 error: None,
-            }
+            };
+            tab.mark(cx);
+            tab
         })
     }
 
@@ -210,6 +222,41 @@ impl EditorTab {
             .unwrap_or_default();
         let marks = Marks(Rc::new(self.hunks.clone()));
         self.marks.set_provider(Rc::new(marks), cx);
+        // 深さで3色を繰り返す。
+        let depths = crate::brackets::brackets(&text, self.language)
+            .into_iter()
+            .map(|(at, depth)| {
+                let color = [0xc9912e_u32, 0xb569c4, 0x3d8fd1][depth % 3];
+                let style = HighlightStyle {
+                    color: Some(rgb(color).into()),
+                    ..Default::default()
+                };
+                TextDecoration::new(at..at + 1, style)
+            })
+            .collect();
+        self.depths.set(depths, cx);
+        // 競合の、現在の側と取り込む側を塗る。
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+            .collect();
+        let line = |number: usize| starts.get(number).copied().unwrap_or(text.len());
+        let sides = self
+            .conflicts
+            .iter()
+            .flat_map(|conflict| {
+                let middle = conflict.base.unwrap_or(conflict.middle);
+                [
+                    (conflict.start..middle, theme::diff_added()),
+                    (conflict.middle + 1..conflict.end + 1, theme::accent_bg()),
+                ]
+            })
+            .map(|(lines, color)| {
+                RangeDecoration::new(line(lines.start)..line(lines.end))
+                    .with_style(RangeDecorationStyle::Fill)
+                    .with_color(rgb(color).into())
+            })
+            .collect();
+        self.sides.set(sides, cx);
     }
 
     /// カーソルの行の変更を、HEAD の内容に戻す。
