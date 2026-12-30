@@ -104,13 +104,15 @@ impl SettingsView {
 
     fn row(label: &'static str, control: impl IntoElement) -> AnyElement {
         div()
+            // 欄が狭いときは、選択肢を見出しの下に出す。
             .flex()
+            .flex_wrap()
             .flex_none()
             .items_start()
             .gap_3()
             .py(px(3.))
             .child(div().w(px(220.)).flex_none().child(label))
-            .child(div().flex_1().min_w_0().child(control))
+            .child(div().flex_1().min_w(px(240.)).child(control))
             .into_any_element()
     }
 
