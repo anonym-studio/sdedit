@@ -100,7 +100,6 @@ Settings, key assignments, recent folders, trusted folders, layouts, unsaved con
 
 - macOS only.
 - A change in the editor is reverted from the context menu, not by clicking the gutter mark.
-- Links with spaces inside quotes or split across lines cannot be `⌘click`ed in terminals.
 - Keyboard shortcut export and import use the clipboard.
 - UTF-8 files only. Files over 1 MiB are read-only and show the first 1 MiB.
 - No extensions or plugins and no automatic updates.
