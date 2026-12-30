@@ -1,0 +1,27 @@
+# TV2: GPUI と libghostty-vt による端末の試作。公開版には入れない。
+[package]
+name = "gpui-terminal-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+async-channel = "2"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
+# crates.io の 0.2.2 は Zig 0.15 が必要で、macOS 27 の SDK にリンクできないため、開発版を固定して使う。
+libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs.git", rev = "d02969b987f5bb413bff1a08e42c5ad70af4acf8", features = ["vendored"] }
+libc = "0.2"
+portable-pty = "0.9.0"
+sdedit-control = { path = "../../cli" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# 読み込んでいる pty_manager.rs のテストが使う。
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[workspace]
