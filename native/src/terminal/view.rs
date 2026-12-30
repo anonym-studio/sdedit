@@ -1137,6 +1137,15 @@ impl Render for TerminalView {
                             view.paste_checked(text, window, cx);
                         }),
                     )
+                    // Explorer からドラッグした項目も、同じように扱う。
+                    .on_drop(cx.listener(
+                        |view, paths: &crate::explorer::DraggedPaths, window, cx| {
+                            let text =
+                                paste::quote_paths(paths.0.iter().map(|path| path.as_path()));
+                            window.focus(&view.focus, cx);
+                            view.paste_checked(text, window, cx);
+                        },
+                    ))
                     .mx(px(9.))
                     .mb(px(7.))
                     .flex_1()

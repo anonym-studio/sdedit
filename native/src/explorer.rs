@@ -3,8 +3,9 @@
 use crate::i18n::tr;
 use crate::theme;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 use gpui::prelude::*;
@@ -35,9 +36,9 @@ pub enum FileOp {
         name: String,
     },
     Duplicate(PathBuf),
-    Trash(PathBuf),
+    Trash(Vec<PathBuf>),
     Paste {
-        from: PathBuf,
+        from: Vec<PathBuf>,
         dir: PathBuf,
         cut: bool,
     },
@@ -51,6 +52,29 @@ pub enum ExplorerEvent {
 }
 
 impl EventEmitter<ExplorerEvent> for Explorer {}
+
+/// 一覧の項目をドラッグしている値。端末はパスを入力する。
+#[derive(Clone)]
+pub struct DraggedPaths(pub Vec<PathBuf>);
+
+impl Render for DraggedPaths {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let label = match self.0.as_slice() {
+            [path] => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            paths => paths.len().to_string(),
+        };
+        div()
+            .px_2()
+            .rounded(px(5.))
+            .bg(rgb(theme::raised()))
+            .text_color(rgb(theme::text()))
+            .text_size(px(12.))
+            .child(label)
+    }
+}
 
 /// 階層1つ分の字下げ。
 const INDENT: f32 = 15.;
@@ -76,7 +100,11 @@ pub struct Explorer {
     shown: Vec<(SharedString, bool)>,
     prompt: Option<Prompt>,
     /// 切り取りかコピーをしたパス。`true` は切り取り。
-    clipboard: Option<(PathBuf, bool)>,
+    clipboard: Option<(Vec<PathBuf>, bool)>,
+    /// `⌘クリック` で複数選んだ項目。
+    marked: BTreeSet<SharedString>,
+    /// Git の変更の印。フォルダーには、中に変更があることを示す。
+    git: Rc<BTreeMap<PathBuf, char>>,
 }
 
 impl Explorer {
@@ -97,6 +125,8 @@ impl Explorer {
             shown: Vec::new(),
             prompt: None,
             clipboard: None,
+            marked: BTreeSet::new(),
+            git: Rc::default(),
         };
         explorer.reload(cx);
         explorer
@@ -118,6 +148,86 @@ impl Explorer {
             }
         });
         cx.notify();
+    }
+
+    /// 変更のあるファイル（絶対パスと印の文字）を受け取る。
+    pub fn show_changes(&mut self, files: Vec<(PathBuf, char)>, cx: &mut Context<Self>) {
+        let mut marks = BTreeMap::new();
+        for (path, letter) in files {
+            let mut parent = path.parent();
+            while let Some(folder) = parent.filter(|folder| folder.starts_with(&self.root)) {
+                marks.entry(folder.to_path_buf()).or_insert('•');
+                parent = folder.parent();
+            }
+            marks.insert(path, letter);
+        }
+        if *self.git != marks {
+            self.git = Rc::new(marks);
+            cx.notify();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn mark_of(&self, path: &Path) -> Option<char> {
+        self.git.get(path).copied()
+    }
+
+    /// 操作の対象。`path` を複数選択に含むなら、選んだ全部。中の項目は、親に含める。
+    fn targets(&self, path: &Path) -> Vec<PathBuf> {
+        if !self.marked.contains(path.to_string_lossy().as_ref()) {
+            return vec![path.to_path_buf()];
+        }
+        let mut targets: Vec<PathBuf> = Vec::new();
+        for id in &self.marked {
+            let path = PathBuf::from(id.as_ref());
+            if path.exists() && !targets.iter().any(|held| path.starts_with(held)) {
+                targets.push(path);
+            }
+        }
+        targets
+    }
+
+    pub fn toggle_mark(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        // 最初の `⌘クリック` は、選択中の項目も含める。
+        if self.marked.is_empty() {
+            if let Some(selected) = self.tree.read(cx).selected_item() {
+                self.marked.insert(selected.id.clone());
+            }
+        }
+        if !self.marked.remove(&id) {
+            self.marked.insert(id);
+        }
+        cx.notify();
+    }
+
+    fn selected_path(&self, cx: &App) -> Option<PathBuf> {
+        self.tree
+            .read(cx)
+            .selected_item()
+            .map(|item| PathBuf::from(item.id.as_ref()))
+    }
+
+    /// 選択中の項目へのキー操作。扱ったら `true`。
+    fn key(&mut self, key: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(path) = self.selected_path(cx) else {
+            return false;
+        };
+        let command = key.modifiers.platform;
+        match key.key.as_str() {
+            "f2" => self.ask(Ask::Rename(path), window, cx),
+            "enter" if path.is_file() => cx.emit(ExplorerEvent::Open(path, false)),
+            "backspace" if command => {
+                let targets = self.targets(&path);
+                cx.emit(ExplorerEvent::Do(FileOp::Trash(targets)))
+            }
+            "c" | "x" if command => self.clipboard = Some((self.targets(&path), key.key == "x")),
+            "v" if command => {
+                let dir = self.target_folder(cx);
+                self.paste(dir, cx)
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// 次に作り直した時に、このフォルダーを展開する。
@@ -216,18 +326,22 @@ impl Explorer {
                 Box::new(move |explorer, window, cx| explorer.ask(ask.clone(), window, cx)),
             )
         };
-        let act = |label: &'static str, op: fn(PathBuf) -> FileOp| {
+        let act = |label: &'static str, op: fn(&Self, PathBuf) -> FileOp| {
             let path = path.clone();
             item(
                 label,
-                Box::new(move |_, _, cx| cx.emit(ExplorerEvent::Do(op(path.clone())))),
+                Box::new(move |explorer, _, cx| {
+                    cx.emit(ExplorerEvent::Do(op(explorer, path.clone())))
+                }),
             )
         };
         let hold = |label: &'static str, cut: bool| {
             let path = path.clone();
             item(
                 label,
-                Box::new(move |explorer, _, _| explorer.clipboard = Some((path.clone(), cut))),
+                Box::new(move |explorer, _, _| {
+                    explorer.clipboard = Some((explorer.targets(&path), cut))
+                }),
             )
         };
         let paste = {
@@ -267,8 +381,13 @@ impl Explorer {
         ))
         .separator()
         .item(ask(tr("Rename…", "名前を変更…"), Ask::Rename(path.clone())))
-        .item(act(tr("Duplicate", "複製"), FileOp::Duplicate))
-        .item(act(tr("Move to Trash…", "ごみ箱に移動…"), FileOp::Trash))
+        .item(act(tr("Duplicate", "複製"), |_, path| {
+            FileOp::Duplicate(path)
+        }))
+        .item(act(
+            tr("Move to Trash…", "ごみ箱に移動…"),
+            |explorer, path| FileOp::Trash(explorer.targets(&path)),
+        ))
         .separator()
         .item(hold(tr("Cut", "切り取り"), true))
         .item(hold(tr("Copy", "コピー"), false))
@@ -289,11 +408,29 @@ impl Explorer {
         let Some((from, cut)) = self.clipboard.clone() else {
             return;
         };
+        self.marked.clear();
         // 切り取りは1回だけ貼り付ける。
         if cut {
             self.clipboard = None;
         }
         cx.emit(ExplorerEvent::Do(FileOp::Paste { from, dir, cut }));
+    }
+
+    /// ドラッグで、フォルダーへ移動する。今の場所と、自身の中へは移さない。
+    fn move_into(&mut self, from: Vec<PathBuf>, dir: PathBuf, cx: &mut Context<Self>) {
+        let from: Vec<_> = from
+            .into_iter()
+            .filter(|path| path.parent() != Some(&dir) && !dir.starts_with(path))
+            .collect();
+        if from.is_empty() {
+            return;
+        }
+        self.marked.clear();
+        cx.emit(ExplorerEvent::Do(FileOp::Paste {
+            from,
+            dir,
+            cut: true,
+        }));
     }
 
     fn items(&self, folder: &Path, shown: &mut Vec<(SharedString, bool)>) -> Vec<TreeItem> {
@@ -333,6 +470,12 @@ impl Render for Explorer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let explorer = cx.weak_entity();
         let menu_explorer = explorer.clone();
+        let git = self.git.clone();
+        let marked = self.marked.clone();
+        let dragged: BTreeMap<SharedString, Vec<PathBuf>> = marked
+            .iter()
+            .map(|id| (id.clone(), self.targets(Path::new(id.as_ref()))))
+            .collect();
         let header_button = |id: &'static str, icon: IconName| {
             div()
                 .id(id)
@@ -370,11 +513,19 @@ impl Render for Explorer {
             .flex()
             .flex_col()
             .text_size(px(12.))
-            .on_key_down(cx.listener(|explorer, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" && explorer.prompt.take().is_some() {
-                    cx.notify();
-                }
-            }))
+            .on_key_down(
+                cx.listener(|explorer, event: &gpui::KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        explorer.prompt = None;
+                        explorer.marked.clear();
+                        cx.notify();
+                    } else if explorer.prompt.is_none()
+                        && explorer.key(&event.keystroke, window, cx)
+                    {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .child(
                 div()
                     .flex_none()
@@ -443,13 +594,41 @@ impl Render for Explorer {
                                 .w(px(1.))
                                 .bg(rgb(theme::line()))
                         });
+                        let path = PathBuf::from(id.as_ref());
+                        let mark = git.get(&path).copied();
+                        let paths = dragged
+                            .get(&id)
+                            .cloned()
+                            .unwrap_or_else(|| vec![path.clone()]);
+                        let into = folder.then(|| path.clone());
+                        let dropped = explorer.clone();
                         ListItem::new(ix)
                             .h(px(24.))
                             .px_0()
                             .py_0()
                             .child(
                                 div()
+                                    .id(("entry", ix))
                                     .relative()
+                                    .when(marked.contains(&id), |row| {
+                                        row.bg(rgb(theme::accent_bg()))
+                                    })
+                                    .on_drag(DraggedPaths(paths), |paths, _, _, cx| {
+                                        cx.new(|_| paths.clone())
+                                    })
+                                    .when_some(into, |row, into| {
+                                        row.drag_over::<DraggedPaths>(|style, _, _, _| {
+                                            style.bg(rgb(theme::raised()))
+                                        })
+                                        .on_drop(
+                                            move |paths: &DraggedPaths, _, cx| {
+                                                let (from, dir) = (paths.0.clone(), into.clone());
+                                                let _ = dropped.update(cx, |explorer, cx| {
+                                                    explorer.move_into(from, dir, cx)
+                                                });
+                                            },
+                                        )
+                                    })
                                     .h(px(24.))
                                     .w_full()
                                     .flex()
@@ -467,9 +646,36 @@ impl Render for Explorer {
                                         },
                                     )))
                                     .child(Icon::new(icon).with_size(px(14.)).text_color(rgb(tint)))
-                                    .child(div().min_w_0().truncate().child(item.label.clone())),
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(item.label.clone()),
+                                    )
+                                    .children(mark.map(|mark| {
+                                        let color = match mark {
+                                            'A' | 'U' => theme::added_mark(),
+                                            'D' => theme::danger(),
+                                            _ => theme::modified_mark(),
+                                        };
+                                        div()
+                                            .flex_none()
+                                            .text_color(rgb(color))
+                                            .child(mark.to_string())
+                                    })),
                             )
                             .on_click(move |event, _, cx| {
+                                if event.modifiers().platform {
+                                    let _ = explorer.update(cx, |explorer, cx| {
+                                        explorer.toggle_mark(id.clone(), cx)
+                                    });
+                                    return;
+                                }
+                                let _ = explorer.update(cx, |explorer, cx| {
+                                    explorer.marked.clear();
+                                    cx.notify();
+                                });
                                 if !folder {
                                     let path = PathBuf::from(id.as_ref());
                                     let preview = event.click_count() < 2;

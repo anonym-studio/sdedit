@@ -8,6 +8,29 @@ use crate::git_panel::GitPanel;
 use crate::git_view::{GitEvent, GitView};
 
 impl Workspace {
+    /// Explorer に Git の変更の印を出す。
+    pub(super) fn mark_changes(&mut self, cx: &mut Context<Self>) {
+        let (Some(git), Some(explorer), Some(root)) = (&self.git, &self.explorer, &self.folder)
+        else {
+            return;
+        };
+        let files = git
+            .read(cx)
+            .status
+            .iter()
+            .flat_map(|status| &status.files)
+            .map(|file| {
+                let letter = match (file.index, file.worktree) {
+                    ('?', _) => 'U',
+                    (index, ' ') => index,
+                    (_, worktree) => worktree,
+                };
+                (root.join(&file.path), letter)
+            })
+            .collect();
+        explorer.update(cx, |explorer, cx| explorer.show_changes(files, cx));
+    }
+
     pub(super) fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.folder.is_none() {
             return;
@@ -45,6 +68,7 @@ impl Workspace {
             |workspace, view, event: &GitEvent, window, cx| match event {
                 GitEvent::Show(target) => workspace.show_diff(target.clone(), window, cx),
                 GitEvent::Changed => {
+                    workspace.mark_changes(cx);
                     if view.read(cx).trusted {
                         workspace.reload_diff(cx);
                     } else {

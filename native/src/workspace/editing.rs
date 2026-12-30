@@ -309,23 +309,19 @@ impl Workspace {
                 Ok(None)
             }),
             FileOp::Duplicate(path) => files::duplicate(&root, path).map(|_| None),
-            FileOp::Paste { from, dir, cut } => match (cut, from.file_name()) {
-                (true, Some(name)) => {
-                    let to = dir.join(name);
-                    if to == *from {
-                        Ok(None)
-                    } else {
-                        files::rename(&root, from, &to).map(|()| {
-                            self.follow_move(from, &to, cx);
-                            self.history.rename(from, &to);
-                            Some(dir.clone())
-                        })
+            FileOp::Paste { from, dir, cut } => {
+                // 失敗した項目があっても、残りは処理する。
+                let mut result = Ok(Some(dir.clone()));
+                for from in from {
+                    let done = self.paste_one(&root, from, dir, *cut, cx);
+                    if let Err(error) = done {
+                        result = Err(error);
                     }
                 }
-                _ => files::copy_to_dir(&root, from, dir).map(|_| Some(dir.clone())),
-            },
-            FileOp::Trash(path) => {
-                self.confirm_trash(path.clone(), window, cx);
+                result
+            }
+            FileOp::Trash(paths) => {
+                self.confirm_trash(paths.clone(), window, cx);
                 return;
             }
         };
@@ -348,6 +344,26 @@ impl Workspace {
         }
     }
 
+    fn paste_one(
+        &mut self,
+        root: &Path,
+        from: &Path,
+        dir: &Path,
+        cut: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(name) = from.file_name().filter(|_| cut) else {
+            return files::copy_to_dir(root, from, dir).map(|_| ());
+        };
+        let to = dir.join(name);
+        if to != from {
+            files::rename(root, from, &to)?;
+            self.follow_move(from, &to, cx);
+            self.history.rename(from, &to);
+        }
+        Ok(())
+    }
+
     fn editors_under(&self, path: &Path, cx: &App) -> Vec<Entity<EditorTab>> {
         self.editors
             .iter()
@@ -368,14 +384,18 @@ impl Workspace {
     }
 
     /// 確認してから、ごみ箱に移動する。
-    fn confirm_trash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let unsaved = self
-            .editors_under(&path, cx)
+    fn confirm_trash(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let name = match paths.as_slice() {
+            [] => return,
+            [path] => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            paths => trf!("{} items", "{}項目", paths.len()),
+        };
+        let unsaved = paths
             .iter()
+            .flat_map(|path| self.editors_under(path, cx))
             .any(|tab| tab.read(cx).dirty);
         let detail = unsaved.then_some(tr(
             "Files with unsaved changes stay open.",
@@ -396,7 +416,9 @@ impl Workspace {
                 return;
             }
             let _ = workspace.update_in(cx, |workspace, window, cx| {
-                workspace.trash_path(&path, window, cx)
+                for path in &paths {
+                    workspace.trash_path(path, window, cx);
+                }
             });
         })
         .detach();

@@ -2229,7 +2229,7 @@ mod tests {
         run(
             cx,
             FileOp::Paste {
-                from: root.join("lib/a.txt"),
+                from: vec![root.join("lib/a.txt")],
                 dir: root.clone(),
                 cut: true,
             },
@@ -2238,7 +2238,7 @@ mod tests {
         assert!(!root.join("lib/a.txt").exists());
 
         // 未保存の変更があるファイルは、ごみ箱に移しても開いたまま残る。
-        run(cx, FileOp::Trash(root.join("a.txt")));
+        run(cx, FileOp::Trash(vec![root.join("a.txt")]));
         assert!(root.join("a.txt").exists());
         cx.simulate_prompt_answer("移動する");
         cx.run_until_parked();
@@ -2248,7 +2248,7 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "mine");
         // 変更のないファイルは、一緒に閉じる。
-        run(cx, FileOp::Trash(root.join("a.txt")));
+        run(cx, FileOp::Trash(vec![root.join("a.txt")]));
         cx.simulate_prompt_answer("移動する");
         cx.run_until_parked();
         assert!(open(cx).is_empty());
@@ -3063,6 +3063,46 @@ mod tests {
             std::fs::read_to_string(root.join("b.txt")).unwrap(),
             "old\n"
         );
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn moves_several_marked_items_and_shows_git_marks(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::create_dir(root.join("dest")).unwrap();
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        let explorer = workspace.read_with(cx, |w, _| w.explorer.clone().unwrap());
+        explorer.update(cx, |explorer, cx| {
+            explorer.show_changes(vec![(root.join("dest/new.rs"), 'U')], cx)
+        });
+        let marks = explorer.read_with(cx, |explorer, _| {
+            (
+                explorer.mark_of(&root.join("dest/new.rs")),
+                explorer.mark_of(&root.join("dest")),
+                explorer.mark_of(&root),
+                explorer.mark_of(&root.join("a.txt")),
+            )
+        });
+        assert_eq!(marks, (Some('U'), Some('•'), Some('•'), None));
+        workspace.update_in(cx, |w, window, cx| {
+            let op = FileOp::Paste {
+                from: vec![root.join("a.txt"), root.join("b.txt")],
+                dir: root.join("dest"),
+                cut: true,
+            };
+            w.file_op(&op, window, cx)
+        });
+        cx.run_until_parked();
+        assert!(root.join("dest/a.txt").is_file() && root.join("dest/b.txt").is_file());
         pty.kill_all();
     }
 }
