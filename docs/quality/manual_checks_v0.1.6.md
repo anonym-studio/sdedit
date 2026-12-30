@@ -109,10 +109,10 @@ sh scripts/manual-check.sh run "$T" rust     # python、git も同じ
 
 | ID | 操作 | 合格の目安 | 結果 |
 | --- | --- | --- | --- |
-| F1 | `dry_run` の macOS 版を展開し、`spctl --assess --type execute -vv sdedit.app` を実行する | `accepted` と `Notarized Developer ID` が表示される | |
-| F2 | Finder から起動し、「sdedit について」を開く | 版が `0.1.6` | |
-| F3 | 設定、配置、信頼済みフォルダー、ショートカットを見る | `v0.1.5` の内容が引き継がれている | |
-| F4 | Finder から起動した状態で、端末、Git の fetch、言語サーバーの検出を試す | 端末から起動した時と同じく動く。言語サーバーが未導入なら、導入の方法が出る | |
+| F1 | `dry_run` の macOS 版を展開し、`spctl --assess --type execute -vv sdedit.app` を実行する | `accepted` と `Notarized Developer ID` が表示される | 合格（2026-12-30） |
+| F2 | Finder から起動し、「sdedit について」を開く | 版が `0.1.6` | 結果未受領 |
+| F3 | 設定、配置、信頼済みフォルダー、ショートカットを見る | `v0.1.5` の内容が引き継がれている | 結果未受領 |
+| F4 | Finder から起動した状態で、端末、Git の fetch、言語サーバーの検出を試す | 端末から起動した時と同じく動く。言語サーバーが未導入なら、導入の方法が出る | 結果未受領 |
 
 ## 8. 終わった後
 
