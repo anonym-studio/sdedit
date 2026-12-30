@@ -2,12 +2,17 @@ use sdedit_control::{
     windows_pipe::{serve, PipeSecurity, PIPE_PREFIX},
     Request, Response,
 };
-use std::{io, path::PathBuf};
-use tokio::runtime::Runtime;
+use std::{io, path::PathBuf, sync::mpsc, time::Duration};
+use tokio::task::AbortHandle;
+
+/// 破棄の時に、待ち受けが閉じるのを待つ上限。要求の処理が呼び出し側を待つ場合があるため、
+/// 無期限には待たない。
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub struct ControlServer {
     path: PathBuf,
-    runtime: Option<Runtime>,
+    worker: AbortHandle,
+    closed: mpsc::Receiver<()>,
 }
 
 impl ControlServer {
@@ -19,14 +24,13 @@ impl ControlServer {
         let path = PathBuf::from(format!("{PIPE_PREFIX}{suffix}"));
         let security = PipeSecurity::current_user()?;
         // 呼び出し側の実行環境に依存しないように、待ち受け用の実行環境を持つ。
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
+        let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
         let guard = runtime.enter();
         let mut listener = security.create(&path, true)?;
         let listen_path = path.clone();
-        runtime.spawn(async move {
+        let task = runtime.spawn(async move {
             while listener.connect().await.is_ok() {
                 let Ok(next) = security.create(&listen_path, false) else {
                     break;
@@ -36,9 +40,19 @@ impl ControlServer {
             }
         });
         drop(guard);
+        let worker = task.abort_handle();
+        let (done, closed) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("control-pipe".into())
+            .spawn(move || {
+                let _ = runtime.block_on(task);
+                drop(runtime);
+                let _ = done.send(());
+            })?;
         Ok(Self {
             path,
-            runtime: Some(runtime),
+            worker,
+            closed,
         })
     }
 
@@ -49,10 +63,8 @@ impl ControlServer {
 
 impl Drop for ControlServer {
     fn drop(&mut self) {
-        // 非同期の処理の中から破棄される場合があるため、終了を待たない。
-        if let Some(runtime) = self.runtime.take() {
-            runtime.shutdown_background();
-        }
+        self.worker.abort();
+        let _ = self.closed.recv_timeout(CLOSE_TIMEOUT);
     }
 }
 
