@@ -482,6 +482,28 @@ impl Workspace {
         .detach();
     }
 
+    pub(super) fn go_to_symbol(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((provider, _)) = self.language_target(window, cx) else {
+            return;
+        };
+        let path = provider.path.clone();
+        let found = provider.ask(Query::Symbols, json!({}), cx);
+        cx.spawn_in(window, async move |workspace, cx| {
+            let found = found.await;
+            let _ = workspace.update_in(cx, |workspace, window, cx| {
+                // 応答を待つ間にタブを移った場合は出さない。
+                let same = workspace
+                    .current_editor(window, cx)
+                    .is_some_and(|editor| editor.read(cx).document.path == path);
+                if !same {
+                    return;
+                }
+                workspace.pick_symbol(found.map(|found| language::symbols(&found)), window, cx);
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn format_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((provider, _)) = self.language_target(window, cx) else {
             return;

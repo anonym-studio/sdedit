@@ -110,6 +110,7 @@ actions!(
         ShowPreviewTab,
         ShowProblems,
         FindReferences,
+        GoToSymbol,
         FormatDocument,
         AddComment,
         ShowComments,
@@ -395,6 +396,8 @@ pub struct Workspace {
     /// コマンドラインで指定した、まだないファイル。
     intended: std::collections::HashSet<PathBuf>,
     palette: Option<(Entity<Palette>, Option<FocusHandle>)>,
+    /// 一覧に出しているシンボルの位置。
+    symbols: Vec<lsp_types::Position>,
     shortcuts_view: Option<Entity<ShortcutsView>>,
     line_prompt: Option<Entity<InputState>>,
     history: History,
@@ -552,6 +555,7 @@ impl Workspace {
             last_sent: None,
             intended: Default::default(),
             palette: None,
+            symbols: Vec::new(),
             shortcuts_view: None,
             line_prompt: None,
             history: History::default(),
@@ -1740,6 +1744,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.ask_line(window, cx)))
             .on_action(cx.listener(|this, _: &NewGroup, window, cx| this.add_group(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &GoToSymbol, window, cx| this.go_to_symbol(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &SwitchGroup, window, cx| this.pick_group(window, cx)))
             .on_action(
                 cx.listener(|this, _: &SelectGroup1, window, cx| this.select_group(0, window, cx)),
@@ -3794,6 +3801,12 @@ while True:
                     "{name} {query:?}"
                 );
             }
+            let found = servers.query(&file, Query::Symbols, serde_json::json!({}));
+            let symbols = crate::language::symbols(&found.expect("symbols"));
+            assert!(
+                symbols.iter().any(|(name, _)| name.trim() == "add"),
+                "{name} {symbols:?}"
+            );
             workspace.update(cx, |w, _| w.end());
         }
     }

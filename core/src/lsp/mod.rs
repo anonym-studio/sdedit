@@ -157,10 +157,11 @@ pub enum Query {
     Rename,
     Format,
     CodeActions,
+    Symbols,
 }
 
 impl Query {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Hover,
         Self::Completion,
         Self::Signature,
@@ -169,6 +170,7 @@ impl Query {
         Self::Rename,
         Self::Format,
         Self::CodeActions,
+        Self::Symbols,
     ];
 
     fn method(self) -> &'static str {
@@ -182,6 +184,7 @@ impl Query {
             Self::Rename => "textDocument/rename",
             Self::Format => "textDocument/formatting",
             Self::CodeActions => "textDocument/codeAction",
+            Self::Symbols => "textDocument/documentSymbol",
         }
     }
 
@@ -196,6 +199,7 @@ impl Query {
             Self::Rename => ("rename", "renameProvider"),
             Self::Format => ("format", "documentFormattingProvider"),
             Self::CodeActions => ("codeActions", "codeActionProvider"),
+            Self::Symbols => ("symbols", "documentSymbolProvider"),
         }
     }
 }

@@ -84,6 +84,7 @@ The bundle is written to `native/target/bundle/sdedit.app`. A development build 
 ### Language servers
 
 - A server starts only after you allow it for the folder, because it can run code in the project.
+- **Go to Symbol in File…** in the command palette lists the symbols reported by the server.
 - TypeScript / JavaScript offers diagnostics, completion with auto import, hover, signature help, quick fixes (`⌘.`), definition (`F12`), references (`⇧F12`), rename (`F2`), and formatting (`⇧⌥F`).
 
 ## Moving from `v0.1.x`
@@ -98,7 +99,6 @@ Settings, key assignments, recent folders, trusted folders, layouts, unsaved con
 ## Differences from `v0.1.x` and current limitations
 
 - macOS only.
-- No Go to Symbol in a file.
 - A change in the editor is reverted from the context menu, not by clicking the gutter mark.
 - Links with spaces inside quotes or split across lines cannot be `⌘click`ed in terminals.
 - Keyboard shortcut export and import use the clipboard.

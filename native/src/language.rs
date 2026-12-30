@@ -172,6 +172,29 @@ fn uri_path(uri: &Uri) -> Option<PathBuf> {
 }
 
 /// 応答の位置の一覧（`{path, start}`）。
+/// ファイル内のシンボル。階層の形と、平らな形の両方を読む。名前は深さで字下げする。
+pub fn symbols(found: &Value) -> Vec<(String, Position)> {
+    fn walk(items: &[Value], depth: usize, out: &mut Vec<(String, Position)>) {
+        for item in items {
+            let range = item
+                .get("selectionRange")
+                .unwrap_or(&item["location"]["range"]);
+            let start = serde_json::from_value(range["start"].clone());
+            if let (Some(name), Ok(start)) = (item["name"].as_str(), start) {
+                out.push((format!("{}{name}", "  ".repeat(depth)), start));
+            }
+            if let Some(children) = item["children"].as_array() {
+                walk(children, depth + 1, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(items) = found.as_array() {
+        walk(items, 0, &mut out);
+    }
+    out
+}
+
 pub fn locations(found: &Value) -> Vec<(PathBuf, Position)> {
     found
         .as_array()
@@ -553,6 +576,20 @@ pub fn ordered(mut edits: Vec<TextEdit>) -> Vec<TextEdit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_nested_and_flat_symbols() {
+        let range = serde_json::json!({"start": {"line": 2, "character": 4}, "end": {"line": 2, "character": 5}});
+        let nested = serde_json::json!([
+            {"name": "A", "selectionRange": range, "children": [{"name": "b", "selectionRange": range}]}
+        ]);
+        let names: Vec<_> = symbols(&nested).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["A", "  b"]);
+        let flat =
+            serde_json::json!([{"name": "c", "location": {"uri": "file:///a", "range": range}}]);
+        assert_eq!(symbols(&flat), [("c".to_owned(), Position::new(2, 4))]);
+        assert!(symbols(&serde_json::Value::Null).is_empty());
+    }
 
     #[test]
     fn completions_are_narrowed_to_the_typed_word() {

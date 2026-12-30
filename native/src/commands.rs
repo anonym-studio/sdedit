@@ -84,6 +84,7 @@ commands! {
     "navigate-forward", "Go Forward", "進む", NavigateForward, None, ["ctrl-shift--"];
     "go-to-definition", "Go to Definition", "定義へ移動", GoToDefinition, EDITOR, ["f12"];
     "rename-symbol", "Rename Symbol", "名前を変更（シンボル）", Rename, EDITOR, ["f2"];
+    "go-to-symbol", "Go to Symbol in File…", "ファイル内のシンボルへ移動…", GoToSymbol, EDITOR, [];
     "find-references", "Find References", "参照を検索", FindReferences, EDITOR, ["shift-f12"];
     "format-document", "Format Document", "ドキュメントの整形", FormatDocument, EDITOR, ["shift-alt-f"];
     "problems", "Problems", "問題", ShowProblems, None, [];

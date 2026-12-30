@@ -47,6 +47,44 @@ impl Workspace {
         );
     }
 
+    pub(super) fn pick_symbol(
+        &mut self,
+        found: anyhow::Result<Vec<(String, lsp_types::Position)>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let found = found.unwrap_or_default();
+        let items = found
+            .iter()
+            .enumerate()
+            .map(|(index, (name, position))| palette::Item {
+                index,
+                name: name.clone(),
+                keys: (position.line + 1).to_string(),
+                search: name.clone(),
+            })
+            .collect();
+        self.symbols = found.into_iter().map(|(_, position)| position).collect();
+        let placeholder = tr("Symbol", "シンボル");
+        self.open_picker(
+            items,
+            placeholder,
+            window,
+            cx,
+            |workspace, index, window, cx| {
+                let editor = workspace.current_editor(window, cx);
+                if let (Some(editor), Some(position)) =
+                    (editor, workspace.symbols.get(index).copied())
+                {
+                    let state = editor.read(cx).state.clone();
+                    state.update(cx, |state, cx| {
+                        state.set_cursor_position(position, window, cx)
+                    });
+                }
+            },
+        );
+    }
+
     fn open_picker(
         &mut self,
         items: Vec<palette::Item>,
