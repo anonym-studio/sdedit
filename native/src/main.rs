@@ -260,6 +260,10 @@ pub fn set_menus(cx: &mut App) {
                     SendProblems,
                 ),
                 MenuItem::action(tr("Find References", "参照を検索"), FindReferences),
+                MenuItem::action(
+                    tr("Go to Symbol in File…", "ファイル内のシンボルへ移動…"),
+                    GoToSymbol,
+                ),
                 MenuItem::action(tr("Format Document", "ドキュメントの整形"), FormatDocument),
                 MenuItem::action(tr("Commit History", "コミットの履歴"), ShowLog),
                 MenuItem::action(tr("File History", "ファイルの履歴"), ShowFileHistory),
