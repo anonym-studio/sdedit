@@ -183,6 +183,29 @@ impl Store {
             .unwrap_or_default()
     }
 
+    fn recent(&self) -> BTreeMap<String, Vec<PathBuf>> {
+        fs::read(self.dir().join("recent-files.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// フォルダーごとの、最近開いたファイル（新しい順）。
+    pub fn recent_files(&self, folder: &Path) -> Vec<PathBuf> {
+        self.recent()
+            .remove(folder.to_string_lossy().as_ref())
+            .unwrap_or_default()
+    }
+
+    pub fn save_recent_files(&self, folder: &Path, files: &[PathBuf]) -> io::Result<()> {
+        let mut recent = self.recent();
+        recent.insert(folder.to_string_lossy().into_owned(), files.to_vec());
+        fs::create_dir_all(self.dir())?;
+        let partial = self.dir().join("recent-files.json.part");
+        fs::write(&partial, serde_json::to_vec(&recent)?)?;
+        fs::rename(partial, self.dir().join("recent-files.json"))
+    }
+
     pub fn load(&self, folder: &Path) -> Option<SavedLayout> {
         match self.read().remove(folder.to_string_lossy().as_ref())? {
             Stored::Grouped(layout) => Some(layout),

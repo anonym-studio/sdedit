@@ -14,6 +14,11 @@ impl Workspace {
         self.recent.retain(|seen| seen != path);
         self.recent.insert(0, path.to_path_buf());
         self.recent.truncate(RECENT);
+        if let (Some(store), Some(folder)) = (&self.store, &self.folder) {
+            if let Err(error) = store.save_recent_files(folder, &self.recent) {
+                eprintln!("save the recent files: {error}");
+            }
+        }
     }
 
     pub(super) fn quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -484,6 +484,9 @@ impl Workspace {
             store,
             saved: None,
         };
+        if let (Some(store), Some(folder)) = (&workspace.store, &workspace.folder) {
+            workspace.recent = store.recent_files(folder);
+        }
         window.focus(&workspace.focus, cx);
         workspace
             .control
