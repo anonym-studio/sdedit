@@ -166,8 +166,8 @@ impl Workspace {
             PromptLevel::Info,
             title,
             Some(tr(
-                "Settings and shortcuts are replaced. Recent folders, unsaved changes, comments and permissions are added. The current version's data is not changed.",
-                "設定とキー割り当ては置き換えます。最近のフォルダー、未保存の内容、コメント、許可の記録は追加します。今の版の内容は変えません。",
+                "Settings and shortcuts are replaced. Recent folders, layouts of folders not yet opened here, unsaved changes, comments and permissions are added. The current version's data is not changed.",
+                "設定とキー割り当ては置き換えます。最近のフォルダー、このアプリで開いていないフォルダーの配置、未保存の内容、コメント、許可の記録は追加します。今の版の内容は変えません。",
             )),
             &[tr("Import", "引き継ぐ"), tr("Cancel", "キャンセル")],
             cx,
@@ -190,12 +190,13 @@ impl Workspace {
                             }
                         }
                         let mut detail = trf!(
-                            "Recent folders: {}\nUnsaved files: {}\nComments: {}\nPermissions: {}",
-                            "最近のフォルダー: {}\n未保存のファイル: {}\nコメント: {}\n許可の記録: {}",
+                            "Recent folders: {}\nUnsaved files: {}\nComments: {}\nPermissions: {}\nLayouts: {}",
+                            "最近のフォルダー: {}\n未保存のファイル: {}\nコメント: {}\n許可の記録: {}\n配置: {}",
                             imported.recent,
                             imported.drafts,
                             imported.comments,
-                            imported.trusted
+                            imported.trusted,
+                            imported.layouts
                         );
                         if !skipped.is_empty() {
                             detail.push_str(&format!(

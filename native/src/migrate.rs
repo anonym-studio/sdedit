@@ -4,12 +4,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use sdedit_core::{lsp::trust, trusted_folders};
+use gpui::{px, Axis};
+use gpui_kit::component::dock::{DockAreaState, PanelInfo, PanelState};
+use sdedit_core::{lsp::trust, paths::canonicalize, trusted_folders};
 use serde_json::Value;
 
 use crate::agent::{Comment, Comments};
 use crate::backup::{Backups, Draft};
+use crate::color::Color;
 use crate::commands::{self, Overrides};
+use crate::layout::{SavedEditor, SavedGroup, SavedLayout, SavedTerminal, Store};
 use crate::settings::Settings;
 
 pub const EXPORT: &str = "export-v1.json";
@@ -29,6 +33,8 @@ pub struct Imported {
     pub drafts: usize,
     pub comments: usize,
     pub trusted: usize,
+    /// 配置を引き継いだフォルダー。
+    pub layouts: usize,
     /// 引き継げなかったもの。
     pub skipped: Vec<String>,
 }
@@ -81,6 +87,8 @@ pub fn import(source: &Path, dest: &Path) -> Result<Imported, String> {
             imported.comments += comments(raw, Path::new(root), dest)?;
         }
     }
+
+    imported.layouts = layouts(&items, dest, &mut imported.skipped)?;
 
     for folder in trusted_folders::list(source) {
         if !trusted_folders::is_trusted(dest, &folder) {
@@ -141,6 +149,153 @@ fn comments(raw: &str, root: &Path, dest: &Path) -> Result<usize, String> {
         }
     })?;
     Ok(added)
+}
+
+/// フォルダーごとの配置。今の版の複数グループの形式を優先し、ここにある配置は変えない。
+fn layouts(
+    items: &BTreeMap<String, String>,
+    dest: &Path,
+    skipped: &mut Vec<String>,
+) -> Result<usize, String> {
+    let store = Store::new(dest);
+    let mut added = 0;
+    for prefix in ["sdedit.workspace.v2:", "sdedit.workspace.v1:"] {
+        for (key, raw) in items {
+            let Some(root) = key.strip_prefix(prefix) else {
+                continue;
+            };
+            let folder = canonicalize(root).unwrap_or_else(|_| PathBuf::from(root));
+            if store.load(&folder).is_some() {
+                continue;
+            }
+            let saved = serde_json::from_str::<Value>(raw).unwrap_or_default();
+            match layout(&saved, &folder) {
+                Some(layout) => {
+                    store
+                        .save(&folder, &layout)
+                        .map_err(|error| error.to_string())?;
+                    added += 1;
+                }
+                None => skipped.push(format!("layout: {root}")),
+            }
+        }
+    }
+    Ok(added)
+}
+
+fn layout(saved: &Value, folder: &Path) -> Option<SavedLayout> {
+    let single = std::slice::from_ref(saved);
+    let worksets = saved["worksets"].as_array().map_or(single, Vec::as_slice);
+    let mut groups = Vec::new();
+    let mut active = 0;
+    for workset in worksets {
+        let grid = &workset["dockviewLayout"]["grid"];
+        let tabs: BTreeMap<&str, &Value> = workset["tabs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|tab| Some((tab["id"].as_str()?, tab)))
+            .collect();
+        let vertical = grid["orientation"] == "VERTICAL";
+        let Some(mut center) = node(&grid["root"], vertical, &tabs, folder) else {
+            continue;
+        };
+        // 中心は、分割の入れ物にする。
+        if center.panel_name != "StackPanel" {
+            center = PanelState {
+                panel_name: "StackPanel".into(),
+                children: vec![center],
+                info: PanelInfo::stack(vec![px(1000.)], Axis::Horizontal),
+            };
+        }
+        if !workset["id"].is_null() && workset["id"] == saved["activeWorksetId"] {
+            active = groups.len();
+        }
+        groups.push(SavedGroup {
+            name: workset["name"].as_str().unwrap_or_default().to_owned(),
+            state: DockAreaState {
+                version: None,
+                center,
+                left_dock: None,
+                right_dock: None,
+                bottom_dock: None,
+            },
+        });
+    }
+    (!groups.is_empty()).then_some(SavedLayout { groups, active })
+}
+
+/// 分割の節は、深さごとに向きが入れ替わる。引き継ぐタブのない場所は除く。
+fn node(
+    value: &Value,
+    vertical: bool,
+    tabs: &BTreeMap<&str, &Value>,
+    folder: &Path,
+) -> Option<PanelState> {
+    let data = &value["data"];
+    if value["type"] == "branch" {
+        let (children, sizes): (Vec<_>, Vec<_>) = data
+            .as_array()?
+            .iter()
+            .filter_map(|child| {
+                let size = child["size"].as_f64().unwrap_or(500.) as f32;
+                Some((node(child, !vertical, tabs, folder)?, px(size)))
+            })
+            .unzip();
+        let axis = if vertical {
+            Axis::Vertical
+        } else {
+            Axis::Horizontal
+        };
+        return (!children.is_empty()).then(|| PanelState {
+            panel_name: "StackPanel".into(),
+            children,
+            info: PanelInfo::stack(sizes, axis),
+        });
+    }
+    let mut active = 0;
+    let mut children = Vec::new();
+    for id in data["views"].as_array()?.iter().filter_map(Value::as_str) {
+        let Some(panel) = tabs.get(id).and_then(|tab| panel(tab, folder)) else {
+            continue;
+        };
+        if data["activeView"] == id {
+            active = children.len();
+        }
+        children.push(panel);
+    }
+    (!children.is_empty()).then(|| PanelState {
+        panel_name: "TabPanel".into(),
+        children,
+        info: PanelInfo::tabs(active),
+    })
+}
+
+/// 端末と、保存してあるファイルのエディタだけを引き継ぐ。
+fn panel(tab: &Value, folder: &Path) -> Option<PanelState> {
+    let key = tab["id"].as_str()?.to_owned();
+    match tab["kind"].as_str()? {
+        "terminal" => Some(
+            SavedTerminal {
+                key,
+                title: tab["customTitle"].as_str().map(str::to_owned),
+                color: serde_json::from_value::<Color>(tab["terminalColor"].clone()).ok(),
+                cwd: tab["initialCwd"]
+                    .as_str()
+                    .map_or_else(|| folder.to_path_buf(), PathBuf::from),
+            }
+            .state(),
+        ),
+        "editor" if tab["isUntitled"] != true => Some(
+            SavedEditor {
+                key,
+                path: folder.join(tab["filePath"].as_str()?),
+                pinned: tab["isPinned"] == true,
+            }
+            .state(),
+        ),
+        _ => None,
+    }
 }
 
 /// `Meta+Shift+KeyD` の形を、`cmd-shift-d` にする。
@@ -278,5 +433,39 @@ mod tests {
             (again.recent, again.drafts, again.comments, again.trusted),
             (0, 0, 0, 0)
         );
+    }
+
+    #[test]
+    fn converts_the_saved_layout_of_each_folder() {
+        let saved = json!({
+            "version": 2,
+            "activeWorksetId": "b",
+            "worksets": [
+                {"id": "a", "name": "one", "dockviewLayout": null, "tabs": []},
+                {"id": "b", "name": "two",
+                 "tabs": [
+                    {"id": "t1", "kind": "terminal", "customTitle": "build", "terminalColor": "blue"},
+                    {"id": "e1", "kind": "editor", "filePath": "/w/x", "isPinned": true},
+                    {"id": "e2", "kind": "editor", "filePath": "/w/new", "isUntitled": true},
+                    {"id": "s", "kind": "settings"}
+                 ],
+                 "dockviewLayout": {"grid": {"orientation": "VERTICAL", "root": {"type": "branch", "data": [
+                    {"type": "leaf", "size": 300, "data": {"views": ["e1", "e2"], "activeView": "e1"}},
+                    {"type": "leaf", "size": 200, "data": {"views": ["t1"]}},
+                    {"type": "leaf", "size": 100, "data": {"views": ["s"]}}
+                 ]}}}}
+            ]
+        });
+        let found = layout(&saved, Path::new("/w")).unwrap();
+        // 引き継ぐタブのないグループは、作らない。
+        assert_eq!((found.groups.len(), found.active), (1, 0));
+        let center = &found.groups[0].state.center;
+        assert_eq!(
+            center.info,
+            PanelInfo::stack(vec![px(300.), px(200.)], Axis::Vertical)
+        );
+        let panels = crate::layout::panels(center);
+        let keys: Vec<_> = panels.iter().map(|panel| panel.key()).collect();
+        assert_eq!(keys, ["e1", "t1"]);
     }
 }

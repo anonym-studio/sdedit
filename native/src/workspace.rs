@@ -4020,4 +4020,48 @@ echo done
         assert_eq!(order(cx), "cba");
         pty.kill_all();
     }
+
+    #[gpui::test]
+    fn restores_a_layout_imported_from_the_current_version(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::write(root.join("a.txt"), "a").unwrap();
+        let tab = |id: &str, kind: &str| serde_json::json!({"id": id, "kind": kind, "filePath": root.join("a.txt")});
+        let leaf =
+            |id: &str| serde_json::json!({"type": "leaf", "size": 400, "data": {"views": [id]}});
+        let workset = |id: &str, views: &[(&str, &str)]| {
+            serde_json::json!({"id": id, "name": id,
+                "tabs": views.iter().map(|(id, kind)| tab(id, kind)).collect::<Vec<_>>(),
+                "dockviewLayout": {"grid": {"orientation": "HORIZONTAL", "root": {"type": "branch",
+                    "data": views.iter().map(|(id, _)| leaf(id)).collect::<Vec<_>>()}}}})
+        };
+        let saved = serde_json::json!({"version": 2, "activeWorksetId": "second", "worksets": [
+            workset("first", &[("e", "editor"), ("t", "terminal")]),
+            workset("second", &[("u", "terminal")]),
+        ]});
+        let key = format!("sdedit.workspace.v2:{}", root.display());
+        let export = serde_json::json!({"version": 1, "items": {key: saved.to_string()}});
+        std::fs::write(
+            source.path().join(crate::migrate::EXPORT),
+            export.to_string(),
+        )
+        .unwrap();
+        let imported = crate::migrate::import(source.path(), data.path()).unwrap();
+        assert_eq!(imported.layouts, 1);
+        let pty = PtyManager::default();
+        let store = Store::new(data.path());
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        cx.run_until_parked();
+        workspace.read_with(cx, |w, cx| {
+            assert_eq!((w.sets.len(), w.set), (2, 1));
+            assert_eq!((w.tabs.len(), w.editors.len()), (2, 1));
+            assert_eq!(w.groups(cx).len(), 1);
+        });
+        pty.kill_all();
+    }
 }
