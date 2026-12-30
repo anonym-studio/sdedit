@@ -17,6 +17,20 @@ pub struct Comment {
     pub sent: bool,
 }
 
+impl Comment {
+    /// 付けた行の内容が変わったか。ファイルを読めない場合も、変わったものとする。
+    /// 行は自動では動かさない。
+    pub fn moved(&self, root: &Path) -> bool {
+        let Ok(content) = std::fs::read_to_string(root.join(&self.relative_path)) else {
+            return true;
+        };
+        let line = (self.line as usize)
+            .checked_sub(1)
+            .and_then(|index| content.lines().nth(index));
+        line.is_none_or(|line| line.trim_end() != self.text.trim_end())
+    }
+}
+
 /// フォルダーごとに、アプリの保存先へ置く（プロジェクトには書かない）。
 pub struct Comments {
     file: PathBuf,
@@ -174,5 +188,22 @@ mod tests {
         assert_eq!(one.load(), std::slice::from_ref(&comment));
         assert!(two.load().is_empty());
         assert_eq!(super::comments(&[comment]), "a.rs:2\n> let a;\n\nwhy\n");
+    }
+
+    #[test]
+    fn reports_a_comment_whose_line_changed() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("a.txt"), "one\r\ntwo\r\n").unwrap();
+        let comment = |line, text: &str| Comment {
+            relative_path: "a.txt".into(),
+            line,
+            text: text.into(),
+            body: "b".into(),
+            sent: false,
+        };
+        assert!(!comment(2, "two").moved(root.path()));
+        assert!(comment(1, "two").moved(root.path()));
+        assert!(comment(3, "two").moved(root.path()));
+        assert!(comment(0, "one").moved(root.path()));
     }
 }

@@ -1,5 +1,7 @@
 //! 送る内容の確認と、コメントの一覧（AI1）。
 
+use std::path::Path;
+
 use gpui::prelude::*;
 use gpui::{
     div, px, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, WeakEntity, Window,
@@ -159,6 +161,8 @@ pub enum CommentsEvent {
 
 pub struct CommentsView {
     pub comments: Vec<Comment>,
+    /// 行の内容が変わったコメント。
+    moved: Vec<bool>,
     focus: FocusHandle,
 }
 
@@ -166,11 +170,19 @@ impl EventEmitter<PanelEvent> for CommentsView {}
 impl EventEmitter<CommentsEvent> for CommentsView {}
 
 impl CommentsView {
-    pub fn new(comments: Vec<Comment>, cx: &mut Context<Self>) -> Self {
-        Self {
-            comments,
+    pub fn new(comments: Vec<Comment>, root: &Path, cx: &mut Context<Self>) -> Self {
+        let mut view = Self {
+            comments: Vec::new(),
+            moved: Vec::new(),
             focus: cx.focus_handle(),
-        }
+        };
+        view.set(comments, root);
+        view
+    }
+
+    pub fn set(&mut self, comments: Vec<Comment>, root: &Path) {
+        self.moved = comments.iter().map(|comment| comment.moved(root)).collect();
+        self.comments = comments;
     }
 }
 
@@ -208,6 +220,10 @@ impl Render for CommentsView {
                     true => tr("  (sent)", "（送信済み）"),
                     false => "",
                 };
+                let moved = match self.moved.get(index) {
+                    Some(true) => tr("  (the line has changed)", "（行の内容が変わりました）"),
+                    _ => "",
+                };
                 div()
                     .flex()
                     .gap_2()
@@ -217,7 +233,7 @@ impl Render for CommentsView {
                             .flex_1()
                             .min_w_0()
                             .hover(|style| style.bg(rgb(theme::raised())))
-                            .child(format!("{place}{sent}"))
+                            .child(format!("{place}{sent}{moved}"))
                             .child(
                                 div()
                                     .truncate()

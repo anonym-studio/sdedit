@@ -85,10 +85,11 @@ impl Workspace {
                 cx,
             );
         }
+        let root = self.folder.clone().unwrap_or_default();
         if let Some(view) = &self.comments_view {
             let comments = store.load();
             view.update(cx, |view, cx| {
-                view.comments = comments;
+                view.set(comments, &root);
                 cx.notify();
             });
         }
@@ -99,9 +100,18 @@ impl Workspace {
             return;
         };
         let view = match &self.comments_view {
-            Some(view) => view.clone(),
+            // 開き直した時は、行の内容を確かめ直す。
+            Some(view) => {
+                let root = self.folder.clone().unwrap_or_default();
+                view.update(cx, |view, cx| {
+                    view.set(store.load(), &root);
+                    cx.notify();
+                });
+                view.clone()
+            }
             None => {
-                let view = cx.new(|cx| CommentsView::new(store.load(), cx));
+                let root = self.folder.clone().unwrap_or_default();
+                let view = cx.new(|cx| CommentsView::new(store.load(), &root, cx));
                 cx.subscribe_in(&view, window, |workspace, view, event, window, cx| {
                     let comments = view.read(cx).comments.clone();
                     match event {

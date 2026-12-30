@@ -29,6 +29,7 @@
 | --- | --- |
 | [受け入れ条件](quality/acceptance_criteria.md) | 機能の合格条件 |
 | [テスト計画](quality/test_plan.md) | テストの構成、項目、実施の区切り |
+| [v0.2.0 のテストの引き継ぎ](quality/v0.2.0_qa.md) | 今の版のテストと GPUI 版のテストの対応 |
 | [配色の出典とライセンス](third_party_themes.md) | 同梱する配色の出典 |
 | [検証記録](test_results/) | 実施した確認の結果（日付と OS ごと） |
 

@@ -564,4 +564,39 @@ mod tests {
         let terminals: Vec<_> = TERMINALS.iter().map(|terminal| terminal.name).collect();
         assert_eq!(terminals, crate::settings::TERMINAL_THEMES);
     }
+
+    /// 画面側のテスト（TH1）と同じ下限で、文字が読めることを確かめる。
+    #[test]
+    fn keeps_text_readable_in_every_theme() {
+        fn luminance(color: u32) -> f64 {
+            let part = |shift: u32| {
+                let value = f64::from((color >> shift) & 0xff) / 255.;
+                match value <= 0.04045 {
+                    true => value / 12.92,
+                    false => ((value + 0.055) / 1.055).powf(2.4),
+                }
+            };
+            0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+        }
+        let atleast = |name: &str, what: &str, front: u32, back: u32, ratio: f64| {
+            let (a, b) = (luminance(front), luminance(back));
+            let found = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(found >= ratio, "{name} {what}: {found:.2} < {ratio}");
+        };
+        for p in &PALETTES {
+            for surface in [p.canvas, p.chrome, p.sidebar] {
+                atleast(p.name, "text", p.text, surface, 4.5);
+            }
+            for surface in [p.canvas, p.sidebar] {
+                atleast(p.name, "muted", p.muted, surface, 3.5);
+            }
+            atleast(p.name, "accent", p.accent, p.canvas, 3.);
+            atleast(p.name, "text on accent", p.accent_fg, p.accent, 4.5);
+            atleast(p.name, "selected", p.selected_fg, p.accent_bg, 4.5);
+            atleast(p.name, "danger", p.danger, p.canvas, 3.);
+        }
+        for t in &TERMINALS {
+            atleast(t.name, "terminal text", t.foreground, t.background, 4.5);
+        }
+    }
 }

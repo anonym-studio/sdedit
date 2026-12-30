@@ -152,4 +152,20 @@ mod tests {
         assert_eq!(choose(Choice::Both), "x\r\n1\r\n2\r\ny\r\n");
         assert!(conflicts("Title\n=======\n").is_empty());
     }
+
+    #[test]
+    fn keeps_a_blank_side_and_leaves_incomplete_markers() {
+        let blank = "<<<<<<< a\n\n=======\n>>>>>>> b\n";
+        let found = conflicts(blank);
+        assert_eq!(resolve(blank, &found[0], Choice::Current), "\n");
+        assert_eq!(resolve(blank, &found[0], Choice::Incoming), "");
+        for incomplete in [
+            "<<<<<<< a\n1\n",
+            "<<<<<<< a\n1\n>>>>>>> b\n",
+            "=======\n2\n>>>>>>> b\n",
+            "<<<<<<<a\n=======\n>>>>>>> b\n",
+        ] {
+            assert!(conflicts(incomplete).is_empty(), "{incomplete:?}");
+        }
+    }
 }
