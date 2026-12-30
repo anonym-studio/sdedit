@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createFileVersions, createLatest, throttle, createReloader } from '../src/services/fileRefresh.ts';
+import { createFileVersions, createLatest, throttle, createReloader, createReloaders } from '../src/services/fileRefresh.ts';
 
 test('FW3: only the response to the latest request for a folder is applied', () => {
   const latest = createLatest();
@@ -97,4 +97,24 @@ test('createReloader drops results for a target that is no longer shown (FR2)', 
   reloader.cancel();
   await loads.answer();
   assert.deepEqual(shown, ['failed']);
+});
+
+test('createReloaders keeps each folder updating without blocking the others (FR2)', async () => {
+  const shown = [];
+  const loads = manualLoads();
+  const reloaders = createReloaders((folder, value) => shown.push(`${folder}:${value}`));
+  reloaders.request('/w/src', '1', loads.load('a1'));
+  reloaders.request('/w/docs', '1', loads.load('d1'));
+  reloaders.request('/w/src', '1', loads.load('a2'));
+  assert.equal(loads.pending, 2);
+  await loads.answer();
+  await loads.answer();
+  await loads.answer();
+  assert.deepEqual(shown, ['/w/src:a1', '/w/docs:d1', '/w/src:a2']);
+  // ワークスペースを切り替えた後は、前の読み込みの結果を捨てる。
+  reloaders.request('/w/src', '1', loads.load('old'));
+  reloaders.request('/w/src', '2', loads.load('new'));
+  await loads.answer();
+  await loads.answer();
+  assert.deepEqual(shown.slice(3), ['/w/src:new']);
 });

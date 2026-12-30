@@ -99,3 +99,19 @@ export function createReloader<T>(apply: (value: T) => void, fail: (error: unkno
     cancel,
   };
 }
+
+/** 対象（フォルダーなど）ごとに `createReloader` を持つ。`target` が変わると前の結果を捨てる。 */
+export function createReloaders<T>(apply: (key: string, value: T) => void) {
+  const reloaders = new Map<string, ReturnType<typeof createReloader<T>>>();
+  return {
+    request(key: string, target: string, load: () => Promise<T>) {
+      let reloader = reloaders.get(key);
+      if (!reloader) {
+        // `load` は失敗も値で返すため、ここでは例外を扱わない。
+        reloader = createReloader<T>(value => apply(key, value), () => undefined);
+        reloaders.set(key, reloader);
+      }
+      reloader.request(target, load);
+    },
+  };
+}
