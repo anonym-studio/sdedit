@@ -51,6 +51,46 @@ const HOOKS: [(&str, &str, &str); 3] = [
     ),
 ];
 
+/// `settings` に、`template` のフックを足す。ほかの設定と、既にあるフックは残す。
+/// 戻り値は、まとめた内容と、足したフックの数。
+fn with_hooks(settings: &str, template: &str) -> Result<(String, usize), String> {
+    let invalid = || {
+        tr(
+            "The copied text is not the agent's settings.",
+            "コピーした内容は、エージェントの設定ではありません。",
+        )
+        .to_owned()
+    };
+    let mut merged: serde_json::Value = match settings.trim() {
+        "" => serde_json::json!({}),
+        text => serde_json::from_str(text).map_err(|_| invalid())?,
+    };
+    let template: serde_json::Value = serde_json::from_str(template).map_err(|_| invalid())?;
+    let hooks = merged
+        .as_object_mut()
+        .ok_or_else(invalid)?
+        .entry("hooks")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or_else(invalid)?;
+    let mut added = 0;
+    for (event, entries) in template["hooks"].as_object().ok_or_else(invalid)? {
+        let present = hooks
+            .entry(event.clone())
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+            .ok_or_else(invalid)?;
+        for entry in entries.as_array().into_iter().flatten() {
+            if !present.contains(entry) {
+                present.push(entry.clone());
+                added += 1;
+            }
+        }
+    }
+    let text = serde_json::to_string_pretty(&merged).map_err(|error| error.to_string())?;
+    Ok((text, added))
+}
+
 type Agent = fn(&mut Settings) -> &mut AgentSetting;
 
 pub struct AgentsView {
@@ -101,6 +141,28 @@ impl AgentsView {
                     "まとめた設定をコピーしました。~/.claude/settings.json に保存してください。",
                 )
                 .into();
+            }
+            Err(error) => self.message = error,
+        }
+        cx.notify();
+    }
+
+    /// クリップボードの設定にフックを加えて、書き戻す。
+    fn merge_hooks(&mut self, template: &str, target: &str, cx: &mut Context<Self>) {
+        let existing = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_default();
+        match with_hooks(&existing, template) {
+            Ok((_, 0)) => {
+                self.message = tr("The hooks are already there.", "フックは追加済みです。").into();
+            }
+            Ok((merged, added)) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(merged));
+                self.message = trf!(
+                    "Added {added} hooks and copied. Save it to {target}.",
+                    "フックを{added}件加えてコピーしました。{target} に保存してください。"
+                );
             }
             Err(error) => self.message = error,
         }
@@ -250,25 +312,38 @@ impl Render for AgentsView {
                     )
             })
             .collect();
-        let hooks = HOOKS.iter().map(|(name, target, snippet)| {
-            div()
-                .flex()
-                .gap_2()
-                .child(div().w(px(130.)).flex_none().child(*name))
-                .child(
-                    Self::button(format!("hook-{name}"), tr("Copy", "コピー"), false).on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string((*snippet).into()));
-                            view.message = trf!(
-                                "Copied the settings for {target}",
-                                "{target} 用の設定をコピーしました"
-                            );
-                            cx.notify();
-                        }),
-                    ),
-                )
-                .child(div().text_color(rgb(theme::muted())).child(*target))
-        });
+        let hooks =
+            HOOKS.iter().map(|(name, target, snippet)| {
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(div().w(px(130.)).flex_none().child(*name))
+                    .child(
+                        Self::button(format!("hook-{name}"), tr("Copy", "コピー"), false).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string((*snippet).into()));
+                                view.message = trf!(
+                                    "Copied the settings for {target}",
+                                    "{target} 用の設定をコピーしました"
+                                );
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .when(snippet.starts_with('{'), |row| {
+                        row.child(
+                            Self::button(
+                                format!("merge-{name}"),
+                                tr("Add to copied settings", "コピーした設定に加える"),
+                                false,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| view.merge_hooks(snippet, target, cx),
+                            )),
+                        )
+                    })
+                    .child(div().text_color(rgb(theme::muted())).child(*target))
+            });
         let skills = agent_skills::list_status(Some(&self.root), self.home.as_deref());
         let skills = skills.into_iter().map(|info| {
             let (id, label) = (
@@ -362,5 +437,24 @@ impl Panel for AgentsView {
 
     fn inner_padding(&self, _: &App) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adds_hooks_without_replacing_or_duplicating_them() {
+        let template = HOOKS[0].2;
+        let existing = r#"{"model": "m", "hooks": {"Stop": [{"matcher": "x", "hooks": []}]}}"#;
+        let (merged, added) = with_hooks(existing, template).unwrap();
+        assert_eq!(added, 2);
+        let value: serde_json::Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(value["model"], "m");
+        assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(with_hooks(&merged, template).unwrap().1, 0);
+        assert!(with_hooks("not json", template).is_err());
+        assert_eq!(with_hooks("", template).unwrap().1, 2);
     }
 }
