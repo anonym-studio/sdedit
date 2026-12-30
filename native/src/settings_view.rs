@@ -9,7 +9,9 @@ use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use crate::i18n::tr;
-use crate::settings::{self, Settings, AUTO_SAVE, FONT_SIZES, SCROLLBACK, UI_THEMES};
+use crate::settings::{
+    self, Settings, AUTO_SAVE, FONT_SIZES, SCROLLBACK, TERMINAL_THEMES, UI_THEMES,
+};
 use crate::theme;
 
 type Flag = fn(&mut Settings) -> &mut bool;
@@ -69,7 +71,7 @@ impl SettingsView {
             .pt_3()
             .text_size(px(10.5))
             .font_weight(gpui::FontWeight::BOLD)
-            .text_color(rgb(theme::MUTED))
+            .text_color(rgb(theme::muted()))
             .child(label)
             .into_any_element()
     }
@@ -83,13 +85,13 @@ impl SettingsView {
             .justify_center()
             .rounded(px(5.))
             .border_1()
-            .border_color(rgb(theme::LINE))
+            .border_color(rgb(theme::line()))
             .when(on, |button| {
                 button
-                    .bg(rgb(theme::ACCENT_BG))
-                    .text_color(rgb(theme::ACCENT))
+                    .bg(rgb(theme::accent_bg()))
+                    .text_color(rgb(theme::accent()))
             })
-            .hover(|style| style.bg(rgb(theme::RAISED)))
+            .hover(|style| style.bg(rgb(theme::raised())))
             .child(label)
     }
 
@@ -205,6 +207,13 @@ impl Render for SettingsView {
                 cx,
             ),
             Self::heading(tr("TERMINAL", "ターミナル")),
+            Self::choice(
+                "terminal-theme",
+                tr("Theme", "テーマ"),
+                &TERMINAL_THEMES,
+                |s| &mut s.theme,
+                cx,
+            ),
             self.input(0, tr("Shell path (blank: default)", "シェル（空欄は既定）")),
             self.input(1, tr("Font family", "フォント")),
             Self::number(

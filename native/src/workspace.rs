@@ -410,6 +410,7 @@ impl Workspace {
     fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = crate::settings::get(cx);
         self.control.set_enabled(settings.terminal_control_enabled);
+        crate::theme::apply(&settings, Some(window), cx);
         for tab in self.tabs.clone() {
             let view = tab.read(cx).view.clone();
             view.update(cx, |view, cx| view.apply(&settings, cx));
@@ -1167,8 +1168,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NextNotification, window, cx| {
                 this.next_notification(window, cx)
             }))
-            .bg(rgb(theme::CANVAS))
-            .text_color(rgb(theme::TEXT))
+            .bg(rgb(theme::canvas()))
+            .text_color(rgb(theme::text()))
             .text_size(px(12.5));
         let main = div().flex_1().min_h_0();
         let main = if !self.tabs.is_empty()
@@ -1201,7 +1202,7 @@ impl Render for Workspace {
                         .font_weight(gpui::FontWeight::BOLD)
                         .child(heading),
                 )
-                .child(div().text_color(rgb(theme::MUTED)).child(hint))
+                .child(div().text_color(rgb(theme::muted())).child(hint))
         };
         let sidebar = self.explorer.clone().filter(|_| self.sidebar);
         let quick_open = self.quick_open.as_ref().map(|(panel, _)| panel.clone());
@@ -1227,8 +1228,8 @@ impl Render for Workspace {
                                 .flex()
                                 .flex_col()
                                 .border_r_1()
-                                .border_color(rgb(theme::LINE))
-                                .bg(rgb(theme::SIDEBAR))
+                                .border_color(rgb(theme::line()))
+                                .bg(rgb(theme::sidebar()))
                                 .child(div().flex_1().min_h_0().child(view)),
                         )
                     })

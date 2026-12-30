@@ -200,13 +200,13 @@ impl SearchView {
         let row = div().id(index).h(px(20.)).w_full().px_2().truncate();
         match self.rows.get(index) {
             Some(Row::File(path)) => row
-                .text_color(rgb(theme::MUTED))
+                .text_color(rgb(theme::muted()))
                 .child(path.clone())
                 .into_any_element(),
             Some(&Row::Match(found)) => {
                 let text = &self.matches[found];
                 row.pl_4()
-                    .hover(|style| style.bg(rgb(theme::RAISED)))
+                    .hover(|style| style.bg(rgb(theme::raised())))
                     .on_click(cx.listener(move |view, _, _, cx| view.open(found, cx)))
                     .child(format!("{}: {}", text.line, text.text))
                     .into_any_element()
@@ -258,7 +258,7 @@ impl Render for SearchView {
             .child(
                 div()
                     .px_2()
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::muted()))
                     .child(self.status.clone()),
             )
             .child(

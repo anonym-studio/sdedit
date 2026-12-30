@@ -25,6 +25,19 @@ pub const UI_THEMES: [&str; 13] = [
     "solarized-light",
     "rose-pine-dawn",
 ];
+pub const TERMINAL_THEMES: [&str; 11] = [
+    "dark",
+    "light",
+    "nord",
+    "monokai",
+    "solarized-dark",
+    "catppuccin-frappe",
+    "one-dark",
+    "everforest-dark",
+    "gruvbox-material-dark",
+    "solarized-light",
+    "rose-pine-dawn",
+];
 pub const AUTO_SAVE: [&str; 3] = ["off", "onFocusChange", "afterDelay"];
 pub const FONT_SIZES: (u32, u32) = (8, 48);
 pub const SCROLLBACK: (u32, u32) = (0, 100_000);
@@ -101,6 +114,9 @@ impl Settings {
         self.scrollback = self.scrollback.min(SCROLLBACK.1);
         if !UI_THEMES.contains(&self.ui_theme.as_str()) {
             self.ui_theme = defaults.ui_theme;
+        }
+        if !TERMINAL_THEMES.contains(&self.theme.as_str()) {
+            self.theme = defaults.theme;
         }
         if !AUTO_SAVE.contains(&self.editor_auto_save.as_str()) {
             self.editor_auto_save = defaults.editor_auto_save;

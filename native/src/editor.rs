@@ -292,8 +292,8 @@ impl Render for EditorTab {
                     div()
                         .px_2()
                         .py_1()
-                        .bg(rgb(theme::NOTICE_BG))
-                        .text_color(rgb(theme::NOTICE_FG))
+                        .bg(rgb(theme::notice_bg()))
+                        .text_color(rgb(theme::notice_fg()))
                         .child(notice),
                 )
             })

@@ -333,7 +333,7 @@ impl Render for Explorer {
                 .items_center()
                 .justify_center()
                 .rounded(px(5.))
-                .hover(|style| style.bg(rgb(theme::RAISED)))
+                .hover(|style| style.bg(rgb(theme::raised())))
                 .child(Icon::new(icon).with_size(px(14.)))
         };
         let prompt = self.prompt.as_ref().map(|prompt| {
@@ -345,7 +345,7 @@ impl Render for Explorer {
             div()
                 .px_2()
                 .pb_1()
-                .child(div().text_color(rgb(theme::MUTED)).child(title))
+                .child(div().text_color(rgb(theme::muted())).child(title))
                 .child(Input::new(&prompt.input))
         });
         div()
@@ -368,7 +368,7 @@ impl Render for Explorer {
                     .pl(px(11.))
                     .pr(px(6.))
                     .border_b_1()
-                    .border_color(rgb(theme::LINE))
+                    .border_color(rgb(theme::line()))
                     // 見出しを押すと選択を外し、次の作成先をルートにする。
                     .child(
                         div()
@@ -376,7 +376,7 @@ impl Render for Explorer {
                             .flex_1()
                             .text_size(px(10.5))
                             .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::muted()))
                             .child("エクスプローラー")
                             .on_click(cx.listener(|explorer, _, _, cx| {
                                 explorer
@@ -409,9 +409,9 @@ impl Render for Explorer {
                             false => IconName::ChevronRight,
                         });
                         let (icon, tint) = match (entry.is_folder(), entry.is_expanded()) {
-                            (true, true) => (IconName::FolderOpen, theme::ACCENT),
-                            (true, false) => (IconName::Folder, theme::ACCENT),
-                            _ => (IconName::FileText, theme::MUTED),
+                            (true, true) => (IconName::FolderOpen, theme::accent()),
+                            (true, false) => (IconName::Folder, theme::accent()),
+                            _ => (IconName::FileText, theme::muted()),
                         };
                         let depth = entry.depth();
                         let (explorer, id, folder) =
@@ -424,7 +424,7 @@ impl Render for Explorer {
                                 .bottom_0()
                                 .left(px(15. + INDENT * level as f32))
                                 .w(px(1.))
-                                .bg(rgb(theme::LINE))
+                                .bg(rgb(theme::line()))
                         });
                         ListItem::new(ix)
                             .h(px(24.))
@@ -446,7 +446,7 @@ impl Render for Explorer {
                                         |chevron| {
                                             Icon::new(chevron)
                                                 .with_size(px(11.))
-                                                .text_color(rgb(theme::MUTED))
+                                                .text_color(rgb(theme::muted()))
                                         },
                                     )))
                                     .child(Icon::new(icon).with_size(px(14.)).text_color(rgb(tint)))

@@ -30,7 +30,6 @@ use gpui::{
     WindowOptions,
 };
 use gpui_kit::component::dock::ToggleZoom;
-use gpui_kit::component::{Theme, ThemeMode};
 use sdedit_core::pty_manager::PtyManager;
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
@@ -51,9 +50,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
         settings::init(startup::data_dir(), cx);
-        // 今の版の初期値に合わせる。テーマの設定は未実装。
-        Theme::change(ThemeMode::Dark, None, cx);
-        theme::apply(cx);
+        theme::apply(&settings::get(cx), None, cx);
         // ウィンドウがない場合の終了。ウィンドウがあれば、未保存の確認を先にする。
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([

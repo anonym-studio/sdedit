@@ -51,8 +51,8 @@ impl Render for GitPanel {
                     .h_full()
                     .flex_none()
                     .border_r_1()
-                    .border_color(rgb(theme::LINE))
-                    .bg(rgb(theme::SIDEBAR))
+                    .border_color(rgb(theme::line()))
+                    .bg(rgb(theme::sidebar()))
                     .child(self.list.clone()),
             )
             .child(match &self.diff {
@@ -63,7 +63,7 @@ impl Render for GitPanel {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::muted()))
                     .child("ファイルを選ぶと、差分を表示します"),
             })
     }

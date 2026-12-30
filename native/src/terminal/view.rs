@@ -156,6 +156,7 @@ impl TerminalView {
     /// 設定の変更を反映する。
     pub fn apply(&mut self, settings: &crate::settings::Settings, cx: &mut Context<Self>) {
         self.face = Face::new(settings);
+        self.screen.recolor();
         self.screen.set_scrollback(settings.scrollback as usize);
         // 次の描画で、セルの大きさから行と列を決め直す。
         self.grid = (0, 0);
@@ -434,7 +435,7 @@ impl TerminalView {
                     .size(px(14.))
                     .rounded_full()
                     .border_1()
-                    .border_color(rgb(theme::MUTED))
+                    .border_color(rgb(theme::muted()))
                     .when_some(color, |dot, color| dot.bg(rgb(color.rgb())))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.menu = None;
@@ -452,7 +453,7 @@ impl TerminalView {
                 .px_3()
                 .py_1()
                 .text_color(rgb(if enabled { 0xeeeeee } else { 0x666666 }))
-                .hover(|style| style.bg(rgb(theme::TERMINAL_SELECTION)))
+                .hover(|style| style.bg(rgb(theme::terminal_selection())))
                 .child(label)
         };
         anchored().position(at).snap_to_window().child(
@@ -461,9 +462,9 @@ impl TerminalView {
                 .w(px(200.))
                 .py_1()
                 .text_size(px(12.))
-                .bg(rgb(theme::CHROME))
+                .bg(rgb(theme::chrome()))
                 .border_1()
-                .border_color(rgb(theme::LINE))
+                .border_color(rgb(theme::line()))
                 .rounded_md()
                 .on_mouse_down_out(cx.listener(|view, _, _, cx| {
                     view.menu = None;
@@ -481,7 +482,7 @@ impl TerminalView {
                 .child(item("すべて選択  ⌘A", true).on_click(
                     cx.listener(|view, _, window, cx| view.select_all(&SelectAll, window, cx)),
                 ))
-                .child(div().my_1().h(px(1.)).bg(rgb(theme::LINE)))
+                .child(div().my_1().h(px(1.)).bg(rgb(theme::line())))
                 .child(
                     item("右に分割", true).on_click(cx.listener(|view, _, window, cx| {
                         view.dispatch(Box::new(SplitRight), window, cx)
@@ -505,7 +506,7 @@ impl TerminalView {
                         view.dispatch(Box::new(ToggleEnter), window, cx)
                     })),
                 )
-                .child(div().my_1().h(px(1.)).bg(rgb(theme::LINE)))
+                .child(div().my_1().h(px(1.)).bg(rgb(theme::line())))
                 .child(
                     item("名前を変更…", true).on_click(cx.listener(|view, _, window, cx| {
                         view.dispatch(Box::new(RenameTerminal), window, cx)
@@ -520,7 +521,7 @@ impl TerminalView {
                 .child(item("作業ディレクトリをコピー", true).on_click(cx.listener(
                     |view, _, _, cx| view.copy_value(view.cwd.to_string_lossy().into_owned(), cx),
                 )))
-                .child(div().my_1().h(px(1.)).bg(rgb(theme::LINE)))
+                .child(div().my_1().h(px(1.)).bg(rgb(theme::line())))
                 .child(
                     item("端末を閉じる", true).on_click(cx.listener(|view, _, window, cx| {
                         view.dispatch(Box::new(CloseTab), window, cx)
@@ -626,7 +627,7 @@ impl TerminalView {
                 }
                 let width = if wide == CellWide::Wide { 2. } else { 1. };
                 let bg = if cell.is_selected()? {
-                    Some(rgb(theme::TERMINAL_SELECTION).into())
+                    Some(rgb(theme::terminal_selection()).into())
                 } else {
                     bg.map(color)
                 };
@@ -998,9 +999,9 @@ impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view: Entity<Self> = cx.entity();
         let border = if self.focus.is_focused(window) {
-            rgb(theme::ACCENT_BG)
+            rgb(theme::accent_bg())
         } else {
-            rgb(theme::CANVAS)
+            rgb(theme::canvas())
         };
         let menu = self.menu.map(|at| deferred(self.menu_items(at, cx)));
         div()
@@ -1018,12 +1019,12 @@ impl Render for TerminalView {
             .overflow_hidden()
             .border_1()
             .border_color(border)
-            .bg(rgb(theme::CANVAS))
+            .bg(rgb(theme::terminal_bg()))
             .child(
                 div()
                     .px_1()
                     .text_size(px(11.))
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::muted()))
                     .whitespace_nowrap()
                     .child(self.header()),
             )

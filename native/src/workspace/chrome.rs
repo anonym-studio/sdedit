@@ -46,7 +46,11 @@ fn tool(
     pressed: bool,
     action: impl Action,
 ) -> gpui::Stateful<gpui::Div> {
-    let color = if pressed { theme::ACCENT } else { theme::TEXT };
+    let color = if pressed {
+        theme::accent()
+    } else {
+        theme::text()
+    };
     div()
         .id(id)
         .debug_selector(|| id.into())
@@ -59,8 +63,8 @@ fn tool(
         .gap(px(5.))
         .rounded(px(5.))
         .text_color(rgb(color))
-        .when(pressed, |tool| tool.bg(rgb(theme::ACCENT_BG)))
-        .hover(|style| style.bg(rgb(theme::RAISED)))
+        .when(pressed, |tool| tool.bg(rgb(theme::accent_bg())))
+        .hover(|style| style.bg(rgb(theme::raised())))
         .child(Icon::new(icon).with_size(px(14.)))
         .when(!label.is_empty(), |tool| tool.child(label))
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
@@ -99,9 +103,9 @@ impl Workspace {
             .px_2()
             .rounded(px(5.))
             .border_1()
-            .border_color(rgb(theme::LINE))
-            .bg(rgb(theme::CANVAS))
-            .text_color(rgb(theme::MUTED))
+            .border_color(rgb(theme::line()))
+            .bg(rgb(theme::canvas()))
+            .text_color(rgb(theme::muted()))
             .child(Icon::new(IconName::Search).with_size(px(14.)))
             .child(div().flex_1().child("クイックオープン"))
             .child(
@@ -109,7 +113,7 @@ impl Workspace {
                     .px_1()
                     .rounded(px(4.))
                     .border_1()
-                    .border_color(rgb(theme::LINE))
+                    .border_color(rgb(theme::line()))
                     .text_size(px(10.5))
                     .child("⌘P"),
             )
@@ -130,8 +134,8 @@ impl Workspace {
         let _ = cx;
         TitleBar::new()
             .h(px(TITLE_HEIGHT))
-            .bg(rgb(theme::CHROME))
-            .border_color(rgb(theme::LINE))
+            .bg(rgb(theme::chrome()))
+            .border_color(rgb(theme::line()))
             .child(
                 div()
                     .size_full()
@@ -148,15 +152,15 @@ impl Workspace {
     }
 
     pub(super) fn toolbar(&self) -> impl IntoElement {
-        let divider = || div().w(px(1.)).h(px(14.)).mx(px(2.)).bg(rgb(theme::LINE));
+        let divider = || div().w(px(1.)).h(px(14.)).mx(px(2.)).bg(rgb(theme::line()));
         controls()
             .flex_none()
             .h(px(32.))
             .px(px(6.))
             .gap(px(3.))
             .border_b_1()
-            .border_color(rgb(theme::LINE))
-            .bg(rgb(theme::SIDEBAR))
+            .border_color(rgb(theme::line()))
+            .bg(rgb(theme::sidebar()))
             .text_size(px(12.))
             .child(tool(
                 "new-terminal",
@@ -236,10 +240,10 @@ impl Workspace {
             .items_center()
             .gap_4()
             .border_t_1()
-            .border_color(rgb(theme::LINE))
-            .bg(rgb(theme::CHROME))
+            .border_color(rgb(theme::line()))
+            .bg(rgb(theme::chrome()))
             .text_size(px(11.5))
-            .text_color(rgb(theme::MUTED))
+            .text_color(rgb(theme::muted()))
             .when_some(branch, |bar, branch| {
                 bar.child(
                     controls().child(

@@ -191,8 +191,8 @@ impl Render for QuickOpen {
             .p_2()
             .rounded_md()
             .border_1()
-            .border_color(rgb(theme::LINE))
-            .bg(rgb(theme::CHROME))
+            .border_color(rgb(theme::line()))
+            .bg(rgb(theme::chrome()))
             .text_size(px(12.))
             // 入力欄のカーソル移動の代わりに、一覧の選択を動かす。
             .capture_action(cx.listener(|panel, _: &MoveUp, _, cx| {
@@ -220,12 +220,12 @@ impl Render for QuickOpen {
                     .px_2()
                     .py_1()
                     .rounded_sm()
-                    .when(index == self.active, |row| row.bg(rgb(theme::ACCENT_BG)))
-                    .hover(|style| style.bg(rgb(theme::RAISED)))
+                    .when(index == self.active, |row| row.bg(rgb(theme::accent_bg())))
+                    .hover(|style| style.bg(rgb(theme::raised())))
                     .on_click(cx.listener(move |panel, _, _, cx| panel.choose(index, cx)))
                     .child(div().truncate().child(found.relative.clone()))
                     .when(found.recent, |row| {
-                        row.child(div().text_color(rgb(theme::MUTED)).child("最近"))
+                        row.child(div().text_color(rgb(theme::muted())).child("最近"))
                     })
             }))
     }

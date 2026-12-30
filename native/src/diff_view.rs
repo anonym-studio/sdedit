@@ -154,12 +154,16 @@ impl DiffView {
     fn cell(line: Option<&Line>, numbers: &[Option<u32>]) -> AnyElement {
         let cell = div().flex_1().min_w_0().flex().gap_2().px_1();
         let Some(line) = line else {
-            return cell.bg(rgb(theme::SIDEBAR)).into_any_element();
+            return cell.bg(rgb(theme::sidebar())).into_any_element();
         };
         let (mark, background, strong) = match line.kind {
-            Kind::Added => ("+", Some(theme::DIFF_ADDED), theme::DIFF_ADDED_STRONG),
-            Kind::Removed => ("-", Some(theme::DIFF_REMOVED), theme::DIFF_REMOVED_STRONG),
-            Kind::Hunk => ("", Some(theme::SIDEBAR), 0),
+            Kind::Added => ("+", Some(theme::diff_added()), theme::diff_added_strong()),
+            Kind::Removed => (
+                "-",
+                Some(theme::diff_removed()),
+                theme::diff_removed_strong(),
+            ),
+            Kind::Hunk => ("", Some(theme::sidebar()), 0),
             Kind::Context | Kind::Note => ("", None, 0),
         };
         let highlight =
@@ -178,7 +182,7 @@ impl DiffView {
                 div()
                     .w(px(36.))
                     .flex_none()
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::muted()))
                     .child(number.map(|number| number.to_string()).unwrap_or_default())
             }))
             .child(div().w(px(8.)).flex_none().child(mark))
@@ -213,7 +217,7 @@ impl DiffView {
             left_line,
             &[left_line.and_then(|line| line.old)],
         ))
-        .child(div().w(px(1.)).bg(rgb(theme::LINE)))
+        .child(div().w(px(1.)).bg(rgb(theme::line())))
         .child(Self::cell(
             right_line,
             &[right_line.and_then(|line| line.new)],
@@ -236,8 +240,8 @@ impl Render for DiffView {
                 .px_2()
                 .rounded_sm()
                 .border_1()
-                .border_color(rgb(theme::LINE))
-                .hover(|style| style.bg(rgb(theme::RAISED)))
+                .border_color(rgb(theme::line()))
+                .hover(|style| style.bg(rgb(theme::raised())))
                 .child(label)
         };
         let kind = match (self.target.staged, self.target.untracked) {
@@ -285,7 +289,7 @@ impl Render for DiffView {
                 view.child(
                     div()
                         .px_2()
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::muted()))
                         .child(self.message.clone()),
                 )
             })
