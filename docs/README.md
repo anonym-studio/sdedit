@@ -10,8 +10,6 @@
 | [ロードマップ](roadmap.md) | 機能の一覧、ID、フェーズ |
 | [v0.1.7 開発計画](plans/plan_v0.1.7.md) | 次の版の対象と優先度、GPUI への移行の準備 |
 | [v0.2.0 開発計画](plans/plan_v0.2.0.md) | GPUI と libghostty への移行の計画（計画案） |
-| [エージェントの使用量の表示](plans/usagemonitor.md) | `v0.1.6` に追加した機能の仕様 |
-| [v0.1.6 の改善案](plans/ideas_v0.1.6.md) | 計画に入れなかった候補（下書き） |
 
 ## 仕様と設計（`spec/`）
 
@@ -31,8 +29,6 @@
 | [受け入れ条件](quality/acceptance_criteria.md) | 機能の合格条件 |
 | [テスト計画](quality/test_plan.md) | テストの構成、項目、実施の区切り |
 | [配色の出典とライセンス](third_party_themes.md) | 同梱する配色の出典 |
-| [v0.1.4 の手動確認](quality/manual_checks_v0.1.4.md) | macOS の未記録の項目と、同梱スキルをエージェントで実行する手順 |
-| [v0.1.6 の手動確認](quality/manual_checks_v0.1.6.md) | 公開前に macOS の画面で確かめる手順 |
 | [検証記録](test_results/) | 実施した確認の結果（日付と OS ごと） |
 
 ## 運用の決まり（`process/`）
@@ -51,6 +47,10 @@
 
 | 文書 | 内容 |
 | --- | --- |
+| [エージェントの使用量の表示](archive/usagemonitor.md) | `v0.1.6` に追加した機能の仕様 |
+| [v0.1.6 の改善案](archive/ideas_v0.1.6.md) | 計画に入れなかった候補（下書き） |
+| [v0.1.4 の手動確認](archive/manual_checks_v0.1.4.md) | macOS の未記録の項目と、同梱スキルをエージェントで実行する手順 |
+| [v0.1.6 の手動確認](archive/manual_checks_v0.1.6.md) | 公開前に macOS の画面で確かめる手順 |
 | [v0.1.3 開発計画](archive/plan_v0.1.3.md) | `v0.1.3` の開発前の計画 |
 | [v0.1.6 開発計画](archive/plan_v0.1.6.md) | `v0.1.6` の開発前の計画 |
 | [v0.1.5 開発計画](archive/plan_v0.1.5.md) | `v0.1.5` の開発前の計画 |
