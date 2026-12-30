@@ -2,6 +2,8 @@
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
+mod agent;
+mod agent_view;
 mod agents_view;
 mod app;
 mod assets;
@@ -48,14 +50,14 @@ use sdedit_core::{
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
-    CloseGroup, CloseTab, CloseWindow, DuplicateLine, FindReferences, FormatDocument, GoToLine,
-    MoveDown, MoveLeft, MoveRight, MoveToNextGroup, MoveUp, NavigateBack, NavigateForward, NewFile,
-    NewGroup, NewTerminal, NewWindow, NextGroup, NextNotification, NextPane, NextTab, OpenFolder,
-    OpenSettings, PreviousGroup, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameGroup,
-    RenameTerminal, ReopenClosed, RevertChange, Save, SaveAll, SaveAs, SearchFolder, ShowAgents,
-    ShowBlame, ShowExplorer, ShowFileHistory, ShowGit, ShowLog, ShowPreview, ShowProblems,
-    ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin,
-    ToggleSidebar,
+    AddComment, CloseGroup, CloseTab, CloseWindow, DuplicateLine, FindReferences, FormatDocument,
+    GoToLine, MoveDown, MoveLeft, MoveRight, MoveToNextGroup, MoveUp, NavigateBack,
+    NavigateForward, NewFile, NewGroup, NewTerminal, NewWindow, NextGroup, NextNotification,
+    NextPane, NextTab, OpenFolder, OpenSettings, PreviousGroup, PreviousPane, PreviousTab,
+    QuickOpenFile, Quit, RenameGroup, RenameTerminal, ReopenClosed, RevertChange, Save, SaveAll,
+    SaveAs, SearchFolder, SendProblems, SendSelection, ShowAgents, ShowBlame, ShowComments,
+    ShowExplorer, ShowFileHistory, ShowGit, ShowLog, ShowPreview, ShowProblems, ShowTerminals,
+    SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin, ToggleSidebar,
 };
 
 fn main() {
@@ -96,6 +98,8 @@ fn main() {
             KeyBinding::new("cmd-shift-d", DuplicateLine, Some("FileEditor")),
             KeyBinding::new("cmd-shift-v", ShowPreview, Some("FileEditor")),
             KeyBinding::new("cmd-shift-m", ShowProblems, None),
+            KeyBinding::new("cmd-alt-m", AddComment, Some("FileEditor")),
+            KeyBinding::new("cmd-alt-enter", SendSelection, None),
             KeyBinding::new("shift-f12", FindReferences, Some("FileEditor")),
             KeyBinding::new("shift-alt-f", FormatDocument, Some("FileEditor")),
             KeyBinding::new(
@@ -255,6 +259,16 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action(tr("Git Changes", "Git の変更"), ShowGit),
                 MenuItem::action(tr("Markdown Preview", "Markdown のプレビュー"), ShowPreview),
                 MenuItem::action(tr("Problems", "問題"), ShowProblems),
+                MenuItem::action(tr("Add Comment to Line", "行にコメント"), AddComment),
+                MenuItem::action(tr("Comments", "コメント一覧"), ShowComments),
+                MenuItem::action(
+                    tr("Send Selection to Terminal…", "選択範囲を端末へ送る…"),
+                    SendSelection,
+                ),
+                MenuItem::action(
+                    tr("Send Problems to Terminal…", "問題を端末へ送る…"),
+                    SendProblems,
+                ),
                 MenuItem::action(tr("Find References", "参照を検索"), FindReferences),
                 MenuItem::action(tr("Format Document", "ドキュメントの整形"), FormatDocument),
                 MenuItem::action(tr("Commit History", "コミットの履歴"), ShowLog),

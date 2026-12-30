@@ -376,6 +376,17 @@ impl TerminalView {
         cx.notify();
     }
 
+    pub fn selected_text(&self) -> Option<String> {
+        select::text(&self.screen.terminal)
+            .ok()
+            .flatten()
+            .filter(|text| !text.is_empty())
+    }
+
+    pub fn bracketed_paste(&self) -> bool {
+        self.screen.bracketed_paste()
+    }
+
     /// 貼り付けと同じ方法で入力する。
     pub fn insert(&mut self, text: &str, cx: &mut Context<Self>) {
         let text = self.screen.paste(text);

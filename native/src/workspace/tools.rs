@@ -21,6 +21,7 @@ pub(super) const COMPARE: &str = "compare";
 pub(super) const HISTORY: &str = "history";
 pub(super) const PREVIEW: &str = "preview";
 pub(super) const LANGUAGE: &str = "language";
+pub(super) const COMMENTS: &str = "comments";
 
 impl Workspace {
     /// タブを開くか、開いていればそこに移る。
@@ -82,6 +83,7 @@ impl Workspace {
             HISTORY => self.history_view = None,
             PREVIEW => self.preview_view = None,
             LANGUAGE => self.language_view = None,
+            COMMENTS => self.comments_view = None,
             _ => {}
         }
         self.area_of(id, cx)

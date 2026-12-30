@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    actions, div, px, rgb, App, Bounds, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, Global, PathPromptOptions, Pixels, PromptLevel, SharedString, Window,
+    actions, div, px, rgb, App, Bounds, ClickEvent, Context, Entity, EntityId, EventEmitter,
+    FocusHandle, Focusable, Global, PathPromptOptions, Pixels, PromptLevel, SharedString, Window,
 };
 use gpui_kit::component::dock::{
     register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockPlacement, DockSkin,
@@ -31,6 +31,7 @@ use sdedit_core::{
     usage::{Host, Usage},
 };
 
+use crate::agent_view::{CommentsView, SendDialog};
 use crate::agents_view::{AgentsEvent, AgentsView};
 use crate::color::Color;
 use crate::compare_view::CompareView;
@@ -57,6 +58,7 @@ use crate::terminal_list::{ListEvent, Row, TerminalList};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use tab_groups::TabGroup;
 
+mod agent_actions;
 mod chrome;
 mod editing;
 mod editor_actions;
@@ -90,6 +92,10 @@ actions!(
         ShowProblems,
         FindReferences,
         FormatDocument,
+        AddComment,
+        ShowComments,
+        SendSelection,
+        SendProblems,
         ShowLog,
         ShowFileHistory,
         ShowBlame,
@@ -355,6 +361,9 @@ pub struct Workspace {
     preview_view: Option<Entity<PreviewView>>,
     language_view: Option<Entity<LanguageView>>,
     languages: Option<Languages>,
+    comments_view: Option<Entity<CommentsView>>,
+    send_dialog: Option<Entity<SendDialog>>,
+    last_sent: Option<EntityId>,
     line_prompt: Option<Entity<InputState>>,
     history: History,
     /// このウィンドウの位置と大きさ。終了時に記録する。
@@ -500,6 +509,9 @@ impl Workspace {
             preview_view: None,
             language_view: None,
             languages: None,
+            comments_view: None,
+            send_dialog: None,
+            last_sent: None,
             line_prompt: None,
             history: History::default(),
             bounds: window.bounds(),
@@ -1563,6 +1575,16 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &DuplicateLine, window, cx| this.duplicate_line(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &AddComment, window, cx| this.add_comment(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowComments, window, cx| this.show_comments(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SendSelection, window, cx| this.send_selection(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SendProblems, window, cx| this.send_problems(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
                 this.show_language(LanguageMode::Problems, window, cx)
             }))
@@ -1752,6 +1774,20 @@ impl Render for Workspace {
                                 .bg(rgb(theme::raised()))
                                 .child(Input::new(&input)),
                         ),
+                )
+            })
+            .when_some(self.send_dialog.clone(), |base, dialog| {
+                base.child(
+                    div()
+                        .id("send-overlay")
+                        .occlude()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .justify_center()
+                        .items_start()
+                        .pt(px(80.))
+                        .child(dialog),
                 )
             })
             .when_some(quick_open, |base, panel| {
@@ -3570,5 +3606,55 @@ while True:
             }
             workspace.update(cx, |w, _| w.end());
         }
+    }
+
+    #[gpui::test]
+    fn comments_are_sent_to_a_terminal_only_after_confirmation(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let file = root.join("a.txt");
+        std::fs::write(&file, "one\ntwo\n").unwrap();
+        let pty = PtyManager::default();
+        let store = Store::new(data.path());
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |w, window, cx| w.open_file(&file, None, window, cx));
+        cx.run_until_parked();
+        cx.dispatch_action(AddComment);
+        cx.run_until_parked();
+        cx.simulate_input("why");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.comments_view.clone().unwrap());
+        assert_eq!(view.read_with(cx, |v, _| v.comments.len()), 1);
+        cx.update(|_, cx| {
+            view.update(cx, |_, cx| {
+                cx.emit(crate::agent_view::CommentsEvent::SendUnsent)
+            })
+        });
+        cx.run_until_parked();
+        let dialog = workspace.read_with(cx, |w, _| w.send_dialog.clone().unwrap());
+        assert!(dialog.read_with(cx, |d, cx| d.text.read(cx).value().contains("a.txt:1")));
+        let set = |cx: &mut VisualTestContext, value: &'static str| {
+            cx.update(|window, cx| {
+                let text = dialog.read(cx).text.clone();
+                text.update(cx, |text, cx| text.set_value(value, window, cx));
+            })
+        };
+        // 送れない内容では、閉じない。
+        set(cx, " ");
+        dialog.update(cx, |dialog, cx| dialog.send(cx));
+        cx.run_until_parked();
+        assert!(workspace.read_with(cx, |w, _| w.send_dialog.is_some()));
+        set(cx, "a.txt:1 why");
+        dialog.update(cx, |dialog, cx| dialog.send(cx));
+        cx.run_until_parked();
+        assert!(workspace.read_with(cx, |w, _| w.send_dialog.is_none()));
+        assert!(view.read_with(cx, |v, _| v.comments[0].sent));
+        pty.kill_all();
     }
 }

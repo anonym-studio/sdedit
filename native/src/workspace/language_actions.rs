@@ -226,7 +226,7 @@ impl Workspace {
         view
     }
 
-    fn relative(&self, path: &Path) -> String {
+    pub(super) fn relative(&self, path: &Path) -> String {
         self.folder
             .as_ref()
             .and_then(|root| path.strip_prefix(root).ok())
@@ -235,7 +235,7 @@ impl Workspace {
             .to_string()
     }
 
-    fn problem_rows(&self) -> Vec<Row> {
+    pub(super) fn problem_rows(&self) -> Vec<Row> {
         let Some(languages) = &self.languages else {
             return Vec::new();
         };

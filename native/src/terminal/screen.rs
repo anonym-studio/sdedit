@@ -120,8 +120,12 @@ impl Screen {
     }
 
     /// 貼り付けで PTY に送る文字列。
+    pub fn bracketed_paste(&self) -> bool {
+        self.terminal.mode(Mode::BRACKETED_PASTE).unwrap_or(false)
+    }
+
     pub fn paste(&self, text: &str) -> String {
-        if self.terminal.mode(Mode::BRACKETED_PASTE).unwrap_or(false) {
+        if self.bracketed_paste() {
             // ESC を残すと、貼り付けの終わりを偽装して後ろをコマンドにできる。
             format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', ""))
         } else {
