@@ -105,6 +105,7 @@ def run(app, panes, dataset, window=None):
 
         rows, pids = mine()
         cpu = sum(rows[pid][2] for pid in pids)
+        start_cpu = {pid: rows[pid][2] for pid in pids}
         (bench / "go").touch()
         done = [bench / f"done.{n}" for n in range(1, panes + 1)]
         peak = 0
@@ -115,14 +116,19 @@ def run(app, panes, dataset, window=None):
             rows, pids = mine()
             peak = max(peak, sum(rows[pid][1] for pid in pids))
             time.sleep(0.2)
-        time.sleep(1)  # 残りの描画
+        time.sleep(float(os.environ.get("BENCH_TAIL", 1)))  # 残りの描画
         rows, pids = mine()
+        cpu_by = {}
+        for pid in pids:
+            role = "app" if pid == process.pid else rows[pid][3].split("com.apple.WebKit.")[-1].split(".")[0].split("/")[0]
+            cpu_by[role] = cpu_by.get(role, 0) + rows[pid][2] - start_cpu.get(pid, 0)
         times = [tuple(map(float, path.read_text().split())) for path in done]
         return {
             "app": app, "panes": panes, "data": dataset,
             "seconds": max(t[1] for t in times) - min(t[0] for t in times),
             "cpu": sum(rows[pid][2] for pid in pids) - cpu,
             "peak_rss_mb": peak / 1024,
+            "cpu_by": cpu_by,
             "sizes": [(bench / f"size.{n}").read_text().strip() for n in range(1, panes + 1)],
         }
     finally:
