@@ -112,7 +112,7 @@ impl GitView {
     pub fn ask_trust(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let answer = window.prompt(
             PromptLevel::Warning,
-            &i18n::confirm_git_trust(true, &self.root),
+            &i18n::confirm_git_trust(!crate::i18n::english(), &self.root),
             None,
             &[tr("Trust", "信頼する"), tr("Cancel", "キャンセル")],
             cx,
@@ -242,7 +242,7 @@ impl GitView {
                 Ok(files) if !files.is_empty() => Some(view.update_in(cx, |_, window, cx| {
                     window.prompt(
                         PromptLevel::Warning,
-                        &i18n::confirm_stage_conflicts(true, files),
+                        &i18n::confirm_stage_conflicts(!crate::i18n::english(), files),
                         None,
                         &[tr("Stage", "ステージする"), tr("Cancel", "キャンセル")],
                         cx,
@@ -361,7 +361,7 @@ impl GitView {
             let Ok(answer) = view.update_in(cx, |_, window, cx| {
                 window.prompt(
                     PromptLevel::Warning,
-                    &i18n::confirm_git_discard(true, untracked, &file),
+                    &i18n::confirm_git_discard(!crate::i18n::english(), untracked, &file),
                     None,
                     &[
                         if untracked {

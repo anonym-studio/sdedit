@@ -141,7 +141,7 @@ impl GitView {
                 let Ok(answer) = view.update_in(cx, |_, window, cx| {
                     window.prompt(
                         PromptLevel::Warning,
-                        &i18n::confirm_branch_switch(true, &name),
+                        &i18n::confirm_branch_switch(!crate::i18n::english(), &name),
                         None,
                         &[tr("Switch", "切り替える"), tr("Cancel", "キャンセル")],
                         cx,
@@ -214,7 +214,7 @@ impl GitView {
                     let Ok(answer) = view.update_in(cx, |_, window, cx| {
                         window.prompt(
                             PromptLevel::Info,
-                            &i18n::confirm_push_upstream(true, &push.branch, &push.remote),
+                            &i18n::confirm_push_upstream(!crate::i18n::english(), &push.branch, &push.remote),
                             None,
                             &[tr("Push", "push する"), tr("Cancel", "キャンセル")],
                             cx,
