@@ -27,6 +27,7 @@ mod git_view;
 mod history;
 mod history_view;
 mod i18n;
+mod indent;
 mod language;
 mod language_view;
 mod layout;

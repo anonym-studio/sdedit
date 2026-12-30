@@ -303,10 +303,13 @@ impl Workspace {
                 ))
                 .child(item("UTF-8".into()))
                 .children(tab.map(|tab| {
-                    let (ends, language) = (tab.clone(), tab);
+                    let (ends, indent, language) = (tab.clone(), tab.clone(), tab);
                     let newline = editor.newline;
                     controls()
                         .gap_3()
+                        .child(div().id("indent").child(editor.indent.clone()).on_click(
+                            move |_, _, cx| indent.update(cx, |tab, cx| tab.cycle_indent(cx)),
+                        ))
                         .child(div().id("line-ends").child(newline).on_click(
                             move |_, window, cx| {
                                 ends.update(cx, |tab, cx| tab.toggle_line_ends(window, cx))

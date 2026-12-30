@@ -39,6 +39,7 @@ pub struct Summary {
     pub line: u32,
     pub column: u32,
     pub newline: &'static str,
+    pub indent: String,
     pub language: &'static str,
 }
 
@@ -54,6 +55,8 @@ pub struct EditorTab {
     /// 色分けの言語。利用者が変えられる。
     language: &'static str,
     rules: Rules,
+    /// 字下げ。内容と `.editorconfig` から決め、ステータスバーで替えられる。
+    indent: TabSize,
     /// HEAD の内容。信頼していないか、未追跡なら持たない。
     base: Option<String>,
     pub hunks: Vec<Hunk>,
@@ -130,10 +133,7 @@ impl EditorTab {
         let conflicts = changes::conflicts(&text);
         let language = document::language(&document.path, &text);
         let rules = editorconfig::rules(document.root(), &document.path);
-        let tab_size = TabSize {
-            tab_size: rules.indent_size.or(rules.tab_width).unwrap_or(2),
-            hard_tabs: rules.tabs == Some(true),
-        };
+        let tab_size = indent_of(&rules, &text, language);
         let settings = crate::settings::get(cx);
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
@@ -174,6 +174,7 @@ impl EditorTab {
                 dirty,
                 language,
                 rules,
+                indent: tab_size,
                 base: None,
                 hunks: Vec::new(),
                 conflicts,
@@ -321,10 +322,14 @@ impl EditorTab {
 
     /// 字下げの幅と、空白を使うか。
     pub fn indent(&self) -> (u32, bool) {
-        (
-            self.rules.indent_size.unwrap_or(4) as u32,
-            !self.rules.tabs.unwrap_or(false),
-        )
+        (self.indent.tab_size as u32, !self.indent.hard_tabs)
+    }
+
+    pub fn cycle_indent(&mut self, cx: &mut Context<Self>) {
+        self.indent = crate::indent::next(self.indent);
+        self.state
+            .update(cx, |state, cx| state.set_tab_size(self.indent, cx));
+        cx.notify();
     }
 
     /// カーソル以降の競合（なければ最初）を、選んだ側にする。
@@ -564,6 +569,7 @@ impl EditorTab {
             column: position.character + 1,
             newline: if text.contains("\r\n") { "CRLF" } else { "LF" },
             language: self.language,
+            indent: crate::indent::label(self.indent),
         }
     }
 
@@ -575,6 +581,18 @@ impl EditorTab {
         self.state.update(cx, |state, cx| {
             state.set_cursor_position(position, window, cx)
         });
+    }
+}
+
+/// `.editorconfig` の指定がない項目は、内容から推定する。
+fn indent_of(rules: &Rules, text: &str, language: &str) -> TabSize {
+    let detected = crate::indent::detect(text, language);
+    TabSize {
+        tab_size: rules
+            .indent_size
+            .or(rules.tab_width)
+            .unwrap_or(detected.tab_size),
+        hard_tabs: rules.tabs.unwrap_or(detected.hard_tabs),
     }
 }
 
