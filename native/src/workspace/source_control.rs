@@ -115,6 +115,8 @@ impl Workspace {
                     .iter()
                     .map(|tab| PanelId::from(tab.entity_id())),
             )
+            // これから入れるタブは数えない。
+            .filter(|id| self.node_of(*id, cx).is_some())
             .collect();
         let current = self.current(window, cx).filter(|id| held.contains(id));
         match current.or_else(|| held.first().copied()) {

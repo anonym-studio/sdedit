@@ -2399,4 +2399,24 @@ mod tests {
         assert!(!workspace.read_with(cx, |w, _| w.control.is_enabled()));
         pty.kill_all();
     }
+
+    #[gpui::test]
+    fn opens_tool_tabs_beside_the_terminal(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(SearchFolder);
+        cx.run_until_parked();
+        assert_eq!(sizes(&workspace, cx), [1, 1]);
+        cx.dispatch_action(OpenSettings);
+        cx.run_until_parked();
+        // 2つ目は、同じ場所のタブになる。
+        assert_eq!(sizes(&workspace, cx), [2, 1]);
+        pty.kill_all();
+    }
 }
