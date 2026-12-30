@@ -56,6 +56,8 @@ export class EditorDocument {
   private manualNewline = false;
   private pendingSave?: Promise<boolean>;
   private refreshVersion = 0;
+  private reading?: Promise<void>;
+  private readAgain = false;
   private editorConfig: EditorConfigProps = {};
 
   private currentPath: string;
@@ -255,8 +257,28 @@ export class EditorDocument {
     await this.refresh(true);
   }
 
-  async refresh(discard = false) {
-    if (this.untitled || this.snapshot.loading) return;
+  async refresh(discard = false): Promise<void> {
+    if (this.untitled) return;
+    // FR1: 読み込み中に届いた変更は、読み込みの後に取り直す。
+    if (this.snapshot.loading) await this.ready;
+    if (discard) return this.readDisk(true);
+    // FR1: 読み込み中の要求はまとめ、終わってからもう一度読む。途中の結果を捨てると、
+    // 書き込みが続く間ずっと表示が更新されないため。
+    this.readAgain = true;
+    this.reading ??= (async () => {
+      try {
+        while (this.readAgain) {
+          this.readAgain = false;
+          await this.readDisk(false);
+        }
+      } finally {
+        this.reading = undefined;
+      }
+    })();
+    return this.reading;
+  }
+
+  private async readDisk(discard: boolean) {
     if (this.pendingSave) await this.pendingSave;
     const version = ++this.refreshVersion;
     const previousRevision = this.revision;
