@@ -290,7 +290,6 @@ pub fn open_request(request: OpenRequest, cx: &mut App) {
     let files: Vec<_> = request
         .files
         .iter()
-        .filter(|file| !file.create)
         .map(|file| {
             let position = file.line.map(|line| (line, file.column.unwrap_or(1)));
             (file.path.clone(), position)

@@ -556,9 +556,53 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if editor.read(cx).document.untitled {
-            self.save_as(editor, then_close, window, cx);
+            // コマンドラインで指定した新しいファイルは、その場所に保存する。
+            let path = editor.read(cx).document.path.clone();
+            if self.intended.contains(&path) {
+                match self.write_as(&editor, &path, window, cx) {
+                    Ok(()) if then_close => self.remove_editor(editor, window, cx),
+                    Ok(()) => {}
+                    Err(error) => report(
+                        tr("Cannot save the file", "保存できません"),
+                        &error,
+                        window,
+                        cx,
+                    ),
+                }
+            } else {
+                self.save_as(editor, then_close, window, cx);
+            }
             return;
         }
+        if let Some(format) = self.format_before_save(&editor, cx) {
+            let before = editor.read(cx).text(cx);
+            cx.spawn_in(window, async move |workspace, cx| {
+                let found = format.await;
+                let _ = workspace.update_in(cx, |workspace, window, cx| {
+                    // 待つ間に編集した場合は、整形せずに保存する。
+                    if let Ok(found) = found {
+                        let edits = serde_json::from_value::<Option<Vec<_>>>(found);
+                        if let (Ok(Some(edits)), true) = (edits, editor.read(cx).text(cx) == before)
+                        {
+                            editor.update(cx, |editor, cx| editor.apply_edits(edits, window, cx));
+                        }
+                    }
+                    workspace.save_now(editor, then_close, window, cx);
+                });
+            })
+            .detach();
+            return;
+        }
+        self.save_now(editor, then_close, window, cx);
+    }
+
+    fn save_now(
+        &mut self,
+        editor: Entity<EditorTab>,
+        then_close: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match editor.update(cx, |editor, cx| {
             editor.tidy(window, cx);
             editor.save(false, cx)

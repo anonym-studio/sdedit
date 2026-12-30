@@ -412,6 +412,33 @@ impl Workspace {
         }
     }
 
+    /// 保存時の整形を行う場合は、その要求。
+    pub(super) fn format_before_save(
+        &self,
+        editor: &Entity<EditorTab>,
+        cx: &App,
+    ) -> Option<gpui::Task<anyhow::Result<serde_json::Value>>> {
+        if !crate::settings::get(cx).editor_format_on_save {
+            return None;
+        }
+        let languages = self.languages.as_ref()?;
+        let editor = editor.read(cx);
+        let path = editor.document.path.clone();
+        let status = languages.statuses.get(&Language::of(&path)?)?;
+        let ready = matches!(status.state, State::Ready | State::Preparing);
+        if !ready || !status.features.contains(&"format") {
+            return None;
+        }
+        let (tab_size, spaces) = editor.indent();
+        let provider = Provider {
+            servers: languages.servers.clone(),
+            sender: languages.sender.clone(),
+            path,
+        };
+        let params = json!({"options": {"tabSize": tab_size, "insertSpaces": spaces}});
+        Some(provider.ask(Query::Format, params, cx))
+    }
+
     pub(super) fn find_references(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((provider, position)) = self.language_target(window, cx) else {
             return;

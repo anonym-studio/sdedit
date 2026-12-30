@@ -18,8 +18,50 @@ type Flag = fn(&mut Settings) -> &mut bool;
 type Text = fn(&mut Settings) -> &mut String;
 type Number = fn(&mut Settings) -> &mut u32;
 
+type Set = Box<dyn Fn(&mut Settings, String)>;
+
+/// 入力欄の読み書き。
+struct Field {
+    get: Box<dyn Fn(&Settings) -> String>,
+    set: Set,
+}
+
+fn text(field: Text) -> Field {
+    Field {
+        get: Box::new(move |settings| field(&mut settings.clone()).clone()),
+        set: Box::new(move |settings, value| *field(settings) = value),
+    }
+}
+
+/// 言語サーバーの実行ファイルの指定。
+fn server(language: &'static str) -> Field {
+    Field {
+        get: Box::new(move |settings| {
+            settings
+                .language_servers
+                .get(language)
+                .map_or_else(String::new, |value| {
+                    value["path"].as_str().unwrap_or_default().to_owned()
+                })
+        }),
+        set: Box::new(move |settings, path| {
+            let entry = settings
+                .language_servers
+                .entry(language.into())
+                .or_insert_with(|| serde_json::json!({}));
+            entry["path"] = path.into();
+        }),
+    }
+}
+
+const SERVERS: [(&str, &str); 3] = [
+    ("rust", "Rust"),
+    ("python", "Python"),
+    ("typescript", "TypeScript / JavaScript"),
+];
+
 pub struct SettingsView {
-    inputs: Vec<(Entity<InputState>, Text)>,
+    inputs: Vec<Entity<InputState>>,
     focus: FocusHandle,
 }
 
@@ -27,25 +69,31 @@ impl EventEmitter<PanelEvent> for SettingsView {}
 
 impl SettingsView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let fields: [Text; 3] = [
-            |settings| &mut settings.shell_path,
-            |settings| &mut settings.terminal_font_family,
-            |settings| &mut settings.editor_font_family,
+        let mut fields = vec![
+            text(|settings| &mut settings.shell_path),
+            text(|settings| &mut settings.terminal_font_family),
+            text(|settings| &mut settings.editor_font_family),
         ];
+        fields.extend(SERVERS.map(|(id, _)| server(id)));
+        fields.extend([
+            text(|settings| &mut settings.usage.claude.path),
+            text(|settings| &mut settings.usage.codex.path),
+            text(|settings| &mut settings.usage.antigravity.path),
+        ]);
         let inputs = fields
             .into_iter()
             .map(|field| {
-                let value = field(&mut settings::get(cx)).clone();
+                let value = (field.get)(&settings::get(cx));
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
                 cx.subscribe(&input, move |_, input, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                         let value = input.read(cx).value().to_string();
-                        settings::update(cx, |settings| *field(settings) = value);
+                        settings::update(cx, |settings| (field.set)(settings, value));
                         cx.notify();
                     }
                 })
                 .detach();
-                (input, field)
+                input
             })
             .collect();
         Self {
@@ -168,10 +216,59 @@ impl SettingsView {
         )
     }
 
+    /// 言語サーバーの有効・無効。指定がなければ有効。
+    fn server_toggle(language: &'static str, label: &'static str, cx: &App) -> AnyElement {
+        let on = settings::get(cx)
+            .language_servers
+            .get(language)
+            .is_none_or(|value| value["enabled"] != false);
+        let text = if on {
+            tr("On", "オン")
+        } else {
+            tr("Off", "オフ")
+        };
+        Self::row(
+            label,
+            Self::button(format!("server-{language}").into(), text, on).on_click(
+                move |_, window, cx| {
+                    settings::update(cx, |settings| {
+                        let entry = settings
+                            .language_servers
+                            .entry(language.into())
+                            .or_insert_with(|| serde_json::json!({}));
+                        entry["enabled"] = (!on).into();
+                    });
+                    window.refresh();
+                },
+            ),
+        )
+    }
+
+    fn minutes(label: &'static str, field: Number, cx: &App) -> AnyElement {
+        let current = *field(&mut settings::get(cx));
+        let buttons = settings::USAGE_MINUTES.iter().map(|minutes| {
+            let minutes = *minutes;
+            let text = match minutes {
+                0 => tr("manual", "手動").to_owned(),
+                _ => minutes.to_string(),
+            };
+            Self::button(
+                format!("{label}-{minutes}").into(),
+                text,
+                current == minutes,
+            )
+            .on_click(move |_, window, cx| {
+                settings::update(cx, |settings| *field(settings) = minutes);
+                window.refresh();
+            })
+        });
+        Self::row(label, div().flex().gap_1().children(buttons))
+    }
+
     fn input(&self, index: usize, label: &'static str) -> AnyElement {
         Self::row(
             label,
-            div().w(px(320.)).child(Input::new(&self.inputs[index].0)),
+            div().w(px(320.)).child(Input::new(&self.inputs[index])),
         )
     }
 }
@@ -206,6 +303,12 @@ impl Render for SettingsView {
                 |s| &mut s.show_status_bar,
                 cx,
             ),
+            Self::toggle(
+                "restore",
+                tr("Restore windows at startup", "起動時にウィンドウを開き直す"),
+                |s| &mut s.restore_windows,
+                cx,
+            ),
             Self::heading(tr("TERMINAL", "ターミナル")),
             Self::choice(
                 "terminal-theme",
@@ -236,6 +339,12 @@ impl Render for SettingsView {
                 "control",
                 tr("Allow wsctl control", "wsctl からの操作を許可"),
                 |s| &mut s.terminal_control_enabled,
+                cx,
+            ),
+            Self::toggle(
+                "pane-keys",
+                tr("Pane shortcuts in terminals", "端末でもペインのキーを使う"),
+                |s| &mut s.terminal_pane_shortcuts,
                 cx,
             ),
             Self::heading(tr("EDITOR", "エディタ")),
@@ -281,11 +390,44 @@ impl Render for SettingsView {
                 |s| &mut s.editor_insert_final_newline,
                 cx,
             ),
+            Self::toggle(
+                "format-on-save",
+                tr("Format on save", "保存時に整形"),
+                |s| &mut s.editor_format_on_save,
+                cx,
+            ),
             Self::choice(
                 "auto-save",
                 tr("Auto save", "自動保存"),
                 &AUTO_SAVE,
                 |s| &mut s.editor_auto_save,
+                cx,
+            ),
+        ];
+        let mut servers = vec![Self::heading(tr("LANGUAGE SERVERS", "言語サーバー"))];
+        for (index, (id, name)) in SERVERS.iter().enumerate() {
+            servers.push(Self::server_toggle(id, name, cx));
+            servers.push(self.input(
+                3 + index,
+                tr("Program (blank: find)", "実行ファイル（空欄は自動）"),
+            ));
+        }
+        let usage = [
+            Self::heading(tr("USAGE CHECK", "使用量の確認")),
+            self.input(6, tr("Claude Code program", "Claude Code の実行ファイル")),
+            self.input(7, tr("Codex CLI program", "Codex CLI の実行ファイル")),
+            Self::minutes(
+                tr("Codex interval (minutes)", "Codex の確認間隔（分）"),
+                |s| &mut s.usage.codex.minutes,
+                cx,
+            ),
+            self.input(8, tr("Antigravity program", "Antigravity の実行ファイル")),
+            Self::minutes(
+                tr(
+                    "Antigravity interval (minutes)",
+                    "Antigravity の確認間隔（分）",
+                ),
+                |s| &mut s.usage.antigravity.minutes,
                 cx,
             ),
         ];
@@ -299,6 +441,8 @@ impl Render for SettingsView {
             .gap_1()
             .p_4()
             .children(rows)
+            .children(servers)
+            .children(usage)
     }
 }
 

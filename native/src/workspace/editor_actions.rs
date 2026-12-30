@@ -101,6 +101,36 @@ impl Workspace {
         self.add_editor(tab, window, cx);
     }
 
+    /// まだないファイル。保存すると、その場所に作る。
+    pub(super) fn new_file_at(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return;
+        };
+        let Ok(parent) = canonicalize(parent) else {
+            return;
+        };
+        let path = parent.join(name);
+        let open = self
+            .editors
+            .iter()
+            .find(|tab| tab.read(cx).document.path == path)
+            .cloned();
+        if let Some(tab) = open {
+            self.focus_panel(PanelId::from(tab.entity_id()), window, cx);
+            return;
+        }
+        let root = self.root_for(&path);
+        self.intended.insert(path.clone());
+        let tab = EditorTab::untitled(
+            generate_session_id(),
+            Document::untitled(&root, &path),
+            self.backups(),
+            window,
+            cx,
+        );
+        self.add_editor(tab, window, cx);
+    }
+
     /// 保存する場所を選んでから保存する。`then_close` は保存の後に閉じる。
     pub(super) fn save_as(
         &mut self,
@@ -138,7 +168,7 @@ impl Workspace {
         .detach();
     }
 
-    fn write_as(
+    pub(super) fn write_as(
         &mut self,
         editor: &Entity<EditorTab>,
         path: &Path,

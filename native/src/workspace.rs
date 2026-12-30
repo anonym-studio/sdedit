@@ -372,6 +372,8 @@ pub struct Workspace {
     comments_view: Option<Entity<CommentsView>>,
     send_dialog: Option<Entity<SendDialog>>,
     last_sent: Option<EntityId>,
+    /// コマンドラインで指定した、まだないファイル。
+    intended: std::collections::HashSet<PathBuf>,
     palette: Option<(Entity<Palette>, Option<FocusHandle>)>,
     shortcuts_view: Option<Entity<ShortcutsView>>,
     line_prompt: Option<Entity<InputState>>,
@@ -522,6 +524,7 @@ impl Workspace {
             comments_view: None,
             send_dialog: None,
             last_sent: None,
+            intended: Default::default(),
             palette: None,
             shortcuts_view: None,
             line_prompt: None,
@@ -657,6 +660,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !path.exists() {
+            self.new_file_at(path, window, cx);
+            return;
+        }
         self.open_file(path, position, window, cx);
     }
 
@@ -3750,6 +3757,27 @@ while True:
         cx.simulate_keystrokes("cmd-b");
         cx.run_until_parked();
         assert!(sidebar(cx));
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn a_new_file_from_the_command_line_is_saved_without_asking(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        let file = root.join("new.txt");
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |w, window, cx| w.open_path(&file, None, window, cx));
+        cx.run_until_parked();
+        assert!(!file.exists());
+        cx.simulate_input("hello");
+        cx.dispatch_action(Save);
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello");
         pty.kill_all();
     }
 }
