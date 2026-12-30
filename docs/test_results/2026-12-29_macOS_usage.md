@@ -2,7 +2,7 @@
 
 - 対象: `feat/usage-monitor`（`main` の `029bc3c` に、未コミットの変更を加えたもの）
 - 実施者: Claude Code
-- 仕様: [エージェントの使用量の表示](../plans/usagemonitor.md)
+- 仕様: [エージェントの使用量の表示](../archive/usagemonitor.md)
 
 | 確認 | 結果 | 方法 |
 | --- | --- | --- |
@@ -22,7 +22,7 @@
 
 未実施:
 
-- デスクトップ版の画面での操作（[手動確認](../quality/manual_checks_v0.1.6.md) の U1〜U9。Claude Code の値の受信と、端末の枠の表示を除く）
+- デスクトップ版の画面での操作（[手動確認](../archive/manual_checks_v0.1.6.md) の U1〜U9。Claude Code の値の受信と、端末の枠の表示を除く）
 - 各 CLI の画面との値の照合
 - Windows と Linux。Windows の `agy` の終了と `wsctl statusline` を含む
 - オフの時の起動時間とメモリの計測

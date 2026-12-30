@@ -9,7 +9,7 @@ import { InstallCommandDialog } from './components/workspace/InstallCommandDialo
 import { Workspace, type WorkspaceHandle } from './components/workspace/Workspace';
 import { CreateEntry, type EntryKind } from './components/workspace/CreateEntry';
 import { CommandPalette } from './components/workspace/CommandPalette';
-import { createLatest, fileVersions, throttle } from './services/fileRefresh';
+import { createReloaders, fileVersions, throttle } from './services/fileRefresh';
 import { GoToLineDialog } from './components/workspace/GoToLineDialog';
 import { QuickOpen } from './components/workspace/QuickOpen';
 import { SidebarResize } from './components/workspace/SidebarResize';
@@ -164,7 +164,12 @@ function App() {
   const workspace = useRef<WorkspaceHandle>(null);
   const [pendingFiles, setPendingFiles] = useState<OpenFileTarget[]>([]);
   const generation = useRef(0);
-  const latestRead = useRef(createLatest()).current;
+  // FR2: 読み込み中に同じフォルダーの要求が続いても、結果を捨てずに表示する。
+  const [directoryReloads] = useState(() => createReloaders<{ generation: number; result: DirectoryState }>(
+    (path, { generation: read, result }) => {
+      if (read === generation.current) setDirectories(previous => ({ ...previous, [path]: result }));
+    },
+  ));
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -329,19 +334,18 @@ function App() {
     setCreateEntry({ parent, kind });
   }
 
-  async function readDirectory(path: string, refresh = false) {
+  function readDirectory(path: string, refresh = false) {
     const requestGeneration = generation.current;
-    const isLatest = latestRead(path);
     if (!refresh) setDirectories(previous => ({ ...previous, [path]: 'loading' }));
-    let result: DirectoryState;
-    try {
-      result = { nodes: await invoke<FileNode[]>('fs_read_dir', { path, showHidden: true }) };
-    } catch (error) {
-      result = { error: errorMessage(error) };
-    }
-    if (requestGeneration === generation.current && isLatest()) {
-      setDirectories(previous => ({ ...previous, [path]: result }));
-    }
+    directoryReloads.request(path, String(requestGeneration), async () => {
+      let result: DirectoryState;
+      try {
+        result = { nodes: await invoke<FileNode[]>('fs_read_dir', { path, showHidden: true }) };
+      } catch (error) {
+        result = { error: errorMessage(error) };
+      }
+      return { generation: requestGeneration, result };
+    });
   }
 
   useEffect(() => {

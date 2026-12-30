@@ -1,5 +1,5 @@
 #!/bin/sh
-# 手動確認の準備と、試験用のアプリの起動（docs/quality/manual_checks_v0.1.6.md）
+# 手動確認の準備と、試験用のアプリの起動（docs/archive/manual_checks_v0.1.6.md）
 #
 #   sh scripts/manual-check.sh prepare   見本と言語サーバーを一時フォルダーに用意し、試験用のアプリをビルドする
 #   sh scripts/manual-check.sh run <フォルダー> <見本の名前>   試験用のアプリで見本を開く

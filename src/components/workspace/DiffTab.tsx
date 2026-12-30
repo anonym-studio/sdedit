@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronUp, GitBranch, RefreshCw } from 'lucide-react';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { useDisplayLanguage } from '../../services/displayLanguage';
+import { createReloader } from '../../services/fileRefresh';
 import { errorMessage, invoke, listen } from '../../services/tauriBridge';
 import { diffLines, parseSideBySideDiff, type InlineSpan } from '../../services/diffModel';
 
@@ -226,28 +227,30 @@ export function DiffTab({ api, params }: IDockviewPanelProps<{ root: string; ope
 
   const filePath = file?.path;
   const untracked = file?.worktree === '?';
+  // FR2: 版が進んでも読み込み中の差分は捨てない。対象が変わった時だけ捨てる。
+  const [patchReloader] = useState(() => createReloader<string>(
+    value => { setPatch(value); setPatchError(undefined); },
+    error => setPatchError(errorMessage(error)),
+  ));
+  useEffect(() => () => patchReloader.cancel(), [patchReloader]);
   useEffect(() => {
     if (!visible) return;
-    let cancelled = false;
     const nextKey = `${layer}\0${filePath ?? ''}\0${untracked ? '1' : '0'}\0${before ?? ''}\0${after ?? ''}\0${gitTrusted ? '1' : '0'}`;
     if (patchTargetKey.current !== nextKey) {
       patchTargetKey.current = nextKey;
       setPatch(undefined);
+      setPatchError(undefined);
     }
-    setPatchError(undefined);
-    const request = gitTrusted && (layer === 'compare'
-      ? before && after && invoke<string>('git_compare_files', { before, after })
-      : filePath && invoke<string>('git_diff', { filePath, staged: layer === 'index', untracked }));
-    if (request) {
-      void request.then(
-        value => { if (!cancelled) setPatch(value); },
-        error => { if (!cancelled) setPatchError(errorMessage(error)); },
-      );
-    } else if (!filePath && !canCompare) {
-      setPatch(undefined);
+    const load = !gitTrusted ? undefined : layer === 'compare'
+      ? before && after ? () => invoke<string>('git_compare_files', { before, after }) : undefined
+      : filePath ? () => invoke<string>('git_diff', { filePath, staged: layer === 'index', untracked }) : undefined;
+    if (load) {
+      patchReloader.request(nextKey, load);
+    } else {
+      patchReloader.cancel();
+      if (!filePath && !canCompare) setPatch(undefined);
     }
-    return () => { cancelled = true; };
-  }, [filePath, layer, untracked, before, after, version, gitTrusted, visible, canCompare]);
+  }, [filePath, layer, untracked, before, after, version, gitTrusted, visible, canCompare, patchReloader]);
 
   const parsedSplit = useMemo(() => (patch ? parseSideBySideDiff(patch) : undefined), [patch]);
   const unifiedLines = useMemo(() => (patch ? diffLines(patch) : []), [patch]);

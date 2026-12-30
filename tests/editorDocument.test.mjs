@@ -334,3 +334,66 @@ test('a file named on the command line that does not exist is created only by sa
     restore();
   }
 });
+
+/** 読み込みの応答を、テストが指示するまで返さないディスク。内容は要求した時点のもの。 */
+function slowDisk(initial) {
+  const disk = { content: initial, revision: 'rev-0' };
+  const waiting = [];
+  let writes = 0;
+  const restore = withMockInvoke(async command => {
+    if (command !== 'fs_read_file') throw new Error(`unexpected command: ${command}`);
+    const file = { ...disk };
+    await new Promise(resolve => waiting.push(resolve));
+    return file;
+  });
+  return {
+    restore,
+    write(content) {
+      disk.content = content;
+      disk.revision = `rev-${++writes}`;
+    },
+    async answer() {
+      waiting.shift()?.();
+      await new Promise(resolve => setImmediate(resolve));
+    },
+    get pending() { return waiting.length; },
+  };
+}
+
+test('a change that arrives while the file is still loading is not lost (FR1)', async () => {
+  const disk = slowDisk('before\n');
+  try {
+    const document = new EditorDocument('/workspace/loading.txt');
+    disk.write('after\n');
+    const refreshed = document.refresh();
+    while (disk.pending) await disk.answer();
+    await refreshed;
+    assert.equal(document.getSnapshot().content, 'after\n');
+  } finally {
+    disk.restore();
+  }
+});
+
+test('changes that keep arriving faster than reads still reach the editor (FR1)', async () => {
+  const disk = slowDisk('line 0\n');
+  try {
+    const document = new EditorDocument('/workspace/busy.txt');
+    await disk.answer();
+    await document.ready;
+    const seen = [];
+    // 読み込みが終わる前に、次の書き込みと通知が届き続ける。
+    for (let step = 1; step <= 5; step += 1) {
+      disk.write(`line ${step}\n`);
+      void document.refresh();
+      disk.write(`line ${step}.5\n`);
+      void document.refresh();
+      await disk.answer();
+      seen.push(document.getSnapshot().content);
+    }
+    assert.ok(seen.some(content => content !== 'line 0\n'), `never updated while writing: ${JSON.stringify(seen)}`);
+    while (disk.pending) await disk.answer();
+    assert.equal(document.getSnapshot().content, 'line 5.5\n');
+  } finally {
+    disk.restore();
+  }
+});
