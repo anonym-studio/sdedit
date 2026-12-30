@@ -3898,4 +3898,75 @@ while True:
         assert!(text.contains("import { greet } from \"./lib\";"), "{text}");
         workspace.update(cx, |w, _| w.end());
     }
+
+    /// 実際の `wsctl` を端末の中で実行する。
+    #[gpui::test]
+    #[ignore = "needs a built wsctl"]
+    fn real_wsctl_commands_run_inside_a_terminal(cx: &mut TestAppContext) {
+        init(cx);
+        cx.executor().allow_parking();
+        let wsctl = std::env::var("SDEDIT_WSCTL").unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        let session = workspace.read_with(cx, |w, cx| w.tabs[0].read(cx).id.clone());
+        let script = r#"
+w="$1"; exec > out.txt 2>&1
+echo "ping $($w ping)"
+echo "list $($w list | wc -l | tr -d ' ')"
+$w status
+$w open a.txt 2 1
+new=$($w split right) && echo "split $new"
+$w split left; $w split up; $w split down /bin/sleep 30
+$w notify completed done
+$w wait "$APP_PANE_ID" --timeout 5
+echo "hook $(echo '{}' | $w hook gemini waiting)"
+$w status
+echo "count $($w list | wc -l | tr -d ' ')"
+$w send "$new" "echo sent > sent.txt" && echo send-ok
+$w send --enter "$new" x
+echo done
+"#;
+        std::fs::write(root.join("run.sh"), script).unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        pty.write(&session, &format!("/bin/sh run.sh '{wsctl}'\r"))
+            .unwrap();
+        let output = || std::fs::read_to_string(root.join("out.txt")).unwrap_or_default();
+        for _ in 0..3000 {
+            cx.run_until_parked();
+            if output().ends_with("done\n") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let output = output();
+        let (terminals, opened) = workspace.read_with(cx, |w, cx| {
+            let opened = w
+                .editors
+                .iter()
+                .map(|tab| tab.read(cx).document.path.clone());
+            (w.tabs.len(), opened.collect::<Vec<_>>())
+        });
+        for expected in [
+            "ping ok",
+            "split ",
+            "state=completed",
+            "hook {}",
+            "state=waiting",
+            "count 5",
+            "send-ok",
+            "Enter submission is not allowed",
+            "done",
+        ] {
+            assert!(output.contains(expected), "{expected}: {output}");
+        }
+        assert_eq!(terminals, 5, "{output}");
+        assert_eq!(opened, [root.join("a.txt")], "{output}");
+        pty.kill_all();
+    }
 }
