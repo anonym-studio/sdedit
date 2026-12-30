@@ -1,0 +1,16 @@
+[package]
+name = "gpui-editor-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+gpui-kit = { version = "1.2.0", features = ["tree-sitter-rust"] }
+# この Mac には Metal のコンパイラがないため、シェーダーは実行時に組み立てる。
+gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[workspace]
