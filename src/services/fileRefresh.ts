@@ -57,3 +57,45 @@ export function throttle(run: () => void, interval: number, now: () => number = 
     run();
   };
 }
+
+/**
+ * 表示する対象を読み直す順序をまとめる。同じ対象の読み込み中に届いた要求は、終わってから
+ * 最後の1回だけ実行し、途中の結果も表示する（捨てると、変更が続く間ずっと更新されないため）。
+ * 対象が変わった時は、前の対象の結果を捨てる。
+ */
+export function createReloader<T>(apply: (value: T) => void, fail: (error: unknown) => void) {
+  let target: string | undefined;
+  let generation = 0;
+  let loading = false;
+  let next: (() => Promise<T>) | undefined;
+  function start(load: () => Promise<T>) {
+    const mine = generation;
+    loading = true;
+    const done = (show: () => void) => {
+      if (mine !== generation) return;
+      loading = false;
+      const queued = next;
+      next = undefined;
+      show();
+      if (queued) start(queued);
+    };
+    load().then(value => done(() => apply(value)), error => done(() => fail(error)));
+  }
+  function cancel() {
+    generation += 1;
+    target = undefined;
+    loading = false;
+    next = undefined;
+  }
+  return {
+    request(key: string, load: () => Promise<T>) {
+      if (key !== target) {
+        cancel();
+        target = key;
+      }
+      if (loading) next = load;
+      else start(load);
+    },
+    cancel,
+  };
+}

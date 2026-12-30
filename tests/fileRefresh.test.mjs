@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createFileVersions, createLatest, throttle } from '../src/services/fileRefresh.ts';
+import { createFileVersions, createLatest, throttle, createReloader } from '../src/services/fileRefresh.ts';
 
 test('FW3: only the response to the latest request for a folder is applied', () => {
   const latest = createLatest();
@@ -50,4 +50,51 @@ test('FW2: returning to the window refreshes at most once per interval', () => {
   now += 1;
   run();
   assert.equal(runs, 2);
+});
+
+/** 応答を、テストが指示するまで返さない読み込み。 */
+function manualLoads() {
+  const waiting = [];
+  return {
+    load: value => () => new Promise((resolve, reject) => waiting.push({ value, resolve, reject })),
+    async answer(error) {
+      const next = waiting.shift();
+      if (error) next?.reject(error);
+      else next?.resolve(next.value);
+      await new Promise(resolve => setImmediate(resolve));
+    },
+    get pending() { return waiting.length; },
+  };
+}
+
+test('createReloader shows results while requests for the same target keep arriving (FR2)', async () => {
+  const shown = [];
+  const loads = manualLoads();
+  const reloader = createReloader(value => shown.push(value), () => shown.push('error'));
+  reloader.request('a', loads.load('a1'));
+  reloader.request('a', loads.load('a2'));
+  reloader.request('a', loads.load('a3'));
+  assert.equal(loads.pending, 1);
+  await loads.answer();
+  assert.deepEqual(shown, ['a1']);
+  // 途中の要求はまとめ、最後のものだけを読み直す。
+  await loads.answer();
+  assert.deepEqual(shown, ['a1', 'a3']);
+  assert.equal(loads.pending, 0);
+});
+
+test('createReloader drops results for a target that is no longer shown (FR2)', async () => {
+  const shown = [];
+  const loads = manualLoads();
+  const reloader = createReloader(value => shown.push(value), error => shown.push(error));
+  reloader.request('a', loads.load('a1'));
+  reloader.request('b', loads.load('b1'));
+  await loads.answer();
+  assert.deepEqual(shown, []);
+  await loads.answer('failed');
+  assert.deepEqual(shown, ['failed']);
+  reloader.request('b', loads.load('b2'));
+  reloader.cancel();
+  await loads.answer();
+  assert.deepEqual(shown, ['failed']);
 });
