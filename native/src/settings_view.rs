@@ -229,9 +229,6 @@ impl Render for SettingsView {
                 |s| &mut s.terminal_control_enabled,
                 cx,
             ),
-                |s| &mut s.terminal_pane_shortcuts,
-                cx,
-            ),
             Self::heading(tr("EDITOR", "エディタ")),
             self.input(2, tr("Font family", "フォント")),
             Self::number(
