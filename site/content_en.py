@@ -63,6 +63,10 @@ COPY = {
         ('Give an agent instructions for wsctl', 'terminals-and-agents/#skill'),
         ('Send a command to another terminal', 'wsctl/#send'),
         ('Resolve a conflict with an external edit', 'editor-and-files/#conflicts'),
+        ('Use Rust or Python diagnostics and completion', 'editor-and-files/#language-servers'),
+        ('Switch branches, pull, and push', 'git-and-trust/#branches'),
+        ('Send an error or a selection to an agent', 'terminals-and-agents/#send-to-terminal'),
+        ('Check an agent’s usage limits', 'terminals-and-agents/#usage'),
         ('Git says it is disabled', 'git-and-trust/#trust'),
         ('Find the error log and report a problem', 'settings-and-faq/#report'),
         ('Check what is not available', 'limitations/#about'),
@@ -70,8 +74,8 @@ COPY = {
     'limits_title': 'What it cannot do yet',
     'limits_lead': 'This is a prerelease, and some features common in editors are still missing. The main ones:',
     'limits_main': [
-        'Language server features and formatting outside TypeScript / JavaScript',
-        'A conflict resolution view, branch operations, push and pull',
+        'Type diagnostics and definitions outside TypeScript / JavaScript, Rust, and Python',
+        'Merge, rebase, stash, and deleting branches',
         'Encodings other than UTF-8, and editing files over 1 MiB',
         'Task running, a test list, and a debugger',
         'Extensions or plugins, and automatic updates',
@@ -228,7 +232,24 @@ sdedit /path/to/project
 <tr><td>Rename symbol (preview before applying)</td><td><kbd>F2</kbd></td></tr>
 <tr><td>Format document</td><td><kbd>Alt+Shift+F</kbd></td></tr>
 </tbody></table>
-<p>The <strong>Problems</strong> tab lists diagnostics and opens each location. Source files over 1 MiB and dependency type definitions over 4 MiB are not analyzed; the tab then says Partial results. Diagnostics and completion for other languages (LSP) are not supported.</p>'''),
+<p>The <strong>Problems</strong> tab lists diagnostics and opens each location. Source files over 1 MiB and dependency type definitions over 4 MiB are not analyzed; the tab then says Partial results. Rust and Python use <a href="#language-servers">language servers</a>.</p>'''),
+                ('language-servers', 'Rust and Python language servers', '''<p>With a language server you have installed, you get diagnostics, hover, completion, signature help, go to definition, references, rename, and formatting. The keys are the same as for TypeScript / JavaScript. No server is bundled.</p>
+<table><thead><tr><th>Language</th><th>Server</th><th>Example install</th></tr></thead><tbody>
+<tr><td>Rust</td><td><code>rust-analyzer</code></td><td><code>rustup component add rust-analyzer</code></td></tr>
+<tr><td>Python</td><td>Pyright or basedpyright</td><td><code>npm install -g pyright</code> or <code>pip install basedpyright</code></td></tr>
+</tbody></table>
+<ol>
+<li>Open a folder and a <code>.rs</code> or <code>.py</code> file. The status bar shows <strong>Not allowed</strong>.</li>
+<li>Press it, check the program and folder paths, and allow it.</li>
+<li>After loading, the state becomes <strong>Ready</strong>.</li>
+</ol>
+<ul>
+<li>A server may run code from the project, such as <code>build.rs</code>. Permission is per folder and language, separate from Git trust. Revoke it under <strong>Trusted Folders</strong> in Settings.</li>
+<li>The program is detected automatically. Set its path or turn a server off under <strong>Language Servers</strong> in Settings.</li>
+<li>If a server stops with an error, press its status to start it again.</li>
+<li>Formatting works only if the server supports it; Pyright and basedpyright do not. Quick fixes are not available.</li>
+<li>Definitions outside the opened folder open read-only.</li>
+</ul>'''),
                 ('search', 'Search and replace', '''<p><kbd>Cmd/Ctrl+Shift+F</kbd> searches the workspace with case, whole-word, and regular expression options, plus include and exclude patterns such as <code>src/**, *.ts</code>.</p>
 <p>To replace, enable <strong>Replace</strong>, check <strong>Preview Replacements</strong>, then choose <strong>Apply Replacements</strong>.</p>
 <p>Files excluded by <code>.gitignore</code> and the <code>.git</code> directory are not searched, nor are binary files or files over 1 MiB. Results stop at 500 matches.</p>'''),
@@ -255,14 +276,14 @@ sdedit /path/to/project
         },
         'git-and-trust': {
             'title': 'Git and folder trust',
-            'summary': 'What trusting a folder means, reviewing changes, staging, committing, and discarding.',
+            'summary': 'Folder trust, reviewing and committing changes, branches and syncing, history, and conflicts.',
             'sections': [
                 ('trust', 'Trust a folder', '''<p>Some Git settings can run programs on your machine, so sdedit runs no Git command until you trust the folder.</p>
 <figure><img src="{assets}/img/img03.webp" alt="Explorer showing Git is disabled until trusted with a Trust button, and Git: Untrusted in the status bar" loading="lazy"><figcaption>Before trusting a folder</figcaption></figure>
 <ol><li>Make sure it is a folder whose contents you can vouch for.</li><li>Press <strong>Trust…</strong> in Explorer or <strong>Git: Untrusted</strong> in the status bar.</li><li>Read the confirmation and approve it.</li></ol>
 <p>Trust is remembered. Settings → <strong>Trusted Folders</strong> lists folders and revokes trust. Even in trusted folders, Git runs with <code>core.fsmonitor</code> disabled.</p>'''),
                 ('changes', 'Review changes', '''<p>Explorer marks changed files. Parent folders get a <strong>●</strong>, so you can find changes without expanding them.</p>
-<p>Open <strong>Git Changes</strong> from the toolbar or the branch name in the status bar. Pick files from the status-badged list, switch between <strong>Working Tree</strong> and <strong>Staged</strong> diffs in <strong>Unified</strong> or <strong>Side by Side</strong> view with inline highlights and previous/next change navigation, or use <strong>Compare Files</strong> for any two files.</p>
+<p>Open <strong>Git Changes</strong> from the toolbar, or from the <a href="#branches">branch screen</a> that the branch name in the status bar opens. Pick files from the status-badged list, switch between <strong>Working Tree</strong> and <strong>Staged</strong> diffs in <strong>Unified</strong> or <strong>Side by Side</strong> view with inline highlights and previous/next change navigation, or use <strong>Compare Files</strong> for any two files.</p>
 <p>The editor also shows added, modified, and deleted markers beside line numbers; click a marker to revert that hunk (undoable with <kbd>Cmd/Ctrl+Z</kbd>).</p>
 <p>The file list has a heading with a count. Stage or unstage a file with the button at the right end of its row, and act on all files with the button beside the heading. Drag the boundary between the list and the diff to resize the list.</p>
 <figure><img src="{assets}/img/git-changes.webp" alt="Git Changes tab with a list of changed files, stage buttons, and a diff" loading="lazy"><figcaption>Git Changes</figcaption></figure>'''),
@@ -271,21 +292,39 @@ sdedit /path/to/project
 <li>Enter a message and <strong>Commit</strong>. Staged changes are committed. If something outside the opened folder is staged, the commit is refused.</li>
 <li><strong>Discard</strong> reverts unstaged changes. <strong>Discarding an untracked file deletes it permanently</strong>, without using the trash. Check the target in the confirmation.</li>
 </ul>'''),
+                ('branches', 'Branches and syncing', '''<p>In a trusted folder, the branch name in the status bar opens the branch screen.</p>
+<ul>
+<li>Switch local branches or create one from the current commit. With uncommitted changes, you are asked before switching.</li>
+<li><strong>fetch</strong>, <strong>pull</strong> (fast-forward only), and <strong>push</strong> (never forced). Pushing a branch without an upstream shows the destination and sets the upstream after you confirm.</li>
+<li>Authentication uses your OS credential helper and SSH keys. There is no prompt for passwords or key passphrases.</li>
+<li>Network operations time out after 120 seconds and can be stopped.</li>
+</ul>'''),
+                ('history', 'History and blame', '''<ul>
+<li><strong>History</strong> in <strong>Git Changes</strong> lists commits and shows the changes in the selected one.</li>
+<li>Open a file’s history from the context menu of the editor, its tab, or Explorer.</li>
+<li><strong>Show Last Change per Line (Blame)</strong>, in the editor context menu or the command palette, shows the author and date of each line. Files over 4,000 lines are excluded.</li>
+</ul>'''),
+                ('merge', 'Resolve merge conflicts', '''<ol>
+<li>When a merge or rebase in a terminal conflicts, <strong>Git Changes</strong> marks the files as conflicts.</li>
+<li>Open a file and, at each conflict, choose <strong>Use Current</strong>, <strong>Use Incoming</strong>, or <strong>Use Both</strong>.</li>
+<li>Save and stage. If conflict markers remain, you are asked before staging.</li>
+<li>Continue or abort in the terminal.</li>
+</ol>'''),
                 ('limits', 'Git limitations', '''<ul>
-<li>Run <code>git</code> in a terminal to push, pull, switch branches, or merge.</li>
+<li>Run <code>git</code> in a terminal to merge, rebase, stash, delete branches, or check out remote branches. There is no force push or history graph.</li>
 <li>Commits time out after 30 seconds. Use a terminal for slow hooks or anything that needs terminal input.</li>
-<li>Staging individual lines and a dedicated merge conflict view are not available.</li>
+<li>Staging individual lines is not available.</li>
 </ul>
 <p>See <a href="{manual}limitations/#git">current limitations</a> for other missing features.</p>'''),
             ],
         },
         'terminals-and-agents': {
             'title': 'Terminals and agents',
-            'summary': 'Multiple terminals, states and notifications, agent hooks, and the agent skill.',
+            'summary': 'Multiple terminals, states, sending text to terminals, usage limits, agent hooks, and the agent skill.',
             'sections': [
                 ('terminals', 'Use terminals', '''<p>Add terminals with <strong>New Terminal</strong> in the toolbar, the menu, or the command palette. Run Claude Code, Codex CLI, Gemini CLI, and other agents with their usual commands.</p>
 <p>The default shell is your own shell on macOS and Linux and PowerShell on Windows. You can set an absolute shell path in Settings.</p>
-<p>Above each terminal you see its state and, when available, the Git branch and worktree (trusted folders only) and listening ports.</p>'''),
+<p>Above each terminal you see its state and, when available, the Git branch and worktree (trusted folders only). When a process started there listens on a port, <strong>Listening ports</strong> is shown; press a number to copy <code>http://localhost:port</code>.</p>'''),
                 ('terminal-menu', 'Terminal context menu', '''<p>Right-click the terminal <strong>body</strong> to:</p>
 <ul><li>search the terminal (<kbd>Cmd+F</kbd> also works on macOS; on other systems you can assign a key in Settings)</li><li>split right or down, or close the terminal</li><li>copy the terminal ID or working directory path, or show the directory in your file manager</li><li>rename the terminal</li><li>allow or disable <code>wsctl send --enter</code></li><li>set the tab color (default, blue, green, amber, rose, or purple)</li><li>copy the selection, paste, select all, or clear scrollback</li></ul>'''),
                 ('input', 'Pasting and links', '''<ul>
@@ -294,6 +333,15 @@ sdedit /path/to/project
 <li><kbd>Cmd/Ctrl</kbd>-click URLs and paths such as <code>src/main.ts:12:3</code> in output to open them.</li>
 <li>Scrollback is 1,000 lines by default and can be set from 0 to 100,000.</li>
 </ul>'''),
+                ('send-to-terminal', 'Send to a terminal', '''<p>Hand a Problems item, an editor selection, or a selection of terminal output to an agent with <strong>Send to Terminal</strong> in the context menu. The file and line are included.</p>
+<ul>
+<li>You see the full text and the destination before it is typed into the terminal. <strong>Enter is not pressed.</strong></li>
+<li>Destinations are terminals in the same window.</li>
+<li>Multiple lines are not sent to programs that run each line as a command, such as a shell.</li>
+<li>Terminal output can contain secrets. Check the full text before sending.</li>
+</ul>
+<h3>Comments on lines</h3>
+<p>Right-click a line in the editor or a diff and choose <strong>Comment on This Line</strong>. The <strong>Comments</strong> tab lists them and sends the selected ones together. Comments are stored in the app’s data, not in your project. If a line has changed, the comment says its position may have moved.</p>'''),
                 ('status', 'States and notifications', '''<p>States come from signals the terminal sends and from <code>wsctl</code>. <strong>A program that sends no signal cannot be detected as waiting.</strong> Set up <a href="#hooks">hooks</a> for your agents.</p>
 <table><thead><tr><th>Signal</th><th>State</th></tr></thead><tbody>
 <tr><td>You press Enter in the terminal</td><td>Running</td></tr>
@@ -309,6 +357,14 @@ sdedit /path/to/project
 <li>Shell builtins such as <code>read</code> appear idle. <code>ssh</code>, <code>tmux</code>, and shells started inside the shell stay running. Background and suspended jobs are not reflected.</li>
 <li>Windows terminals show no state until they receive a signal, such as a notification.</li>
 </ul>'''),
+                ('usage', 'Agent usage limits', '''<p>The <strong>Agent Usage</strong> tab and the status bar show how much of each limit Claude Code, Codex CLI, and Antigravity CLI have used, and when it resets. On macOS and Linux, the terminal running an agent shows that agent’s values too (not when it runs through <code>node</code>). <strong>Everything is off at first.</strong> Only values reported by each CLI are shown, and no credentials are read.</p>
+<figure><img src="{assets}/img/usage.webp" alt="Agent Usage tab listing five-hour and weekly usage for Claude Code, Codex CLI, and Antigravity CLI" loading="lazy"><figcaption>Agent Usage tab</figcaption></figure>
+<p>Enable each agent from <strong>Agent Usage</strong> in the command palette or in Settings.</p>
+<table><thead><tr><th>Agent</th><th>How values are read</th></tr></thead><tbody>
+<tr><td>Claude Code</td><td>Only the used percentage and reset time are taken from the data passed to the status line. Paste <code>~/.claude/settings.json</code> under <strong>Set up statusLine</strong> in Settings, then replace the whole file with the copied result. Your current status line keeps showing. sdedit does not read or write the file.</td></tr>
+<tr><td>Codex CLI</td><td>Only the limits are read from the end of its log. The values are as of Codex’s last response.</td></tr>
+<tr><td>Antigravity CLI</td><td>Runs <code>agy usage --json</code>, which uses the network, every 5, 15, or 30 minutes, or only when you ask.</td></tr>
+</tbody></table>'''),
                 ('hooks', 'Agent hooks', '''<p>Call <code>wsctl hook</code> from your agent’s hooks so waiting and completion show up as terminal states. Outside sdedit, <code>wsctl hook</code> does nothing and exits 0. However, <code>wsctl</code> is added to <code>PATH</code> only in sdedit terminals. If you put the hook in a user-wide config and also run the agent outside sdedit, <code>wsctl</code> must be on your <code>PATH</code>.</p>
 <p>The templates have not been verified with the agents themselves. The Codex CLI template reports completion only.</p>
 <table><thead><tr><th>Template</th><th>Config file</th><th>Events used</th></tr></thead><tbody>
@@ -372,6 +428,7 @@ sdedit /path/to/project
 <tr><td><code>wsctl open FILE [LINE [COLUMN]]</code></td><td>Opens a file beside the calling terminal. If that terminal is in another tab group, the file opens there without switching the visible group. The file must be inside the workspace.</td></tr>
 <tr><td><code>wsctl notify KIND MESSAGE [PANE]</code></td><td>Sends a <code>notice</code>, <code>completed</code>, or <code>error</code> notification, up to 300 characters.</td></tr>
 <tr><td><code>wsctl hook AGENT EVENT</code></td><td>Hook notification command (<code>claude</code> / <code>gemini</code> / <code>codex</code>, <code>waiting</code> / <code>completed</code> / <code>error</code>). Exits 0 outside sdedit.</td></tr>
+<tr><td><code>wsctl statusline claude [COMMAND]</code></td><td>Takes the used percentage and reset time from the Claude Code status line, then runs the given command.</td></tr>
 <tr><td><code>wsctl split DIRECTION [PROGRAM [ARGS...]]</code></td><td>Splits a terminal <code>left</code>, <code>right</code>, <code>up</code>, or <code>down</code>, waits until registration completes, and prints the new ID. The working directory must be inside the workspace.</td></tr>
 <tr><td><code>wsctl send [--enter] PANE TEXT</code></td><td>Sends text to the terminal with that ID.</td></tr>
 <tr><td><code>wsctl send [--enter] --to TITLE TEXT</code></td><td>Sends text to the terminal that you gave that name.</td></tr>
@@ -395,7 +452,7 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <p><code>--to</code> matches only names you gave terminals, not automatic tab titles. It ignores letter case. If several terminals match, use an ID from <code>wsctl list</code>. The Enter permission is per terminal and is off again when the terminal is reopened.</p>
 <p><strong>Caution:</strong> allowing <code>--enter</code> lets processes in other terminals run commands there. Allow it only where you need it.</p>'''),
                 ('permissions', 'Permissions and safety', '''<table><thead><tr><th>Commands</th><th>Terminal control setting</th><th>Caller check (macOS / Linux)</th></tr></thead><tbody>
-<tr><td><code>ping</code>, <code>open</code>, <code>notify</code>, <code>hook</code></td><td>Not affected</td><td>None</td></tr>
+<tr><td><code>ping</code>, <code>open</code>, <code>notify</code>, <code>hook</code>, <code>statusline</code></td><td>Not affected</td><td>None</td></tr>
 <tr><td><code>list</code>, <code>status</code>, <code>wait</code>, <code>split</code>, <code>send</code></td><td>Must be on</td><td>Only processes started from an sdedit terminal</td></tr>
 </tbody></table>
 <p>Windows uses a local named pipe restricted to the current user and does not check the calling process.</p>
@@ -502,6 +559,8 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td><code>terminalPaneShortcuts</code></td><td>Pane split and navigation keys inside terminals</td><td><code>true</code></td></tr>
 <tr><td><code>terminalControlEnabled</code></td><td>Terminal control through <code>wsctl</code></td><td><code>true</code></td></tr>
 <tr><td><code>restoreWindows</code></td><td>Reopen the previous windows at startup</td><td><code>true</code></td></tr>
+<tr><td><code>languageServers</code></td><td>Whether each server (<code>rust</code>, <code>python</code>) is on, and its program path</td><td>On, detected</td></tr>
+<tr><td><code>usage</code></td><td>Reading and showing usage for each agent</td><td>All off</td></tr>
 <tr><td><code>shortcuts</code></td><td>Changed key assignments (read and written in JSON mode)</td><td>None</td></tr>
 </tbody></table>
 <p>The additional schemes are <code>nord</code>, <code>monokai</code>, <code>solarized-dark</code>, <code>catppuccin-frappe</code>, <code>one-dark</code>, <code>everforest-dark</code>, <code>gruvbox-material-dark</code>, <code>solarized-light</code>, and <code>rose-pine-dawn</code>. Their <a href="{repo}/blob/main/docs/third_party_themes.md">sources</a> are listed.</p>'''),
@@ -536,18 +595,19 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 </tbody></table>'''),
                 ('language', 'Language features and formatting', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
 <tr><td>Syntax highlighting for some languages such as Less</td><td>These open as plain text.</td></tr>
-<tr><td>Type or semantic diagnostics, definitions, references, and rename outside TypeScript / JavaScript (no language server support)</td><td>Run compilers and linters in a terminal.</td></tr>
+<tr><td>Type or semantic diagnostics, definitions, references, and rename outside TypeScript / JavaScript, Rust, and Python</td><td>Run compilers and linters in a terminal.</td></tr>
+<tr><td>Quick fixes from the Rust and Python language servers</td><td>Edit by hand.</td></tr>
 <tr><td>Multi-file TS / JS quick fixes, organize-imports / fix-all on save, or automatic import updates on file rename</td><td>Single-file quick fixes work with <kbd>Cmd/Ctrl+.</kbd>. For other edits, adjust by hand and check Problems.</td></tr>
-<tr><td>Formatting other than TS / JS, or running Prettier, ESLint, <code>rustfmt</code>, <code>gofmt</code>, and similar</td><td>Run them in a terminal. Changed files reload.</td></tr>
+<tr><td>Formatting other than TS / JS and languages whose server can format, or running Prettier, ESLint, <code>rustfmt</code>, <code>gofmt</code>, and similar</td><td>Run them in a terminal. Changed files reload.</td></tr>
 <tr><td>Workspace symbol search, breadcrumbs, outline view</td><td>Use text search. TS / JS files have a symbol list.</td></tr>
 <tr><td>JSON / YAML schema validation</td><td>No substitute in the app.</td></tr>
 </tbody></table>'''),
                 ('git', 'Diffs and Git', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
 <tr><td>Direct editing inside diffs, syntax highlighting in diffs, or virtual scrolling for very large diffs</td><td>Unified and side-by-side diffs are read-only. Click a line number to jump to that line in the editor.</td></tr>
 <tr><td>Comparing against the index in the editor Git gutter, inline diff popups before reverting, or gutter markers on files over 4,000 lines</td><td>The gutter compares against <code>HEAD</code>. Clicking a marker reverts the hunk and can be undone with <kbd>Cmd/Ctrl+Z</kbd>.</td></tr>
-<tr><td>A view for resolving merge conflicts</td><td>Edit the conflict markers in the editor.</td></tr>
-<tr><td>Create or switch branches, fetch, pull, push, merge, stash</td><td>Use <a href="{manual}git-and-trust/#limits">git in a terminal</a>.</td></tr>
-<tr><td>Commit history, blame, file history</td><td>Use git in a terminal.</td></tr>
+<tr><td>A three-pane merge view</td><td><a href="{manual}git-and-trust/#merge">Resolve in the editor</a>.</td></tr>
+<tr><td>Merge, rebase, stash, delete branches, check out remote branches, force push</td><td>Use <a href="{manual}git-and-trust/#limits">git in a terminal</a>.</td></tr>
+<tr><td>A history graph, and blame for files over 4,000 lines</td><td>Run <code>git log --graph</code> or <code>git blame</code> in a terminal.</td></tr>
 <tr><td>Stage lines or ranges</td><td>Stage per file or all workspace changes, or use a terminal.</td></tr>
 </tbody></table>'''),
                 ('files', 'Files and workspaces', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
@@ -574,7 +634,6 @@ wsctl send --enter --to agent "npm test"   # run in an allowed terminal</code></
 <tr><td>Read another terminal’s output or notification body (<code>reason</code>) with <code>wsctl</code></td><td>Excluded to protect secrets. State lookup and waiting (<code>status</code> / <code>wait</code>), sending, and notifications are available.</td></tr>
 <tr><td>Install the agent skill to custom paths, uninstall it from the app, or auto-edit agent hook configs</td><td>The skill installs to five fixed locations with confirmation; hook configs are copied from the preview and applied by hand.</td></tr>
 <tr><td>A timeline of agent changes, checkpoints to restore, or tracking of unreviewed changes</td><td>Use Git commits and diffs.</td></tr>
-<tr><td>Comment on diff or editor lines and send the comments to an agent</td><td>Paste into a terminal, or drop files on it.</td></tr>
 <tr><td>Move a terminal tab to another tab group</td><td>Editor and tool tabs can move. Open a terminal in the target group.</td></tr>
 </tbody></table>'''),
                 ('app', 'Application and distribution', '''<table><thead><tr><th>Not available</th><th>Workaround or note</th></tr></thead><tbody>
