@@ -4289,11 +4289,24 @@ echo done
         assert_eq!(shown(cx), 1);
         let settings = |cx: &mut VisualTestContext| cx.update(|_, cx| crate::settings::get(cx));
         let size = settings(cx).editor_font_size;
-        cx.simulate_keystrokes("alt-z cmd-= cmd-=");
+        // 実際のキーボードでは ⌥Z に文字「Ω」が付く。入力にせず、割り当てを実行する。
+        cx.simulate_keystrokes("alt-z->Ω cmd-= cmd-=");
         assert!(settings(cx).editor_word_wrap);
         assert_eq!(settings(cx).editor_font_size, size + 2);
         cx.simulate_keystrokes("cmd-- cmd-0");
         assert_eq!(settings(cx).editor_font_size, size);
+        // エディタに入力できる状態でも、文字を入れずに割り当てを実行する。
+        let file = root.join("a.txt");
+        std::fs::write(&file, "abc\n").unwrap();
+        workspace.update_in(cx, |w, window, cx| w.open_file(&file, None, window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("alt-z->Ω");
+        assert!(!settings(cx).editor_word_wrap);
+        let text = workspace.update_in(cx, |w, window, cx| {
+            let editor = w.current_editor(window, cx).unwrap();
+            editor.read(cx).state.read(cx).value().to_string()
+        });
+        assert_eq!(text, "abc\n");
         pty.kill_all();
     }
 }
