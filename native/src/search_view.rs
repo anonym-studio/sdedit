@@ -11,11 +11,13 @@ use gpui::{
     div, px, rgb, uniform_list, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use sdedit_core::search::{self, SearchMatch};
+use sdedit_core::search::{self, ReplacementFile, SearchMatch};
 
 #[derive(Debug)]
 pub enum SearchEvent {
     Open(PathBuf, u32, u32),
+    /// 置換の適用を、利用者が求めた。
+    Replace,
 }
 
 #[derive(Clone, Copy)]
@@ -35,6 +37,11 @@ pub struct SearchView {
     pub query: Entity<InputState>,
     include: Entity<InputState>,
     exclude: Entity<InputState>,
+    pub replacement: Entity<InputState>,
+    /// 置換の入力欄を出している。
+    pub replacing: bool,
+    /// 表示中の結果の置換の計画。打ち切った結果には持たない。
+    pub plan: Vec<ReplacementFile>,
     case_sensitive: bool,
     whole_word: bool,
     regex: bool,
@@ -93,12 +100,16 @@ impl SearchView {
         let query = input(tr("Search (Return to run)", "検索（Return で実行）"));
         let include = input(tr("Include (e.g. src, *.rs)", "対象（例: src, *.rs）"));
         let exclude = input(tr("Exclude", "除外"));
+        let replacement = input(tr("Replace with", "置換後の文字列"));
         Self {
             tab_focus: cx.focus_handle(),
             root,
             query,
             include,
             exclude,
+            replacement,
+            replacing: false,
+            plan: Vec::new(),
             case_sensitive: false,
             whole_word: false,
             regex: false,
@@ -126,11 +137,12 @@ impl SearchView {
         cx.notify();
     }
 
-    fn search(&mut self, cx: &mut Context<Self>) {
+    pub fn search(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
         self.matches.clear();
         self.rows.clear();
+        self.plan.clear();
         let text = |input: &Entity<InputState>| input.read(cx).value().to_string();
         let query = text(&self.query);
         let (include, exclude) = (text(&self.include), text(&self.exclude));
@@ -142,6 +154,7 @@ impl SearchView {
         self.status = tr("Searching…", "検索中…").into();
         let root = self.root.clone();
         let (regex, case, word) = (self.regex, self.case_sensitive, self.whole_word);
+        let replacement = self.replacing.then(|| text(&self.replacement));
         let found = cx.background_executor().spawn(async move {
             search::search(
                 &root,
@@ -151,7 +164,7 @@ impl SearchView {
                 word,
                 Some(&include),
                 Some(&exclude),
-                None,
+                replacement.as_deref(),
             )
         });
         cx.spawn(async move |view, cx| {
@@ -161,7 +174,13 @@ impl SearchView {
                     return;
                 }
                 match found {
-                    Ok(found) => view.show(found.matches, found.truncated),
+                    Ok(found) => {
+                        // 一部だけの置換はしない。
+                        if !found.truncated {
+                            view.plan = found.replacements;
+                        }
+                        view.show(found.matches, found.truncated)
+                    }
                     Err(error) => view.status = error,
                 }
                 cx.notify();
@@ -207,10 +226,14 @@ impl SearchView {
                 .into_any_element(),
             Some(&Row::Match(found)) => {
                 let text = &self.matches[found];
+                let shown = match text.preview() {
+                    Some((before, after)) => format!("{}: {before} → {after}", text.line),
+                    None => format!("{}: {}", text.line, text.text),
+                };
                 row.pl_4()
                     .hover(|style| style.bg(rgb(theme::raised())))
                     .on_click(cx.listener(move |view, _, _, cx| view.open(found, cx)))
-                    .child(format!("{}: {}", text.line, text.text))
+                    .child(shown)
                     .into_any_element()
             }
             None => row.into_any_element(),
@@ -253,8 +276,29 @@ impl Render for SearchView {
                     .child(
                         flag("regex", tr("Regex", "正規表現"), self.regex)
                             .on_click(cx.listener(|view, _, _, cx| view.toggle(Flag::Regex, cx))),
+                    )
+                    .child(
+                        flag("replace", tr("Replace", "置換"), self.replacing).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.replacing = !view.replacing;
+                                view.search(cx);
+                                cx.notify();
+                            }),
+                        ),
                     ),
             )
+            .when(self.replacing, |view| {
+                view.child(div().px_2().child(Input::new(&self.replacement)))
+                    .when(!self.plan.is_empty(), |view| {
+                        view.child(
+                            div().px_2().flex().child(
+                                flag("apply", tr("Replace All…", "すべて置換…"), false).on_click(
+                                    cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Replace)),
+                                ),
+                            ),
+                        )
+                    })
+            })
             .child(div().px_2().child(Input::new(&self.include)))
             .child(div().px_2().child(Input::new(&self.exclude)))
             .child(

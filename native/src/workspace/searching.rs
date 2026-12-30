@@ -65,8 +65,11 @@ impl Workspace {
                 cx.subscribe_in(
                     &view,
                     window,
-                    |workspace, _, SearchEvent::Open(path, line, column), window, cx| {
-                        workspace.open_file(path, Some((*line, *column)), window, cx)
+                    |workspace, _, event: &SearchEvent, window, cx| match event {
+                        SearchEvent::Open(path, line, column) => {
+                            workspace.open_file(path, Some((*line, *column)), window, cx)
+                        }
+                        SearchEvent::Replace => workspace.confirm_replace(window, cx),
                     },
                 )
                 .detach();
@@ -76,6 +79,70 @@ impl Workspace {
         };
         self.open_tool(tools::SEARCH, view.clone(), window, cx);
         view.update(cx, |view, cx| view.focus(window, cx));
+    }
+
+    /// 確認してから、表示中の結果を置換する。
+    pub(super) fn confirm_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.search.clone() else {
+            return;
+        };
+        let count = view.read(cx).plan.len();
+        if count == 0 {
+            return;
+        }
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &trf!(
+                "Replace in {count} files? This saves the files.",
+                "{count}個のファイルを置換しますか？ファイルは保存されます。"
+            ),
+            None,
+            &[tr("Replace", "置換する"), tr("Cancel", "キャンセル")],
+            cx,
+        );
+        cx.spawn_in(window, async move |workspace, cx| {
+            if answer.await == Ok(0) {
+                let _ = workspace.update_in(cx, |workspace, window, cx| {
+                    workspace.replace(view, window, cx)
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn replace(&mut self, view: Entity<SearchView>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.folder.clone() else {
+            return;
+        };
+        let plan = std::mem::take(&mut view.update(cx, |view, _| std::mem::take(&mut view.plan)));
+        let mut changed = Vec::new();
+        let mut skipped = Vec::new();
+        for file in &plan {
+            let path = root.join(&file.relative_path);
+            // 未保存の変更があるファイルは、上書きしない。
+            let unsaved = self.editors.iter().any(|tab| {
+                let tab = tab.read(cx);
+                tab.dirty && tab.document.path == path
+            });
+            match !unsaved && sdedit_core::search::apply_replacement(&root, file).is_ok() {
+                true => changed.push(path),
+                false => skipped.push(file.relative_path.clone()),
+            }
+        }
+        self.files_changed(&changed, false, window, cx);
+        view.update(cx, |view, cx| view.search(cx));
+        if !skipped.is_empty() {
+            drop(window.prompt(
+                PromptLevel::Warning,
+                tr(
+                    "Some files were not replaced (changed or unsaved)",
+                    "置換しなかったファイルがあります（変更されたか、未保存）",
+                ),
+                Some(&skipped.join("\n")),
+                &[tr("Close", "閉じる")],
+                cx,
+            ));
+        }
     }
 
     pub(super) fn show_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {

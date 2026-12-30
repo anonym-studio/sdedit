@@ -3012,4 +3012,57 @@ mod tests {
         );
         pty.kill_all();
     }
+
+    #[gpui::test]
+    fn replaces_in_the_folder_only_after_confirming(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::write(root.join("a.txt"), "old\n").unwrap();
+        std::fs::write(root.join("b.txt"), "old\n").unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        // 未保存の変更があるファイルは、置換しない。
+        workspace.update_in(cx, |w, window, cx| {
+            w.open_file(&root.join("b.txt"), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.simulate_input("mine ");
+        cx.run_until_parked();
+        cx.dispatch_action(SearchFolder);
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.search.clone().unwrap());
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.replacing = true;
+                view.query
+                    .update(cx, |input, cx| input.set_value("old", window, cx));
+                view.replacement
+                    .update(cx, |input, cx| input.set_value("new", window, cx));
+                view.search(cx);
+            })
+        });
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |v, _| v.plan.len()), 2);
+        workspace.update_in(cx, |w, window, cx| w.confirm_replace(window, cx));
+        cx.run_until_parked();
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "old\n"
+        );
+        cx.simulate_prompt_answer("置換する");
+        cx.run_until_parked();
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).unwrap(),
+            "new\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("b.txt")).unwrap(),
+            "old\n"
+        );
+        pty.kill_all();
+    }
 }

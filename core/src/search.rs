@@ -38,8 +38,8 @@ struct ReplacementEdit {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ReplacementFile {
-    relative_path: String,
+pub struct ReplacementFile {
+    pub relative_path: String,
     expected: String,
     edits: Vec<ReplacementEdit>,
 }
@@ -48,7 +48,45 @@ struct ReplacementFile {
 pub struct SearchResult {
     pub matches: Vec<SearchMatch>,
     pub truncated: bool,
-    replacements: Vec<ReplacementFile>,
+    pub replacements: Vec<ReplacementFile>,
+}
+
+impl SearchMatch {
+    /// 置換モードの、置き換える前と後の表示。
+    pub fn preview(&self) -> Option<(&str, &str)> {
+        self.replacement
+            .as_ref()
+            .map(|preview| (preview.before.as_str(), preview.after.as_str()))
+    }
+}
+
+/// 検索した時の内容のままなら、置換して保存する。BOM と改行コードは保つ。
+pub fn apply_replacement(root: &Path, file: &ReplacementFile) -> Result<(), String> {
+    let path = root.join(&file.relative_path);
+    let current = super::files::read(root, &path)?;
+    let bom = current.content.starts_with('\u{feff}');
+    let body = current
+        .content
+        .strip_prefix('\u{feff}')
+        .unwrap_or(&current.content);
+    let crlf = body.contains("\r\n");
+    let normalized = body.replace("\r\n", "\n").replace('\r', "\n");
+    if current.read_only || normalized != file.expected {
+        return Err("conflict".into());
+    }
+    let mut units: Vec<u16> = normalized.encode_utf16().collect();
+    // 後ろから置き換えると、前の位置がずれない。
+    for edit in file.edits.iter().rev() {
+        units.splice(edit.from..edit.to, edit.insert.encode_utf16());
+    }
+    let mut content = String::from_utf16(&units).map_err(|error| error.to_string())?;
+    if crlf {
+        content = content.replace('\n', "\r\n");
+    }
+    if bom {
+        content.insert(0, '\u{feff}');
+    }
+    super::files::write(root, &path, &content, Some(&current.revision)).map(|_| ())
 }
 
 fn compile_glob_list(raw: Option<&str>) -> Result<Vec<Regex>, String> {
@@ -416,5 +454,25 @@ mod tests {
         assert_eq!(file.edits[1].from, 6);
         assert!(!result.truncated);
         assert_eq!(fs::read_to_string(path).unwrap(), "\u{feff}😀a12\r\na34");
+    }
+
+    #[test]
+    fn replaces_only_unchanged_files_and_keeps_line_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::paths::canonicalize(dir.path()).unwrap();
+        let path = root.join("a.txt");
+        let original = "\u{feff}one 😀 two\r\ntwo\r\n";
+        std::fs::write(&path, original).unwrap();
+        let find =
+            || crate::search::search(&root, "two", false, true, false, None, None, Some("2"));
+        let plan = find().unwrap();
+        std::fs::write(&path, "changed two").unwrap();
+        assert!(crate::search::apply_replacement(&root, &plan.replacements[0]).is_err());
+        std::fs::write(&path, original).unwrap();
+        crate::search::apply_replacement(&root, &find().unwrap().replacements[0]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "\u{feff}one 😀 2\r\n2\r\n"
+        );
     }
 }
