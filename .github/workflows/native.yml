@@ -35,6 +35,15 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      # libghostty-vt のビルドに使う。版とチェックサムを固定する。
+      - name: Install Zig
+        run: |
+          set -euo pipefail
+          name=zig-aarch64-macos-0.17.0
+          curl -fsSL -o "$RUNNER_TEMP/$name.tar.xz" "https://ziglang.org/download/0.17.0/$name.tar.xz"
+          echo "b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a  $RUNNER_TEMP/$name.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+          echo "ZIG=$RUNNER_TEMP/$name/zig" >> "$GITHUB_ENV"
       - run: rustup update stable
       - uses: Swatinem/rust-cache@v2
         with:

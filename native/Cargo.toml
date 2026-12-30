@@ -7,9 +7,17 @@ license = "MIT"
 publish = false
 
 [dependencies]
+async-channel = "2"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
+# crates.io の 0.2.2 は Zig 0.15 が必要で、macOS 27 の SDK にリンクできないため、開発版を固定して使う。
+libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs.git", rev = "d02969b987f5bb413bff1a08e42c5ad70af4acf8", features = ["vendored"] }
 sdedit-core = { path = "../core" }
+
+# 端末の状態を持つライブラリは、開発用のビルドでも最適化する。最適化しないと出力の解析が約100倍遅い。
+[profile.dev.package.libghostty-vt-sys]
+opt-level = 3
+debug = false
 
 [profile.release]
 lto = true
@@ -17,4 +25,5 @@ codegen-units = 1
 strip = true
 
 [dev-dependencies]
+sdedit-control = { path = "../cli" }
 tempfile = "3"

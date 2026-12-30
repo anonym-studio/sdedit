@@ -1,0 +1,166 @@
+//! 端末の状態と、端末のプログラムからの通知。画面の部品に依存しないので、単独でテストできる。
+
+use libghostty_vt::{
+    effect::{
+        DesktopNotification, OnBell, OnDesktopNotification, OnPtyWrite, OnSemanticPrompt,
+        SemanticPrompt,
+    },
+    error::Result,
+    mode::Mode,
+    Terminal,
+};
+
+#[derive(Default)]
+struct Effects {
+    /// 端末が問い合わせに返すバイト列。`vt_write` の後に PTY へ書く。
+    replies: Vec<u8>,
+    /// 最後に届いた通知。OSC 9／777／133 とベル。
+    notice: String,
+}
+
+impl OnPtyWrite for Effects {
+    fn on_pty_write<'t>(&mut self, _: &'t Terminal<'_>, data: &'t [u8]) {
+        self.replies.extend_from_slice(data);
+    }
+}
+
+impl OnBell for Effects {
+    fn on_bell(&mut self, _: &Terminal<'_>) {
+        self.notice = "bell".into();
+    }
+}
+
+impl OnDesktopNotification for Effects {
+    fn on_desktop_notification<'t>(
+        &mut self,
+        _: &'t Terminal<'_>,
+        notification: DesktopNotification<'t>,
+    ) {
+        self.notice = format!(
+            "notification: {} {}",
+            String::from_utf8_lossy(notification.title()),
+            String::from_utf8_lossy(notification.body())
+        );
+    }
+}
+
+impl OnSemanticPrompt for Effects {
+    fn on_semantic_prompt<'t>(&mut self, _: &'t Terminal<'_>, prompt: SemanticPrompt<'t>) {
+        if let Ok(kind) = prompt.kind() {
+            self.notice = format!("prompt: {kind:?} {:?}", prompt.exit_code());
+        }
+    }
+}
+
+pub struct Screen {
+    pub terminal: Terminal<'static>,
+}
+
+impl Screen {
+    pub fn new(cols: u16, rows: u16, scrollback: usize) -> Result<Self> {
+        let mut terminal = Terminal::new(cols, rows)?;
+        terminal.set_scrollback_max_lines(Some(scrollback))?;
+        terminal
+            .register_effects(Effects::default())
+            .and_then(|effects| effects.with_on_pty_write())
+            .and_then(|effects| effects.with_on_bell())
+            .and_then(|effects| effects.with_on_desktop_notification())
+            .and_then(|effects| effects.with_on_semantic_prompt())?;
+        Ok(Self { terminal })
+    }
+
+    /// 出力を反映し、PTY に返すバイト列を受け取る。
+    pub fn feed(&mut self, data: &[u8]) -> Vec<u8> {
+        self.terminal.vt_write(data);
+        self.terminal
+            .effect_handler_mut::<Effects>()
+            .map(|effects| std::mem::take(&mut effects.replies))
+            .unwrap_or_default()
+    }
+
+    pub fn notice(&self) -> &str {
+        self.terminal
+            .effect_handler::<Effects>()
+            .map_or("", |effects| effects.notice.as_str())
+    }
+
+    /// 貼り付けで PTY に送る文字列。
+    pub fn paste(&self, text: &str) -> String {
+        if self.terminal.mode(Mode::BRACKETED_PASTE).unwrap_or(false) {
+            // ESC を残すと、貼り付けの終わりを偽装して後ろをコマンドにできる。
+            format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', ""))
+        } else {
+            text.replace('\n', "\r")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sdedit_core::pty_manager::{PtyEvent, PtyLaunch, PtyManager};
+    use std::{sync::mpsc, time::Duration};
+
+    fn screen() -> Screen {
+        Screen::new(40, 5, 100).unwrap()
+    }
+
+    #[test]
+    fn answers_queries_and_keeps_the_last_notice() {
+        let mut screen = screen();
+        assert_eq!(screen.feed(b"\x1b[6n"), b"\x1b[1;1R");
+        assert!(screen.feed(b"plain").is_empty());
+        screen.feed(b"\x07");
+        assert_eq!(screen.notice(), "bell");
+        screen.feed(b"\x1b]9;done\x07");
+        assert!(screen.notice().contains("done"));
+    }
+
+    #[test]
+    fn a_pasted_end_marker_cannot_leave_the_bracketed_paste() {
+        let mut screen = screen();
+        assert_eq!(screen.paste("a\nb"), "a\rb");
+        screen.feed(b"\x1b[?2004h");
+        // 1回の置き換えでは、残りがつながって終端の列になる。
+        let text = screen.paste("x\x1b[20\x1b[201~1~rm\n");
+        assert_eq!(text.matches('\x1b').count(), 2);
+        assert!(text.starts_with("\x1b[200~x") && text.ends_with("\x1b[201~"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_larger_than_the_queue_arrives_without_loss() {
+        let folder = tempfile::tempdir().unwrap();
+        let command = sdedit_control::Launch {
+            program: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                "i=0; while [ $i -lt 20000 ]; do echo line-$i; i=$((i+1)); done".into(),
+            ],
+        };
+        let pty = PtyManager::default();
+        // 表示側が追いつかない場合と同じく、待ち行列を小さくする。
+        let (sender, receiver) = mpsc::sync_channel(1);
+        pty.create(
+            "test".into(),
+            folder.path(),
+            40,
+            5,
+            None,
+            PtyLaunch::Program(command),
+            move |event| sender.send(event).is_ok(),
+        )
+        .unwrap();
+        let mut screen = screen();
+        let mut output = Vec::new();
+        while let PtyEvent::Output { data } =
+            receiver.recv_timeout(Duration::from_secs(30)).unwrap()
+        {
+            screen.feed(&data);
+            output.extend(data);
+        }
+        let text = String::from_utf8(output).unwrap();
+        assert_eq!(text.lines().count(), 20000);
+        assert!(text.trim_end().ends_with("line-19999"));
+    }
+}
