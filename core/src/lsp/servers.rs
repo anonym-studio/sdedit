@@ -15,23 +15,36 @@ use std::{
 pub enum Language {
     Rust,
     Python,
+    /// TypeScript と JavaScript（TypeScript 7 の `tsc --lsp`）
+    TypeScript,
 }
 
 impl Language {
-    pub const ALL: [Self; 2] = [Self::Rust, Self::Python];
+    pub const ALL: [Self; 3] = [Self::Rust, Self::Python, Self::TypeScript];
 
     pub fn of(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "rs" => Some(Self::Rust),
             "py" | "pyi" => Some(Self::Python),
+            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some(Self::TypeScript),
             _ => None,
         }
     }
 
-    pub(super) fn id(self) -> &'static str {
-        match self {
-            Self::Rust => "rust",
-            Self::Python => "python",
+    /// サーバーに伝える、ファイルごとの言語の ID
+    pub(super) fn id(self, path: &Path) -> &'static str {
+        let extension = path
+            .extension()
+            .and_then(OsStr::to_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match (self, extension.as_str()) {
+            (Self::Rust, _) => "rust",
+            (Self::Python, _) => "python",
+            (Self::TypeScript, "tsx") => "typescriptreact",
+            (Self::TypeScript, "jsx") => "javascriptreact",
+            (Self::TypeScript, "js" | "mjs" | "cjs") => "javascript",
+            (Self::TypeScript, _) => "typescript",
         }
     }
 
@@ -39,6 +52,7 @@ impl Language {
         match self {
             Self::Rust => "Rust",
             Self::Python => "Python",
+            Self::TypeScript => "TypeScript",
         }
     }
 
@@ -51,6 +65,7 @@ impl Language {
         match self {
             Self::Rust => ["Cargo.toml", "Cargo.lock", "rust-project.json"].contains(&name),
             Self::Python => ["pyrightconfig.json", "pyproject.toml"].contains(&name),
+            Self::TypeScript => ["tsconfig.json", "jsconfig.json", "package.json"].contains(&name),
         }
     }
 
@@ -60,6 +75,7 @@ impl Language {
             Self::Rust => &["rust-analyzer"],
             // 計測の結果から Pyright を優先する（`docs/test_results/2026-12-24_macOS.md`）
             Self::Python => &["pyright-langserver", "basedpyright-langserver"],
+            Self::TypeScript => &["tsc"],
         }
     }
 
@@ -67,6 +83,7 @@ impl Language {
         match self {
             Self::Rust => &[],
             Self::Python => &["--stdio"],
+            Self::TypeScript => &["--lsp", "--stdio"],
         }
     }
 
@@ -109,7 +126,17 @@ pub fn detect(
         search_path,
         home,
         &[root.to_path_buf()],
-        |path| language != Language::Rust || prints_version(path),
+        |path| match language {
+            Language::Rust => version(path).is_some(),
+            // `--lsp` は、版 7 以降にある
+            Language::TypeScript => version(path).is_some_and(|text| {
+                text.split_whitespace()
+                    .last()
+                    .and_then(|version| version.split('.').next()?.parse::<u32>().ok())
+                    .is_some_and(|major| major >= 7)
+            }),
+            Language::Python => true,
+        },
     )
 }
 
@@ -191,7 +218,7 @@ fn is_program(path: &Path) -> bool {
 
 /// rustup の中継は、本体が入っていなくても存在するため、実行して確かめる。
 /// 開いているフォルダーの `rust-toolchain.toml` を読まないように、別の場所で実行する
-fn prints_version(program: &Path) -> bool {
+fn version(program: &Path) -> Option<String> {
     let mut command = Command::new(program);
     #[cfg(windows)]
     {
@@ -202,21 +229,26 @@ fn prints_version(program: &Path) -> bool {
         .arg("--version")
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
     else {
-        return false;
+        return None;
     };
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
+            Ok(Some(status)) => {
+                let mut text = String::new();
+                // 版の表示は短く、パイプに収まる
+                std::io::Read::read_to_string(&mut child.stdout.take()?, &mut text).ok()?;
+                return status.success().then_some(text);
+            }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return false;
+                return None;
             }
         }
     }

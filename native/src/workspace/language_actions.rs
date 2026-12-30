@@ -38,6 +38,7 @@ impl Workspace {
                     return;
                 };
                 languages.record(event);
+                self.allow_bundled();
                 for editor in self.editors.clone() {
                     self.show_diagnostics(&editor, cx);
                 }
@@ -50,6 +51,32 @@ impl Workspace {
                     self.edit_file(&path, edits, window, cx);
                 }
             }
+        }
+    }
+
+    /// 同梱の TypeScript はアプリの一部のため、許可を尋ねない。
+    fn allow_bundled(&self) {
+        let (Some(languages), Some(root)) = (&self.languages, &self.folder) else {
+            return;
+        };
+        let Some(bundled) = language::bundled_typescript() else {
+            return;
+        };
+        let servers = &languages.servers;
+        if servers.untrusted_program(Language::TypeScript).as_ref() != Some(&bundled) {
+            return;
+        }
+        let entry = trust::Entry {
+            path: root.clone(),
+            language: Language::TypeScript,
+            program: bundled,
+        };
+        let allowed = languages
+            .config_dir
+            .as_ref()
+            .map(|config| trust::add(config, entry));
+        if let Some(Ok(())) = allowed {
+            servers.restart(Language::TypeScript);
         }
     }
 

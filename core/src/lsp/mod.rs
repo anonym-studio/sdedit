@@ -122,6 +122,9 @@ struct Slot {
     /// タブがすべて閉じてからの、終了の予約
     idle: u64,
     check: u64,
+    /// 診断を通知せず、要求された時に返すサーバー（TypeScript 7）
+    pulls: bool,
+    pull: u64,
 }
 
 #[derive(Default)]
@@ -293,6 +296,8 @@ impl LanguageServers {
         };
         if start {
             self.start(language);
+        } else {
+            self.schedule_pull(language, self.check_delay);
         }
     }
 
@@ -319,6 +324,8 @@ impl LanguageServers {
         if let Some(client) = slot.running() {
             client.notify("textDocument/didChange", params);
         }
+        drop(inner);
+        self.schedule_pull(language, self.check_delay);
     }
 
     pub fn save(&self, path: &Path) {
@@ -605,6 +612,8 @@ impl LanguageServers {
                     json!({"settings": language.configuration("")}),
                 );
                 slot.files = files;
+                slot.pulls = !capabilities["diagnosticProvider"].is_null()
+                    && language == Language::TypeScript;
                 slot.status = Status {
                     state: if language == Language::Rust {
                         State::Preparing
@@ -622,7 +631,61 @@ impl LanguageServers {
                 inner.emit_status(language);
             }
         }
+        drop(inner);
+        self.schedule_pull(language, Duration::ZERO);
         Ok(())
+    }
+
+    /// 変更が落ち着いてから、開いているすべての文書の診断を取り直す。ほかの文書の変更でも結果が変わる
+    fn schedule_pull(&self, language: Language, delay: Duration) {
+        let ticket = {
+            let mut inner = self.lock();
+            let ticket = inner.ticket();
+            match inner.slots.get_mut(&language) {
+                Some(slot) if slot.pulls => slot.pull = ticket,
+                _ => return,
+            }
+            ticket
+        };
+        let this = self.this.clone();
+        thread::spawn(move || {
+            thread::sleep(delay);
+            let Some(this) = this.upgrade() else { return };
+            let (client, documents, sink) = {
+                let inner = this.lock();
+                let Some(slot) = inner
+                    .slots
+                    .get(&language)
+                    .filter(|slot| slot.pull == ticket)
+                else {
+                    return;
+                };
+                let (Some(client), Some(folder)) = (slot.running(), &inner.folder) else {
+                    return;
+                };
+                let documents: Vec<_> = slot.documents.keys().cloned().collect();
+                (client.clone(), documents, folder.sink.clone())
+            };
+            for path in documents {
+                let params = json!({"textDocument": {"uri": uri::from_path(&path)}});
+                let Ok(report) = client.request("textDocument/diagnostic", params, REQUEST_TIMEOUT)
+                else {
+                    continue;
+                };
+                // 待つ間に変更された場合は、次の取得に任せる
+                let current =
+                    this.lock().slots.get(&language).is_some_and(|slot| {
+                        slot.pull == ticket && slot.documents.contains_key(&path)
+                    });
+                if current && report["items"].is_array() {
+                    sink(Event::Diagnostics {
+                        language,
+                        path,
+                        diagnostics: report["items"].clone(),
+                    });
+                }
+            }
+        });
     }
 
     fn receive(&self, language: Language, epoch: u64, incoming: Incoming) {
@@ -812,6 +875,7 @@ impl LanguageServers {
                 json!({"changes": changes}),
             );
             drop(inner);
+            self.schedule_pull(language, self.check_delay);
             if check && language == Language::Rust {
                 self.schedule_check(self.check_delay);
             }
@@ -947,7 +1011,7 @@ fn did_open(client: &Client, language: Language, path: &Path, document: &Documen
         "textDocument/didOpen",
         json!({"textDocument": {
             "uri": uri::from_path(path),
-            "languageId": language.id(),
+            "languageId": language.id(path),
             "version": document.version,
             "text": document.content,
         }}),

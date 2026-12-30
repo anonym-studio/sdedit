@@ -28,6 +28,16 @@ use crate::words::Words;
 /// `Output` に残す行数。
 const LOG_LINES: usize = 500;
 
+/// `.app` に同梱した TypeScript（`Contents/Resources/typescript/lib/tsc`）。
+pub fn bundled_typescript() -> Option<PathBuf> {
+    let program = std::env::current_exe()
+        .ok()?
+        .parent()?
+        .parent()?
+        .join("Resources/typescript/lib/tsc");
+    program.is_file().then_some(program)
+}
+
 /// 画面に伝える内容。
 pub enum Message {
     Server(Event),
@@ -72,6 +82,16 @@ impl Languages {
     }
 
     pub fn configure(&self, settings: &HashMap<String, Value>) {
+        let mut settings = settings.clone();
+        // 指定がなければ、同梱の TypeScript を使う。
+        if let Some(bundled) = bundled_typescript() {
+            let typescript = settings
+                .entry("typescript".into())
+                .or_insert_with(|| json!({}));
+            if typescript["path"].as_str().is_none_or(str::is_empty) {
+                typescript["path"] = json!(bundled);
+            }
+        }
         match serde_json::from_value(json!(settings)) {
             Ok(settings) => self.servers.configure(settings),
             Err(error) => eprintln!("configure the language servers: {error}"),

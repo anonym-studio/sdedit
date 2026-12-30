@@ -3478,4 +3478,97 @@ while True:
         assert_eq!(editor.read_with(cx, |e, cx| e.text(cx)), "X = 1\n");
         workspace.update(cx, |w, _| w.end());
     }
+
+    /// 実際のサーバーでの確認。場所を環境変数で渡して `--ignored` で実行する。
+    #[gpui::test]
+    #[ignore = "needs installed language servers"]
+    fn real_language_servers_answer(cx: &mut TestAppContext) {
+        use sdedit_core::lsp::{trust, Language, Query, State};
+        init(cx);
+        cx.executor().allow_parking();
+        for (variable, name, language, file, source) in [
+            (
+                "SDEDIT_TSC",
+                "typescript",
+                Language::TypeScript,
+                "a.ts",
+                "export function add(a: number) { return a; }\nconst total: string = add(1);\n",
+            ),
+            (
+                "SDEDIT_PYRIGHT",
+                "python",
+                Language::Python,
+                "a.py",
+                "def add(a: int) -> int: return a\ntotal: str = add(1)\n",
+            ),
+        ] {
+            let Ok(program) = std::env::var(variable) else {
+                continue;
+            };
+            let program = std::path::PathBuf::from(program);
+            let folder = tempfile::tempdir().unwrap();
+            let data = tempfile::tempdir().unwrap();
+            let root = canonicalize(folder.path()).unwrap();
+            let file = root.join(file);
+            std::fs::write(&file, source).unwrap();
+            let entry = trust::Entry {
+                path: root.clone(),
+                language,
+                program: program.clone(),
+            };
+            trust::add(data.path(), entry).unwrap();
+            cx.update(|cx| {
+                crate::settings::update(cx, |settings| {
+                    settings
+                        .language_servers
+                        .insert(name.into(), serde_json::json!({"path": program}));
+                })
+            });
+            let pty = PtyManager::default();
+            let store = Store::new(data.path());
+            let (workspace, cx) = cx.add_window_view(|window, cx| {
+                Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+            });
+            cx.run_until_parked();
+            workspace.update_in(cx, |w, window, cx| w.open_file(&file, None, window, cx));
+            let mut ready = false;
+            for _ in 0..3000 {
+                cx.run_until_parked();
+                ready = workspace.read_with(cx, |w, _| {
+                    let languages = w.languages.as_ref().unwrap();
+                    !languages.diagnostics.is_empty()
+                        && languages
+                            .statuses
+                            .get(&language)
+                            .is_some_and(|status| status.state == State::Ready)
+                });
+                if ready {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let servers = workspace.read_with(cx, |w, _| {
+                let languages = w.languages.as_ref().unwrap();
+                eprintln!("{name}: {:?}", languages.statuses);
+                eprintln!("{name}: {:?}", languages.diagnostics);
+                languages.servers.clone()
+            });
+            assert!(ready, "{name} did not report problems");
+            // 2行目の `add` の呼び出し。
+            let at = serde_json::json!({
+                "position": {"line": 1, "character": source.lines().nth(1).unwrap().find("add").unwrap() + 1}
+            });
+            for query in [Query::Hover, Query::Definition, Query::References] {
+                let mut params = at.clone();
+                params["context"] = serde_json::json!({"includeDeclaration": true});
+                let found = servers.query(&file, query, params);
+                eprintln!("{name} {query:?}: {found:?}");
+                assert!(
+                    found.is_ok_and(|found| !found.is_null()),
+                    "{name} {query:?}"
+                );
+            }
+            workspace.update(cx, |w, _| w.end());
+        }
+    }
 }
