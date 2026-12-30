@@ -28,8 +28,9 @@ use crate::core::pty_manager::{PtyEvent, PtyLaunch, PtyManager};
 use crate::{keys, select};
 
 const FONT: &str = "Menlo";
-const FONT_SIZE: f32 = 13.;
-const LINE_HEIGHT: f32 = 18.;
+// 速度の比較のため、今の版の端末の初期値（14px、スクロールバック1000行）に合わせる。
+const FONT_SIZE: f32 = 14.;
+const LINE_HEIGHT: f32 = 17.;
 const SELECTION: u32 = 0x2f5a8f;
 
 actions!(terminal, [Copy, Paste, SelectAll]);
@@ -108,6 +109,9 @@ impl TerminalView {
         let grid = (80, 24);
         let mut terminal = Terminal::new(grid.0, grid.1).map_err(|e| e.to_string())?;
         terminal
+            .set_scrollback_max_lines(Some(1000))
+            .map_err(|e| e.to_string())?;
+        terminal
             .register_effects(Effects::default())
             .and_then(|effects| effects.with_on_pty_write())
             .and_then(|effects| effects.with_on_bell())
@@ -115,7 +119,7 @@ impl TerminalView {
             .and_then(|effects| effects.with_on_semantic_prompt())
             .map_err(|e| e.to_string())?;
 
-        let (sender, receiver) = async_channel::bounded::<PtyEvent>(64);
+        let (sender, receiver) = async_channel::bounded::<PtyEvent>(4);
         pty.create(
             id.clone(),
             folder,

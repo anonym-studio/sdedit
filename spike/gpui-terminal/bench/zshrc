@@ -1,0 +1,20 @@
+# 速度の比較で使うシェルの設定。`ZDOTDIR` で読み込むため、利用者の設定は使わない。
+[[ -n $BENCH_DIR ]] || return
+zmodload zsh/datetime
+n=1
+while ! mkdir $BENCH_DIR/role.$n 2>/dev/null; do (( n++ )); done
+(( n > 4 )) && return
+# 今の版は、端末を `wsctl split` で4つにする。試作は起動時から4つ。
+if [[ -n $BENCH_WSCTL && $BENCH_PANES == 4 ]]; then
+  if (( n == 1 )); then
+    $BENCH_WSCTL split right >/dev/null; sleep 1.5; $BENCH_WSCTL split down >/dev/null
+  elif (( n == 2 )); then
+    sleep 3; $BENCH_WSCTL split down >/dev/null
+  fi
+fi
+until [[ -f $BENCH_DIR/go ]]; do sleep 0.05; done
+stty size > $BENCH_DIR/size.$n
+(( n <= BENCH_PANES )) || return
+start=$EPOCHREALTIME
+cat $BENCH_DATA
+print "$start $EPOCHREALTIME" > $BENCH_DIR/done.$n

@@ -1,0 +1,40 @@
+{"app": "current", "panes": 1, "data": "ascii", "seconds": 0.6017491817474365, "cpu": 1.6599999999999997, "peak_rss_mb": 370.390625, "sizes": ["33 110"]}
+{"app": "spike", "panes": 1, "data": "ascii", "seconds": 0.25717711448669434, "cpu": 0.30000000000000004, "peak_rss_mb": 85.3125, "sizes": ["33 110"]}
+{"app": "current", "panes": 4, "data": "ascii", "seconds": 3.4464049339294434, "cpu": 6.879999999999999, "peak_rss_mb": 467.875, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 4, "data": "ascii", "seconds": 0.869560956954956, "cpu": 3.39, "peak_rss_mb": 97.921875, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 1, "data": "mixed", "seconds": 0.6730430126190186, "cpu": 1.7900000000000003, "peak_rss_mb": 339.9375, "sizes": ["33 110"]}
+{"app": "spike", "panes": 1, "data": "mixed", "seconds": 0.27221202850341797, "cpu": 0.42000000000000004, "peak_rss_mb": 100.265625, "sizes": ["33 110"]}
+{"app": "current", "panes": 4, "data": "mixed", "seconds": 2.87662410736084, "cpu": 6.449999999999998, "peak_rss_mb": 467.46875, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 4, "data": "mixed", "seconds": 1.010387897491455, "cpu": 4.12, "peak_rss_mb": 104.1875, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 1, "data": "ascii", "seconds": 0.24605488777160645, "cpu": 0.29000000000000004, "peak_rss_mb": 98.984375, "sizes": ["33 110"]}
+{"app": "current", "panes": 1, "data": "ascii", "seconds": 0.5885868072509766, "cpu": 1.62, "peak_rss_mb": 338.421875, "sizes": ["33 110"]}
+{"app": "spike", "panes": 4, "data": "ascii", "seconds": 0.8622848987579346, "cpu": 3.42, "peak_rss_mb": 101.375, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 4, "data": "ascii", "seconds": 3.336232900619507, "cpu": 6.61, "peak_rss_mb": 467.15625, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 1, "data": "mixed", "seconds": 0.30704593658447266, "cpu": 0.41000000000000003, "peak_rss_mb": 100.359375, "sizes": ["33 110"]}
+{"app": "current", "panes": 1, "data": "mixed", "seconds": 0.6731770038604736, "cpu": 1.73, "peak_rss_mb": 321.265625, "sizes": ["33 110"]}
+{"app": "spike", "panes": 4, "data": "mixed", "seconds": 1.0357739925384521, "cpu": 4.13, "peak_rss_mb": 102.859375, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 4, "data": "mixed", "seconds": 2.8471269607543945, "cpu": 6.36, "peak_rss_mb": 464.203125, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 1, "data": "ascii", "seconds": 0.6005311012268066, "cpu": 1.6600000000000001, "peak_rss_mb": 369.8125, "sizes": ["33 110"]}
+{"app": "spike", "panes": 1, "data": "ascii", "seconds": 0.2509579658508301, "cpu": 0.27999999999999997, "peak_rss_mb": 87.140625, "sizes": ["33 110"]}
+{"app": "current", "panes": 4, "data": "ascii", "seconds": 3.3760628700256348, "cpu": 6.709999999999999, "peak_rss_mb": 571.375, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 4, "data": "ascii", "seconds": 0.8670589923858643, "cpu": 3.4699999999999998, "peak_rss_mb": 101.625, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 1, "data": "mixed", "seconds": 0.6369791030883789, "cpu": 1.63, "peak_rss_mb": 346.609375, "sizes": ["33 110"]}
+{"app": "spike", "panes": 1, "data": "mixed", "seconds": 0.2632730007171631, "cpu": 0.4, "peak_rss_mb": 100.015625, "sizes": ["33 110"]}
+{"app": "current", "panes": 4, "data": "mixed", "seconds": 2.7479817867279053, "cpu": 6.16, "peak_rss_mb": 467.984375, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 4, "data": "mixed", "seconds": 1.012267827987671, "cpu": 4.21, "peak_rss_mb": 100.1875, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 1, "data": "ascii", "seconds": 0.2597529888153076, "cpu": 0.29000000000000004, "peak_rss_mb": 98.625, "sizes": ["33 110"]}
+{"app": "current", "panes": 1, "data": "ascii", "seconds": 0.6482470035552979, "cpu": 1.68, "peak_rss_mb": 347.703125, "sizes": ["33 110"]}
+{"app": "spike", "panes": 4, "data": "ascii", "seconds": 0.8705220222473145, "cpu": 3.4899999999999998, "peak_rss_mb": 102.234375, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 4, "data": "ascii", "seconds": 3.442502021789551, "cpu": 6.810000000000001, "peak_rss_mb": 468.265625, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 1, "data": "mixed", "seconds": 0.2684319019317627, "cpu": 0.41000000000000003, "peak_rss_mb": 100.296875, "sizes": ["33 110"]}
+{"app": "current", "panes": 1, "data": "mixed", "seconds": 0.6630618572235107, "cpu": 1.77, "peak_rss_mb": 345.5, "sizes": ["33 110"]}
+{"app": "spike", "panes": 4, "data": "mixed", "seconds": 1.0017788410186768, "cpu": 4.18, "peak_rss_mb": 103.5, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 4, "data": "mixed", "seconds": 2.921037197113037, "cpu": 6.479999999999998, "peak_rss_mb": 566.703125, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 1, "data": "ascii", "seconds": 0.5904839038848877, "cpu": 1.65, "peak_rss_mb": 364.65625, "sizes": ["33 110"]}
+{"app": "spike", "panes": 1, "data": "ascii", "seconds": 0.2500588893890381, "cpu": 0.29000000000000004, "peak_rss_mb": 98.703125, "sizes": ["33 110"]}
+{"app": "current", "panes": 4, "data": "ascii", "seconds": 3.575237989425659, "cpu": 7.200000000000001, "peak_rss_mb": 456.046875, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 4, "data": "ascii", "seconds": 0.8873820304870605, "cpu": 3.48, "peak_rss_mb": 88.859375, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "current", "panes": 1, "data": "mixed", "seconds": 0.8139040470123291, "cpu": 1.9200000000000004, "peak_rss_mb": 318.046875, "sizes": ["33 110"]}
+{"app": "spike", "panes": 1, "data": "mixed", "seconds": 0.26415491104125977, "cpu": 0.3999999999999999, "peak_rss_mb": 101.5, "sizes": ["33 110"]}
+{"app": "current", "panes": 4, "data": "mixed", "seconds": 2.6760940551757812, "cpu": 5.86, "peak_rss_mb": 575.671875, "sizes": ["14 53", "14 53", "14 53", "14 53"]}
+{"app": "spike", "panes": 4, "data": "mixed", "seconds": 1.028264045715332, "cpu": 4.26, "peak_rss_mb": 105.015625, "sizes": ["14 53", "14 53", "14 53", "14 53"]}

@@ -47,6 +47,19 @@ fn main() {
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())
         .expect("a folder to open");
+    // 速度の比較用: 端末の数（1〜4）とウィンドウの大きさ（幅x高さ）。
+    let panes = std::env::var("SPIKE_PANES")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|count| (1..=4).contains(count))
+        .unwrap_or(4);
+    let (width, height) = std::env::var("SPIKE_SIZE")
+        .ok()
+        .and_then(|value| {
+            let (width, height) = value.split_once('x')?;
+            Some((width.parse::<f32>().ok()?, height.parse::<f32>().ok()?))
+        })
+        .unwrap_or((1200., 800.));
     let pty = PtyManager::default();
     let owner = pty.clone();
 
@@ -66,7 +79,7 @@ fn main() {
         .detach();
         cx.on_window_closed(|cx, _| cx.quit()).detach();
 
-        let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
@@ -77,7 +90,7 @@ fn main() {
         };
         let (owner, folder) = (owner.clone(), folder.clone());
         let opening = cx.open_window(options, move |window, cx| {
-            let terminals: Vec<_> = (1..=4)
+            let terminals: Vec<_> = (1..=panes)
                 .map(|number| {
                     cx.new(|cx| {
                         TerminalView::new(
