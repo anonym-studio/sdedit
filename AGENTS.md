@@ -4,7 +4,7 @@ AI エージェントと開発者が共通で使う指示です。エージェ�
 
 ## プロジェクト構成
 
-sdedit は、CLI ベースの AI エージェントを複数のターミナルで動かしながら、コードを閲覧・編集する Tauri v2 のデスクトップアプリです。
+sdedit は、CLI ベースの AI エージェントを複数のターミナルで動かしながら、コードを閲覧・編集する デスクトップアプリです。このブランチは、GPUI と libghostty で作り直す `v0.2.0`（macOS だけ、未公開）の開発用です。公開している `v0.1.x`（Tauri v2）のコードも、公開まで残しています。
 
 | 場所 | 内容 |
 | --- | --- |
@@ -61,6 +61,16 @@ cargo test --locked --manifest-path core/Cargo.toml
 設計文書の命名に従ってください。React コンポーネントのファイル名は `TerminalTab.tsx` のように PascalCase、TypeScript のサービスファイル名は `keybindingService.ts` のように camelCase、Rust モジュール名は `pty_manager.rs` のように snake_case にします。Rust の整形には `rustfmt` を使用してください。TypeScript は、ひな形にフォーマッターの設定が追加されたら、その設定に従ってください。それまでは周囲のコードと `.editorconfig` に合わせます。
 
 ## 実装の決まりと注意点
+
+`native/`（`v0.2.0`）の決まり:
+
+- ロジックは、画面の部品に依存しないモジュールに置き、テストします。`v0.1.x` と共有できるものは `core/` に置きます。
+- 画面の文言は、使う場所で `i18n::tr(英語, 日本語)` の両方を書きます。
+- キー操作は `native/src/commands.rs` に登録します。
+- 画面の見た目と操作は、今の版（`src/`）に合わせます。
+- 開発中のアプリを試す場合は、`HOME` を一時ディレクトリにして、利用者のデータを使わないでください。
+
+以下は `v0.1.x`（`src/`、`src-tauri/`）の決まりです。`git`、パス、ファイル操作の決まりは `native/` にも適用します。
 
 - フロントエンドの IPC は `src/services/tauriBridge.ts` を経由させます。
 - Tauri コマンドを追加・変更する場合は、`src-tauri/src/main.rs` の `generate_handler!` と `docs/spec/ipc_api.md` を更新します。イベントの変更も同じ文書に反映します。

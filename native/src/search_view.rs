@@ -1,4 +1,4 @@
-//! フォルダー内の全文検索（FS1）。今の版と同じ `core::search` を使う。置換はまだない。
+//! フォルダー内の全文検索（FS1）。今の版と同じ `core::search` を使う。置換の確認もできる。
 
 use crate::i18n::tr;
 use crate::theme;

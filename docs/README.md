@@ -17,8 +17,8 @@
 | 文書 | 内容 |
 | --- | --- |
 | [要件定義](spec/requirements.md) | 製品の範囲と設計原則 |
-| [アーキテクチャ](spec/architecture.md) | 構成と責務の分担 |
-| [IPC コマンド仕様](spec/ipc_api.md) | コマンド、イベント、データの形式 |
+| [アーキテクチャ](spec/architecture.md) | `v0.2.0` の構成と責務の分担 |
+| [IPC コマンド仕様](spec/ipc_api.md) | `v0.1.x` のコマンド、イベント、データの形式 |
 | [設計判断](spec/design_decisions.md) | 判断の背景 |
 | [端末間の操作](spec/terminal_control.md) | `wsctl` の権限、接続元の確認、限界 |
 | [ウィンドウとメニューの方針](spec/window_chrome_and_menus.md) | タイトル領域、OS のメニュー、右クリック |

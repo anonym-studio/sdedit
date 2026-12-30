@@ -1,5 +1,7 @@
 # テスト計画書
 
+> `v0.2.0`（`native/`）のテストは `npm run check`（macOS）の `native` の項目と [テストの引き継ぎ](v0.2.0_qa.md) を参照してください。言語サーバーと `wsctl` を実際に使うテストは、`cargo test --manifest-path native/Cargo.toml real_ -- --ignored --test-threads=1` に、環境変数 `SDEDIT_WSCTL`、`SDEDIT_TSC`、`SDEDIT_PYRIGHT` で実行ファイルを指定します。以下の本文は `v0.1.x` の内容です。
+
 - 作成日: 2026-11-27。更新日: 2026-11-28（基準 `a32ed76`）
 - 参照: [要件定義](../spec/requirements.md)、[受け入れ条件](acceptance_criteria.md)、[現状](../status.md)、[ロードマップ](../roadmap.md)、[IPC 仕様](../spec/ipc_api.md)
 

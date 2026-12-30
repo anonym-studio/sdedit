@@ -1,4 +1,4 @@
-//! sdedit の GPUI 版（`v0.2.0`、開発中）。今は指定したフォルダーの端末を、分割とタブで並べる。
+//! sdedit の GPUI 版（`v0.2.0`、開発中）。対象は macOS だけ。
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 

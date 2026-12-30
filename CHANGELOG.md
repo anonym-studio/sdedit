@@ -2,9 +2,16 @@
 
 sdedit の利用者に影響する変更を記録します。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に倣います。版の番号はリリースのタグに対応します。
 
-現在できないことは [README（日本語）の一覧](docs/README_JA.md#現在できないこと) を参照してください。
+現在できないことは [README（日本語）の一覧](docs/README_JA.md#v01x-との違いと現在の制限) を参照してください。
 
 ## [Unreleased]
+
+### `v0.2.0`（開発中、未公開）
+
+- GPUI と libghostty を使うアプリに作り直しています。対象は macOS 13 以降（Apple Silicon、Intel）だけで、Windows 版と Linux 版はありません。
+- TS／JS の言語機能に、同梱の TypeScript 7 の言語サーバーを使います。
+- `v0.1.x` の設定などを引き継ぐコマンドがあります。
+- `v0.1.x` との違いは [README](docs/README_JA.md#v01x-との違いと現在の制限) にあります。
 
 ### 追加
 
