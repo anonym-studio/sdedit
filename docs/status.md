@@ -33,7 +33,8 @@
 
 1. **`v0.1.6` の公開後**: 公開版の起動と設定の引き継ぎ、実際の遠隔リポジトリと認証を確認する。`v0.1.6` の計画は [記録](archive/plan_v0.1.6.md)。
 2. **`v0.1.7` の計画**: [開発計画](plans/plan_v0.1.7.md) を作成した（2026-12-29）。範囲と優先度は確認済みで、実装は始めていない。GPUI への構成の変更（`v0.2` を想定）の試作を含む。移行する場合は、対応 OS を macOS（Apple Silicon と Intel）に絞る。
-3. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](process/release_signing.md)）。
+3. **GPUI と libghostty への移行（`v0.2.0`）**: 試作（ブランチ `spike/gpui-terminal`、`main` に入れない）で、大量出力の速さと、端末、エディタ、分割の基本の操作を確かめた（[記録](test_results/2026-12-30_macOS.md)）。[計画案](plans/plan_v0.2.0.md) を作成した。実装は始めていない。`v0.1.7` の新機能は `v0.2.x` へ送ると利用者が決定した（2026-12-30）。TS／JS は TypeScript 7 のネイティブ版を同梱し、ほかの言語サーバーはクリックで導入する画面を `v0.2.x` で追加する方針。
+4. **署名付きリリースの運用注意**: PR の `release` ラベル経由マージは `pull_request` イベントの ref が PR 元ブランチになるため、Environment `release-signing` の `main`/`v*` 制限で拒否される。署名付き公開時は `main` へマージしたうえで `release.yml` を `main` から手動実行（`workflow_dispatch`）する（[手順](process/release_signing.md)）。
 
 ### `v0.1.3` の確認状況（2026-11-29）
 
