@@ -87,9 +87,19 @@ impl Panel for SearchView {
     }
 }
 
+/// 検索、対象、除外、置換の欄の案内文。
+fn placeholders() -> [&'static str; 4] {
+    [
+        tr("Search (Return to run)", "検索（Return で実行）"),
+        tr("Include (e.g. src, *.rs)", "対象（例: src, *.rs）"),
+        tr("Exclude", "除外"),
+        tr("Replace with", "置換後の文字列"),
+    ]
+}
+
 impl SearchView {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut input = |placeholder: &'static str| {
+        let input = |placeholder: &'static str| {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
             cx.subscribe(&input, |view: &mut Self, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
@@ -99,10 +109,14 @@ impl SearchView {
             .detach();
             input
         };
-        let query = input(tr("Search (Return to run)", "検索（Return で実行）"));
-        let include = input(tr("Include (e.g. src, *.rs)", "対象（例: src, *.rs）"));
-        let exclude = input(tr("Exclude", "除外"));
-        let replacement = input(tr("Replace with", "置換後の文字列"));
+        let [query, include, exclude, replacement] = placeholders().map(input);
+        crate::settings::observe(cx, window, |view: &mut Self, window, cx| {
+            let inputs = [&view.query, &view.include, &view.exclude, &view.replacement];
+            for (input, text) in inputs.into_iter().zip(placeholders()) {
+                input.update(cx, |input, cx| input.set_placeholder(text, window, cx));
+            }
+        })
+        .detach();
         Self {
             tab_focus: cx.focus_handle(),
             root,
@@ -319,5 +333,30 @@ impl Render for SearchView {
                 )
                 .flex_1(),
             )
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    #[ignore = "表示言語はプロセス全体で共有するため、単独で実行する"]
+    fn placeholders_follow_the_display_language(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::settings::update(cx, |settings| settings.language = "ja".into());
+        });
+        let (view, cx) =
+            cx.add_window_view(|window, cx| SearchView::new(std::env::temp_dir(), window, cx));
+        cx.update(|_, cx| crate::settings::update(cx, |settings| settings.language = "en".into()));
+        cx.run_until_parked();
+        view.read_with(cx, |view, cx| {
+            assert_eq!(
+                view.exclude.read(cx).presentation().placeholder().as_ref(),
+                "Exclude"
+            );
+        });
     }
 }

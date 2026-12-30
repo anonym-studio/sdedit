@@ -71,6 +71,12 @@ impl LanguageView {
             }
         })
         .detach();
+        crate::settings::observe(cx, window, |view: &mut Self, window, cx| {
+            view.filter.update(cx, |input, cx| {
+                input.set_placeholder(tr("Filter", "絞り込み"), window, cx)
+            });
+        })
+        .detach();
         Self {
             filter,
             mode: Mode::Problems,

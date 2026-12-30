@@ -84,6 +84,17 @@ impl GitView {
             }
         })
         .detach();
+        // 案内文は作ったときの言語のままになるため、切り替えに合わせて入れ直す。
+        crate::settings::observe(cx, window, |view: &mut Self, window, cx| {
+            view.input.update(cx, |input, cx| {
+                input.set_placeholder(tr("Commit message", "コミットのメッセージ"), window, cx)
+            });
+            view.filter.update(cx, |input, cx| {
+                let text = tr("Filter or create a branch", "ブランチ名で絞り込み／作成");
+                input.set_placeholder(text, window, cx)
+            });
+        })
+        .detach();
         let trusted = data_dir
             .as_ref()
             .is_some_and(|dir| trusted_folders::is_trusted(dir, &root));
