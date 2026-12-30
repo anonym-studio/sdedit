@@ -7,8 +7,12 @@
 #[allow(dead_code)]
 #[path = "../../gpui-terminal/src/core/mod.rs"]
 mod core;
+#[path = "../../gpui-terminal/src/find.rs"]
+mod find;
 #[path = "../../gpui-terminal/src/keys.rs"]
 mod keys;
+#[path = "../../gpui-terminal/src/links.rs"]
+mod links;
 #[path = "../../gpui-terminal/src/select.rs"]
 mod select;
 #[path = "../../gpui-terminal/src/view.rs"]
@@ -27,7 +31,7 @@ use gpui_kit::{
 };
 
 use crate::core::pty_manager::PtyManager;
-use crate::view::{Copy, Paste, SelectAll, TerminalView};
+use crate::view::{Copy, Find, Paste, SelectAll, TerminalView};
 
 actions!(spike, [Quit]);
 
@@ -118,6 +122,7 @@ fn main() {
                 KeyBinding::new("cmd-c", Copy, Some("Terminal")),
                 KeyBinding::new("cmd-v", Paste, Some("Terminal")),
                 KeyBinding::new("cmd-a", SelectAll, Some("Terminal")),
+                KeyBinding::new("cmd-f", Find, Some("Terminal")),
             ]);
             let children = owner.clone();
             cx.on_app_quit(move |_| {

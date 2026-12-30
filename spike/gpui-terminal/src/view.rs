@@ -25,7 +25,7 @@ use libghostty_vt::{
 };
 
 use crate::core::pty_manager::{PtyEvent, PtyLaunch, PtyManager};
-use crate::{keys, select};
+use crate::{find, keys, links, select};
 
 const FONT: &str = "Menlo";
 // 速度の比較のため、今の版の端末の初期値（14px、スクロールバック1000行）に合わせる。
@@ -33,7 +33,7 @@ const FONT_SIZE: f32 = 14.;
 const LINE_HEIGHT: f32 = 17.;
 const SELECTION: u32 = 0x2f5a8f;
 
-actions!(terminal, [Copy, Paste, SelectAll]);
+actions!(terminal, [Copy, Paste, SelectAll, Find]);
 
 pub struct TerminalView {
     id: String,
@@ -53,6 +53,10 @@ pub struct TerminalView {
     anchor: Option<select::Anchor>,
     /// 右クリックのメニューの位置。
     menu: Option<Point<Pixels>>,
+    /// 検索中の状態。開いている間は、入力した文字が検索語になる。
+    find: Option<find::Find>,
+    /// マウスが指しているセル。リンクの上なら下線を引く。
+    hover: Option<select::Cell>,
 }
 
 /// 端末のプログラムからの通知。libghostty が `vt_write` の中で呼ぶ。
@@ -166,6 +170,8 @@ impl TerminalView {
             exited: false,
             anchor: None,
             menu: None,
+            find: None,
+            hover: None,
         })
     }
 
@@ -206,12 +212,68 @@ impl TerminalView {
         if !self.marked.is_empty() {
             return;
         }
+        if self.find.is_some() {
+            self.find_key(stroke, cx);
+            return;
+        }
         if let Some(bytes) = keys::encode(&self.terminal, stroke) {
             select::clear(&self.terminal);
             let _ = self.terminal.scroll_viewport(ScrollViewport::Bottom);
             self.send(&bytes);
             cx.stop_propagation();
             cx.notify();
+        }
+    }
+
+    fn open_find(&mut self, _: &Find, _: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        if self.find.is_none() {
+            self.find = find::Find::new(&self.terminal).ok();
+        }
+        cx.notify();
+    }
+
+    /// 検索中のキー。Return で古い方、⇧Return で新しい方、Esc で閉じる。
+    fn find_key(&mut self, stroke: &gpui::Keystroke, cx: &mut Context<Self>) {
+        match stroke.key.as_str() {
+            "escape" => {
+                self.find = None;
+                select::clear(&self.terminal);
+            }
+            "enter" => {
+                if let Some(find) = &mut self.find {
+                    let _ = find.step(&self.terminal, stroke.modifiers.shift);
+                }
+            }
+            "backspace" => {
+                if let Some(mut query) = self.find.as_ref().map(|find| find.query.clone()) {
+                    query.pop();
+                    self.search_for(query);
+                }
+            }
+            // 文字は IME の経路（`replace_text_in_range`）で受け取る。
+            _ if keys::encode(&self.terminal, stroke).is_none() => return,
+            _ => {}
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn search_for(&mut self, query: String) {
+        if let Some(find) = &mut self.find {
+            if let Err(error) = find.set(&mut self.terminal, query) {
+                eprintln!("search: {error}");
+            }
+        }
+    }
+
+    fn input(&mut self, text: &str) {
+        match &self.find {
+            Some(find) => {
+                let query = format!("{}{text}", find.query);
+                self.search_for(query);
+            }
+            None => self.type_text(text),
         }
     }
 
@@ -226,6 +288,11 @@ impl TerminalView {
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            if self.find.is_some() {
+                self.input(text.lines().next().unwrap_or_default());
+                cx.notify();
+                return;
+            }
             // 貼り付けに含まれる終端の列は取り除く。
             let text = text.replace("\x1b[201~", "");
             if self.terminal.mode(Mode::BRACKETED_PASTE).unwrap_or(false) {
@@ -258,6 +325,14 @@ impl TerminalView {
         self.menu = None;
         select::clear(&self.terminal);
         let cell = self.cell_at(event.position);
+        // ⌘クリックはリンクを開く。
+        if event.modifiers.platform {
+            self.anchor = None;
+            if let Some(link) = links::at(&self.terminal, cell, self.grid.0) {
+                cx.open_url(&link.url);
+            }
+            return;
+        }
         if event.click_count > 1 {
             self.anchor = None;
             let _ = select::expand(&self.terminal, cell, event.click_count);
@@ -270,6 +345,11 @@ impl TerminalView {
     fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if event.pressed_button != Some(MouseButton::Left) {
             self.anchor = None;
+            let cell = Some(self.cell_at(event.position));
+            if cell != self.hover {
+                self.hover = cell;
+                cx.notify();
+            }
             return;
         }
         if let Some(anchor) = &self.anchor {
@@ -338,6 +418,12 @@ impl TerminalView {
         }
     }
 
+    /// マウスが指しているリンク。出力やスクロールで変わるため、毎回調べる。
+    fn hovered_link(&self) -> Option<(u32, links::Link)> {
+        let cell = self.hover?;
+        links::at(&self.terminal, cell, self.grid.0).map(|link| (cell.1, link))
+    }
+
     fn header(&self) -> String {
         let mut parts = vec![self.id.clone()];
         for value in [self.terminal.title(), self.terminal.pwd()] {
@@ -351,6 +437,13 @@ impl TerminalView {
             if !effects.notice.is_empty() {
                 parts.push(effects.notice.clone());
             }
+        }
+        if let Some(find) = &self.find {
+            parts = vec![format!("検索: {}▏ {}", find.query, find.status)];
+        }
+        // 表示の文字と行き先が違うリンクもあるため、開く前に行き先を出す。
+        if let Some((_, link)) = self.hovered_link() {
+            parts = vec![format!("⌘クリックで開く: {}", link.url)];
         }
         if self.exited {
             parts.push("(exited)".into());
@@ -379,6 +472,7 @@ impl TerminalView {
     fn paint(&mut self, window: &mut Window, cx: &mut App) -> libghostty_vt::error::Result<()> {
         let origin = self.bounds.origin;
         let cell_width = self.cell_width;
+        let link = self.hovered_link();
         let snapshot = self.render_state.update(&self.terminal)?;
         let colors = snapshot.colors()?;
         window.paint_quad(fill(self.bounds, color(colors.background)));
@@ -452,6 +546,19 @@ impl TerminalView {
             }
             run.paint(origin.x, y, cell_width, window, cx);
             y += px(LINE_HEIGHT);
+        }
+
+        if let Some((row, link)) = link {
+            let (first, last) = link.cols;
+            let at = point(
+                origin.x + cell_width * f32::from(first),
+                origin.y + px(LINE_HEIGHT) * (row as f32 + 1.) - px(2.),
+            );
+            let width = cell_width * f32::from(last - first + 1);
+            window.paint_quad(fill(
+                Bounds::new(at, size(width, px(1.))),
+                color(colors.foreground),
+            ));
         }
 
         if let Some(CursorViewport { x, y, .. }) = snapshot.cursor_viewport()? {
@@ -663,7 +770,7 @@ impl EntityInputHandler for TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.marked.clear();
-        self.type_text(text);
+        self.input(text);
         cx.notify();
     }
 
@@ -736,6 +843,7 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(Self::open_find))
             .on_key_down(cx.listener(Self::key_down))
             .on_scroll(cx.listener(Self::scroll))
             .flex()
@@ -756,7 +864,16 @@ impl Render for TerminalView {
             .children(menu)
             .child(
                 div()
+                    .id("screen")
                     .flex_1()
+                    .when(self.hovered_link().is_some(), |screen| {
+                        screen.cursor_pointer()
+                    })
+                    .on_hover(cx.listener(|view, inside: &bool, _, cx| {
+                        if !inside && view.hover.take().is_some() {
+                            cx.notify();
+                        }
+                    }))
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
                     .on_mouse_down(MouseButton::Right, cx.listener(Self::open_menu))
                     .on_mouse_move(cx.listener(Self::mouse_move))
