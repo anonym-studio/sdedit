@@ -6,17 +6,61 @@ use sdedit_core::{command_installer, error_log, open_request};
 use super::*;
 use crate::commands::COMMANDS;
 use crate::migrate;
-use crate::palette::{Palette, PaletteEvent};
+use crate::palette::{self, Palette, PaletteEvent};
 use crate::shortcuts_view::ShortcutsView;
 
 impl Workspace {
     pub(super) fn show_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let items = palette::command_items(cx);
+        let placeholder = tr("Command", "コマンド");
+        self.open_picker(items, placeholder, window, cx, |_, index, window, cx| {
+            window.dispatch_action((COMMANDS[index].action)(), cx);
+        });
+    }
+
+    /// タブグループを名前で選ぶ。
+    pub(super) fn pick_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let items = self
+            .sets
+            .iter()
+            .enumerate()
+            .map(|(index, group)| palette::Item {
+                index,
+                name: group.name.clone(),
+                keys: if index < 9 {
+                    format!("cmd-{}", index + 1)
+                } else {
+                    String::new()
+                },
+                search: group.name.clone(),
+            })
+            .collect();
+        let placeholder = tr("Tab group", "タブグループ");
+        self.open_picker(
+            items,
+            placeholder,
+            window,
+            cx,
+            |workspace, index, window, cx| {
+                workspace.select_group(index, window, cx);
+            },
+        );
+    }
+
+    fn open_picker(
+        &mut self,
+        items: Vec<palette::Item>,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        run: fn(&mut Self, usize, &mut Window, &mut Context<Self>),
+    ) {
         if self.palette.is_some() {
             return;
         }
         let previous = window.focused(cx);
-        let panel = cx.new(|cx| Palette::new(window, cx));
-        cx.subscribe_in(&panel, window, |workspace, _, event, window, cx| {
+        let panel = cx.new(|cx| Palette::new(items, placeholder, window, cx));
+        cx.subscribe_in(&panel, window, move |workspace, _, event, window, cx| {
             let Some((_, previous)) = workspace.palette.take() else {
                 return;
             };
@@ -25,7 +69,7 @@ impl Workspace {
             }
             // 開く前の場所に対して実行する。
             if let PaletteEvent::Run(index) = event {
-                window.dispatch_action((COMMANDS[*index].action)(), cx);
+                run(workspace, *index, window, cx);
             }
             cx.notify();
         })

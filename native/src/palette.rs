@@ -5,48 +5,78 @@ use gpui::{div, px, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusa
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use crate::commands::{self, Command, COMMANDS};
-use crate::i18n::tr;
 use crate::theme;
 
 const SHOWN: usize = 12;
 
 pub enum PaletteEvent {
-    /// `COMMANDS` の位置。
+    /// 選んだ行の `Item::index`。
     Run(usize),
     Close,
 }
 
+/// 選べる1行。`index` は呼び出し側の一覧の位置。
+#[derive(Clone)]
+pub struct Item {
+    pub index: usize,
+    pub name: String,
+    pub keys: String,
+    /// 入力した語を探す文字列。
+    pub search: String,
+}
+
 pub struct Palette {
     input: Entity<InputState>,
+    items: Vec<Item>,
+    /// `items` の位置。
     pub results: Vec<usize>,
     active: usize,
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
 
-/// 名前か ID に、入力した語がすべて含まれるもの。
-fn matching(query: &str) -> Vec<usize> {
+/// 入力した語がすべて含まれるもの。
+fn matching(items: &[Item], query: &str) -> Vec<usize> {
     let words: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
-    let found = |command: &Command| {
-        let text = format!("{} {}", command.name(), command.id).to_lowercase();
-        words.iter().all(|word| text.contains(word.as_str()))
-    };
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            let text = item.search.to_lowercase();
+            words.iter().all(|word| text.contains(word.as_str()))
+        })
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// コマンドの一覧。名前と ID で探す。
+pub fn command_items(cx: &App) -> Vec<Item> {
     COMMANDS
         .iter()
         .enumerate()
-        .filter(|(_, command)| command.listed && found(command))
-        .map(|(index, _)| index)
+        .filter(|(_, command)| command.listed)
+        .map(|(index, command): (usize, &Command)| Item {
+            index,
+            name: command.name().to_owned(),
+            keys: commands::keys(command, cx).join("  "),
+            search: format!("{} {}", command.name(), command.id),
+        })
         .collect()
 }
 
 impl Palette {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Command", "コマンド")));
+    pub fn new(
+        items: Vec<Item>,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         cx.subscribe(
             &input,
             |panel: &mut Self, input, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
-                    panel.results = matching(&input.read(cx).value());
+                    panel.results = matching(&panel.items, &input.read(cx).value());
                     panel.active = 0;
                     cx.notify();
                 }
@@ -59,14 +89,15 @@ impl Palette {
         input.update(cx, |input, cx| input.focus(window, cx));
         Self {
             input,
-            results: matching(""),
+            results: matching(&items, ""),
+            items,
             active: 0,
         }
     }
 
     fn choose(&mut self, at: usize, cx: &mut Context<Self>) {
-        if let Some(index) = self.results.get(at) {
-            cx.emit(PaletteEvent::Run(*index));
+        if let Some(at) = self.results.get(at) {
+            cx.emit(PaletteEvent::Run(self.items[*at].index));
         }
     }
 
@@ -95,8 +126,8 @@ impl Render for Palette {
             .skip(first)
             .take(SHOWN)
             .map(|(at, index)| {
-                let command = &COMMANDS[*index];
-                (at, command.name(), commands::keys(command, cx).join("  "))
+                let item = &self.items[*index];
+                (at, item.name.clone(), item.keys.clone())
             })
             .collect();
         div()

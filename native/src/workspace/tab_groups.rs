@@ -72,6 +72,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `index` 番目のグループに切り替える。なければ何もしない。
+    pub(super) fn select_group(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if index < self.sets.len() && index != self.set {
+            self.show_group(index, window, cx);
+        }
+    }
+
     pub(super) fn add_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.folder.is_none() {
             return;

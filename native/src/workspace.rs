@@ -87,6 +87,20 @@ actions!(
         ShowTerminals,
         ShowAgents,
         NewGroup,
+        SwitchGroup,
+        SelectGroup1,
+        SelectGroup2,
+        SelectGroup3,
+        SelectGroup4,
+        SelectGroup5,
+        SelectGroup6,
+        SelectGroup7,
+        SelectGroup8,
+        SelectGroup9,
+        ToggleWordWrap,
+        EditorZoomIn,
+        EditorZoomOut,
+        EditorZoomReset,
         NewFile,
         SaveAs,
         SaveAll,
@@ -285,6 +299,20 @@ impl Panel for TerminalTab {
 }
 
 /// ウィンドウが前面にない間の OS の通知（今の版と同じ文面）。端末の出力は含めない。
+/// エディタの文字の大きさを1段階変える。`None` は既定に戻す。
+fn zoom_editor(step: Option<i32>, cx: &mut App) {
+    crate::settings::update(cx, |settings| {
+        let (min, max) = crate::settings::FONT_SIZES;
+        settings.editor_font_size = match step {
+            Some(step) => settings
+                .editor_font_size
+                .saturating_add_signed(step)
+                .clamp(min, max),
+            None => crate::settings::Settings::default().editor_font_size,
+        };
+    });
+}
+
 fn notify_in_background(state: State) {
     let body = match state {
         State::Completed => tr(
@@ -1697,6 +1725,42 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.ask_line(window, cx)))
             .on_action(cx.listener(|this, _: &NewGroup, window, cx| this.add_group(window, cx)))
+            .on_action(cx.listener(|this, _: &SwitchGroup, window, cx| this.pick_group(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &SelectGroup1, window, cx| this.select_group(0, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectGroup2, window, cx| this.select_group(1, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectGroup3, window, cx| this.select_group(2, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectGroup4, window, cx| this.select_group(3, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectGroup5, window, cx| this.select_group(4, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectGroup6, window, cx| this.select_group(5, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectGroup7, window, cx| this.select_group(6, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectGroup8, window, cx| this.select_group(7, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectGroup9, window, cx| this.select_group(8, window, cx)),
+            )
+            .on_action(cx.listener(|_, _: &ToggleWordWrap, _, cx| {
+                crate::settings::update(cx, |settings| {
+                    settings.editor_word_wrap = !settings.editor_word_wrap;
+                })
+            }))
+            .on_action(cx.listener(|_, _: &EditorZoomIn, _, cx| zoom_editor(Some(1), cx)))
+            .on_action(cx.listener(|_, _: &EditorZoomOut, _, cx| zoom_editor(Some(-1), cx)))
+            .on_action(cx.listener(|_, _: &EditorZoomReset, _, cx| zoom_editor(None, cx)))
             .on_action(
                 cx.listener(|this, _: &NextGroup, window, cx| this.step_group(true, window, cx)),
             )
@@ -4167,6 +4231,41 @@ echo done
         cx.simulate_click(zoom.center(), none);
         cx.run_until_parked();
         assert!(workspace.read_with(cx, |w, cx| w.area.read(cx).is_zoomed()));
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn switches_groups_wraps_and_zooms_from_the_keyboard(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| crate::commands::init(None, true, cx));
+        let folder = tempfile::tempdir().unwrap();
+        let pty = PtyManager::default();
+        let root = canonicalize(folder.path()).unwrap();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(NewGroup);
+        cx.run_until_parked();
+        let shown = |cx: &mut VisualTestContext| workspace.read_with(cx, |w, _| w.set);
+        assert_eq!(shown(cx), 1);
+        cx.simulate_keystrokes("cmd-1");
+        assert_eq!(shown(cx), 0);
+        cx.simulate_keystrokes("cmd-9");
+        assert_eq!(shown(cx), 0);
+        cx.simulate_keystrokes("cmd-shift-e");
+        cx.run_until_parked();
+        cx.simulate_input("2");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(shown(cx), 1);
+        let settings = |cx: &mut VisualTestContext| cx.update(|_, cx| crate::settings::get(cx));
+        let size = settings(cx).editor_font_size;
+        cx.simulate_keystrokes("alt-z cmd-= cmd-=");
+        assert!(settings(cx).editor_word_wrap);
+        assert_eq!(settings(cx).editor_font_size, size + 2);
+        cx.simulate_keystrokes("cmd-- cmd-0");
+        assert_eq!(settings(cx).editor_font_size, size);
         pty.kill_all();
     }
 }

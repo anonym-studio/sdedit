@@ -67,7 +67,7 @@ The bundle is written to `native/target/bundle/sdedit.app`. A development build 
 
 - Drag a tab to split or reorder. `⌘⇧M` maximizes or restores the pane. `⌥⇧` + arrow moves the tab.
 - Close a tab with its `×` or `⌘W`. `⌘⇧T` reopens a closed tab.
-- Tab groups keep separate sets of tabs; `⌘⌥←` / `→` switches between them.
+- Tab groups keep separate sets of tabs. Switch with `⌘⌥←` / `→`, `⌘1`–`9`, or by name with `⌘⇧E`.
 
 ### Terminals and `wsctl`
 
@@ -98,7 +98,7 @@ Settings, key assignments, recent folders, trusted folders, layouts, unsaved con
 ## Differences from `v0.1.x` and current limitations
 
 - macOS only.
-- No Go to Symbol in a file, no shortcuts for switching to a tab group by number or name, and no keys for word wrap or editor font size (use Settings).
+- No Go to Symbol in a file.
 - The Explorer selects several items with `⌘click`; there is no range selection, and a recent folder cannot be removed from the list.
 - The indent width cannot be changed from the status bar.
 - A change in the editor is reverted from the context menu, not by clicking the gutter mark.
@@ -124,7 +124,10 @@ Default keys. Change them in **Keyboard Shortcuts**.
 | Move tab | `⌥⇧` + arrow |
 | Maximize or restore pane | `⌘⇧M` |
 | Back / forward | `⌃-` / `⌃⇧-` |
-| Explorer / Search / Git Changes | `⌘⇧E` / `⌘⇧F` / `⌘⇧G` |
+| Search / Git Changes | `⌘⇧F` / `⌘⇧G` |
+| Tab group 1–9 / by name | `⌘1`–`9` / `⌘⇧E` |
+| Word wrap | `⌥Z` |
+| Editor font larger / smaller / reset | `⌘=` / `⌘-` / `⌘0` |
 | Show or hide the sidebar | `⌘B` |
 | Settings | `⌘,` |
 | Go to line / Duplicate line | `⌃G` / `⌘⇧D` |
