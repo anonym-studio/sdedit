@@ -11,12 +11,18 @@ use gpui::{
 };
 use gpui_kit::component::{
     dock::{BasePanel, Panel, PanelEvent, PanelState},
-    input::{Editor, EditorState, InputEvent, Position},
+    input::{Editor, EditorState, InputEvent, Position, TabSize},
 };
 
 use crate::backup::{Backups, Draft};
 use crate::document::{self, Document, SaveError, Stale, Update};
+use crate::editorconfig::{self, Rules};
 use crate::layout::{SavedEditor, EDITOR_PANEL};
+
+/// 画面の通知などから、ウィンドウに求める操作。
+pub enum EditorEvent {
+    Compare,
+}
 
 pub struct Summary {
     pub line: u32,
@@ -34,6 +40,9 @@ pub struct EditorTab {
     pub document: Document,
     pub state: Entity<EditorState>,
     pub dirty: bool,
+    /// 色分けの言語。利用者が変えられる。
+    language: &'static str,
+    rules: Rules,
     backups: Option<Backups>,
     /// 退避していない変更がある。
     pending: bool,
@@ -74,12 +83,39 @@ impl EditorTab {
                 disk
             }
         };
+        Ok(Self::build(key, document, text, backups, window, cx))
+    }
+
+    pub fn untitled(
+        key: String,
+        document: Document,
+        backups: Option<Backups>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        Self::build(key, document, String::new(), backups, window, cx)
+    }
+
+    fn build(
+        key: String,
+        document: Document,
+        text: String,
+        backups: Option<Backups>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
         let dirty = document.dirty(&text);
         let language = document::language(&document.path, &text);
+        let rules = editorconfig::rules(document.root(), &document.path);
+        let tab_size = TabSize {
+            tab_size: rules.indent_size.or(rules.tab_width).unwrap_or(2),
+            hard_tabs: rules.tabs == Some(true),
+        };
         let settings = crate::settings::get(cx);
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language)
+                .tab_size(tab_size)
                 .line_number(true)
                 .folding(true)
                 .searchable(true)
@@ -88,7 +124,7 @@ impl EditorTab {
                 .show_whitespaces(settings.editor_render_whitespace)
                 .default_value(text)
         });
-        Ok(cx.new(|cx| {
+        cx.new(|cx| {
             cx.subscribe(&state, |tab: &mut Self, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     tab.check(cx);
@@ -102,11 +138,13 @@ impl EditorTab {
                 document,
                 state,
                 dirty,
+                language,
+                rules,
                 backups,
                 pending: false,
                 error: None,
             }
-        }))
+        })
     }
 
     pub fn name(&self) -> String {
@@ -117,7 +155,7 @@ impl EditorTab {
             .unwrap_or_default()
     }
 
-    fn text(&self, cx: &App) -> String {
+    pub fn text(&self, cx: &App) -> String {
         self.state.read(cx).value().to_string()
     }
 
@@ -207,11 +245,19 @@ impl EditorTab {
     pub fn tidy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = crate::settings::get(cx);
         let text = self.text(cx);
-        let next = document::tidy(
+        // `.editorconfig` の指定は、設定より優先する。
+        let mut next = document::tidy(
             &text,
-            settings.editor_trim_trailing_whitespace,
-            settings.editor_insert_final_newline,
+            self.rules
+                .trim
+                .unwrap_or(settings.editor_trim_trailing_whitespace),
+            self.rules
+                .final_newline
+                .unwrap_or(settings.editor_insert_final_newline),
         );
+        if let Some(end) = self.rules.end_of_line {
+            next = with_line_ends(&next, end);
+        }
         if next != text && !self.document.read_only {
             self.state.update(cx, |state, cx| {
                 let position = state.cursor_position();
@@ -221,9 +267,100 @@ impl EditorTab {
         }
     }
 
+    fn set_text(&mut self, next: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.update(cx, |state, cx| {
+            let position = state.cursor_position();
+            state.replace_all(next, window, cx);
+            state.set_cursor_position(position, window, cx);
+        });
+    }
+
+    /// 改行の種類を LF と CRLF で切り替える。
+    pub fn toggle_line_ends(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.document.read_only {
+            return;
+        }
+        let text = self.text(cx);
+        let end = if text.contains("\r\n") { "\n" } else { "\r\n" };
+        // 保存の時に `.editorconfig` で戻さない。
+        self.rules.end_of_line = None;
+        self.set_text(with_line_ends(&text, end), window, cx);
+        self.check(cx);
+    }
+
+    pub fn set_language(&mut self, language: &'static str, cx: &mut Context<Self>) {
+        self.language = language;
+        self.state
+            .update(cx, |state, cx| state.set_highlighter(language, cx));
+        cx.notify();
+    }
+
+    /// 選択している行を、下に複製する。
+    pub fn duplicate_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.document.read_only {
+            return;
+        }
+        let (text, range, position) = {
+            let state = self.state.read(cx);
+            (
+                state.value().to_string(),
+                state.selected_range(),
+                state.cursor_position(),
+            )
+        };
+        let (next, lines) = duplicate_lines(&text, range);
+        self.state.update(cx, |state, cx| {
+            state.replace_all(next, window, cx);
+            let moved = Position::new(position.line + lines, position.character);
+            state.set_cursor_position(moved, window, cx);
+        });
+        self.check(cx);
+    }
+
+    /// 選んだ場所に保存して、そのファイルのタブにする。
+    pub fn write_to(
+        &mut self,
+        root: &Path,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.rules = editorconfig::rules(root, path);
+        self.tidy(window, cx);
+        let text = self.text(cx);
+        let expected = match path.exists() {
+            true => Some(sdedit_core::files::read(root, path)?.revision),
+            false => None,
+        };
+        sdedit_core::files::write(root, path, &text, expected.as_deref())?;
+        self.discard();
+        self.document = Document::open(root, path)?.0;
+        self.error = None;
+        self.set_language(document::language(path, &text), cx);
+        self.check(cx);
+        Ok(())
+    }
+
+    /// ディスクの内容に戻す。読めなければ `false`。
+    pub fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Ok((document, content)) = Document::open(self.document.root(), &self.document.path)
+        else {
+            return false;
+        };
+        self.discard();
+        self.document = document;
+        self.error = None;
+        self.set_text(content, window, cx);
+        self.check(cx);
+        true
+    }
+
     /// 自動保存できる状態。競合と削除は、利用者が決める。
     pub fn can_auto_save(&self) -> bool {
-        self.dirty && self.document.stale.is_none() && !self.document.read_only
+        self.dirty
+            && self.document.stale.is_none()
+            && !self.document.read_only
+            && !self.document.untitled
     }
 
     pub fn save(&mut self, overwrite: bool, cx: &mut Context<Self>) -> Result<(), SaveError> {
@@ -249,7 +386,7 @@ impl EditorTab {
             line: position.line + 1,
             column: position.character + 1,
             newline: if text.contains("\r\n") { "CRLF" } else { "LF" },
-            language: document::language(&self.document.path, &text),
+            language: self.language,
         }
     }
 
@@ -264,6 +401,32 @@ impl EditorTab {
     }
 }
 
+fn with_line_ends(text: &str, end: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', end)
+}
+
+/// `range`（バイト位置）がかかる行を、下に複製する。戻り値は、本文と増えた行数。
+fn duplicate_lines(text: &str, range: std::ops::Range<usize>) -> (String, u32) {
+    let start = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
+    // 次の行の先頭で終わる選択は、その行を含めない。
+    let last = match range.end > range.start && text[..range.end].ends_with('\n') {
+        true => range.end - 1,
+        false => range.end,
+    };
+    let end = text[last..].find('\n').map_or(text.len(), |at| last + at);
+    let block = &text[start..end];
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let next = format!(
+        "{}{newline}{}{}",
+        text[..end].trim_end_matches('\r'),
+        block.trim_end_matches('\r'),
+        &text[text[..end].trim_end_matches('\r').len()..]
+    );
+    (next, block.matches('\n').count() as u32 + 1)
+}
+
 /// 列の指定は UTF-16 の位置（今の版と同じ）。エディタの部品は文字数で数える。
 fn characters(row: &str, utf16: u32) -> u32 {
     let mut seen = 0;
@@ -276,6 +439,7 @@ fn characters(row: &str, utf16: u32) -> u32 {
 }
 
 impl EventEmitter<PanelEvent> for EditorTab {}
+impl EventEmitter<EditorEvent> for EditorTab {}
 
 impl Focusable for EditorTab {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -316,7 +480,24 @@ impl Render for EditorTab {
                         .py_1()
                         .bg(rgb(theme::notice_bg()))
                         .text_color(rgb(theme::notice_fg()))
-                        .child(notice),
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(div().flex_1().child(notice))
+                                .when(self.document.stale == Some(Stale::Changed), |row| {
+                                    row.child(
+                                        div()
+                                            .id("compare")
+                                            .flex_none()
+                                            .underline()
+                                            .child(tr("Compare", "比較する"))
+                                            .on_click(cx.listener(|_, _, _, cx| {
+                                                cx.emit(EditorEvent::Compare)
+                                            })),
+                                    )
+                                }),
+                        ),
                 )
             })
             .child(
@@ -372,6 +553,14 @@ impl Panel for EditorTab {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn duplicates_the_lines_of_the_selection() {
+        let dup = |text, range| super::duplicate_lines(text, range);
+        assert_eq!(dup("a\nb\nc", 2..2), ("a\nb\nb\nc".into(), 1));
+        assert_eq!(dup("a\nb", 0..3), ("a\nb\na\nb".into(), 2));
+        assert_eq!(dup("a\r\nb\r\n", 0..3), ("a\r\na\r\nb\r\n".into(), 1));
+    }
+
     #[test]
     fn counts_characters_up_to_a_utf16_column() {
         assert_eq!(super::characters("abc", 2), 2);

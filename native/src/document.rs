@@ -38,6 +38,8 @@ pub struct Document {
     saved: String,
     pub read_only: bool,
     pub stale: Option<Stale>,
+    /// まだ場所を決めていないファイル。`path` は仮の名前。
+    pub untitled: bool,
 }
 
 impl Document {
@@ -52,6 +54,7 @@ impl Document {
             saved: file.content.clone(),
             read_only: file.read_only,
             stale: None,
+            untitled: false,
         };
         Ok((document, file.content))
     }
@@ -65,7 +68,22 @@ impl Document {
             saved: String::new(),
             read_only: false,
             stale: Some(Stale::Deleted),
+            untitled: false,
         }
+    }
+
+    /// 空の新しいファイル。
+    pub fn untitled(root: &Path, path: &Path) -> Self {
+        Self {
+            revision: String::new(),
+            stale: None,
+            untitled: true,
+            ..Self::deleted(root, path)
+        }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// 名前の変更と移動に追従する。
@@ -98,6 +116,9 @@ impl Document {
 
     /// ディスクの変更の通知を受けた時に呼ぶ。`text` は画面の内容。
     pub fn refresh(&mut self, text: &str) -> Update {
+        if self.untitled {
+            return Update::Unchanged;
+        }
         match files::read(&self.root, &self.path) {
             Ok(file) if file.revision == self.revision => {
                 self.stale = None;

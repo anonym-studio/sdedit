@@ -6663,11 +6663,13 @@ dependencies = [
  "gpui_platform",
  "libghostty-vt",
  "notify 8.2.2",
+ "regex",
  "sdedit-control",
  "sdedit-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "similar",
  "tempfile",
 ]
 

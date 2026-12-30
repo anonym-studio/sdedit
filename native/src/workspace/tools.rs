@@ -17,6 +17,7 @@ pub(super) const GIT: &str = "git";
 pub(super) const SETTINGS: &str = "settings";
 pub(super) const TERMINALS: &str = "terminals";
 pub(super) const AGENTS: &str = "agents";
+pub(super) const COMPARE: &str = "compare";
 
 impl Workspace {
     /// タブを開くか、開いていればそこに移る。
@@ -74,6 +75,7 @@ impl Workspace {
             SETTINGS => self.settings_tab = None,
             TERMINALS => self.terminal_list = None,
             AGENTS => self.agents = None,
+            COMPARE => self.compare = None,
             _ => {}
         }
         self.area_of(id, cx)

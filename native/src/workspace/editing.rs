@@ -1,6 +1,7 @@
 //! ファイルを開く、保存する、閉じる操作と、ディスクの変更の反映（ED1、FS1）。
 
 use super::*;
+use crate::editor::EditorEvent;
 use crate::i18n::tr;
 use crate::trf;
 
@@ -96,7 +97,7 @@ impl Workspace {
             .cloned()
     }
 
-    fn backups(&self) -> Option<Backups> {
+    pub(super) fn backups(&self) -> Option<Backups> {
         self.store.as_ref().map(|store| Backups::new(store.dir()))
     }
 
@@ -128,18 +129,54 @@ impl Workspace {
     ) -> Result<Entity<EditorTab>, String> {
         let root = self.folder.clone().ok_or("No folder")?;
         let backups = self.backups();
+        let root = if path.starts_with(&root) {
+            root
+        } else {
+            self.root_for(path)
+        };
         let tab = EditorTab::new(generate_session_id(), &root, path, backups, window, cx)?;
+        self.watch_editor(&tab, window, cx);
+        Ok(tab)
+    }
+
+    /// 作ったエディタを、エディタのあるペインに入れる。
+    pub(super) fn add_editor(
+        &mut self,
+        tab: Entity<EditorTab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.watch_editor(&tab, window, cx);
+        let (target, split) = self.editor_place(window, cx);
+        let id = PanelId::from(tab.entity_id());
+        let panel: Arc<dyn BasePanelView> = Arc::new(PanelHandle::new(tab));
+        self.insert(panel, id, target, split, window, cx);
+    }
+
+    fn watch_editor(
+        &mut self,
+        tab: &Entity<EditorTab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.subscribe_in(
+            tab,
+            window,
+            |workspace, tab, event, window, cx| match event {
+                EditorEvent::Compare => workspace.compare_with_disk(tab.clone(), window, cx),
+            },
+        )
+        .detach();
         // ステータスバーの行と列を更新する。
         let state = tab.read(cx).state.clone();
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
-        self.auto_save(&tab, window, cx);
+        self.auto_save(tab, window, cx);
         // タブの帯はドックが描くため、ドックにも描き直しを伝える。
-        cx.observe(&tab, |workspace, _, cx| {
+        cx.observe(tab, |workspace, _, cx| {
             workspace.area.update(cx, |_, cx| cx.notify())
         })
         .detach();
         self.editors.push(tab.clone());
-        Ok(tab)
     }
 
     /// Explorer の1回のクリックは仮開き、2回目で固定する。
@@ -495,13 +532,17 @@ impl Workspace {
     }
 
     /// 保存する。ディスクが変わっていれば、上書きを確認する。`then_close` は保存の後に閉じる。
-    fn save_editor(
+    pub(super) fn save_editor(
         &mut self,
         editor: Entity<EditorTab>,
         then_close: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if editor.read(cx).document.untitled {
+            self.save_as(editor, then_close, window, cx);
+            return;
+        }
         match editor.update(cx, |editor, cx| {
             editor.tidy(window, cx);
             editor.save(false, cx)
@@ -704,7 +745,7 @@ fn checked_name(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
-fn report(title: &str, detail: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+pub(super) fn report(title: &str, detail: &str, window: &mut Window, cx: &mut Context<Workspace>) {
     // 閉じるだけなので、答えは待たない。
     drop(window.prompt(
         PromptLevel::Warning,

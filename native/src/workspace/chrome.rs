@@ -9,7 +9,7 @@ use gpui::{Action, Image, ImageFormat, MouseButton, SharedString};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
-    menu::DropdownMenu as _,
+    menu::{DropdownMenu as _, PopupMenuItem},
     Icon, Sizable as _, TitleBar,
 };
 
@@ -247,6 +247,7 @@ impl Workspace {
         let editor = current
             .and_then(|panel| self.editor(panel))
             .map(|editor| editor.read(cx).summary(cx));
+        let tab = current.and_then(|panel| self.editor(panel));
         let settings = crate::settings::get(cx);
         let agent_usage = current
             .and_then(|panel| {
@@ -291,11 +292,62 @@ impl Workspace {
                     format!("Ln {}, Col {}", editor.line, editor.column).into(),
                 ))
                 .child(item("UTF-8".into()))
-                .child(item(editor.newline.into()))
-                .child(item(language_name(editor.language).into()))
+                .children(tab.map(|tab| {
+                    let (ends, language) = (tab.clone(), tab);
+                    let newline = editor.newline;
+                    controls()
+                        .gap_3()
+                        .child(div().id("line-ends").child(newline).on_click(
+                            move |_, window, cx| {
+                                ends.update(cx, |tab, cx| tab.toggle_line_ends(window, cx))
+                            },
+                        ))
+                        .child(
+                            Button::new("language")
+                                .ghost()
+                                .xsmall()
+                                .label(language_name(editor.language).to_owned())
+                                .dropdown_menu(move |mut menu, _, _| {
+                                    for id in LANGUAGES {
+                                        let tab = language.clone();
+                                        menu = menu.item(
+                                            PopupMenuItem::new(language_name(id)).on_click(
+                                                move |_, _, cx| {
+                                                    tab.update(cx, |tab, cx| {
+                                                        tab.set_language(id, cx)
+                                                    })
+                                                },
+                                            ),
+                                        );
+                                    }
+                                    menu
+                                }),
+                        )
+                }))
             })
     }
 }
+
+/// 選べる色分けの言語。
+const LANGUAGES: [&str; 17] = [
+    "text",
+    "rust",
+    "typescript",
+    "tsx",
+    "javascript",
+    "json",
+    "python",
+    "ruby",
+    "bash",
+    "markdown",
+    "html",
+    "css",
+    "yaml",
+    "toml",
+    "make",
+    "cmake",
+    "sql",
+];
 
 /// 色分けの言語の、表示する名前。
 fn language_name(id: &str) -> &str {
@@ -316,6 +368,7 @@ fn language_name(id: &str) -> &str {
         "toml" => "TOML",
         "make" => "Makefile",
         "cmake" => "CMake",
+        "sql" => "SQL",
         other => other,
     }
 }

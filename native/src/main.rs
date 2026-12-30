@@ -7,11 +7,13 @@ mod app;
 mod assets;
 mod backup;
 mod color;
+mod compare_view;
 mod control;
 mod diff;
 mod diff_view;
 mod document;
 mod editor;
+mod editorconfig;
 mod explorer;
 mod git_panel;
 mod git_view;
@@ -40,12 +42,13 @@ use sdedit_core::{
 
 use crate::terminal::{Copy, Find, Paste, SelectAll};
 use crate::workspace::{
-    CloseGroup, CloseTab, CloseWindow, MoveDown, MoveLeft, MoveRight, MoveToNextGroup, MoveUp,
-    NavigateBack, NavigateForward, NewGroup, NewTerminal, NewWindow, NextGroup, NextNotification,
-    NextPane, NextTab, OpenFolder, OpenSettings, PreviousGroup, PreviousPane, PreviousTab,
-    QuickOpenFile, Quit, RenameGroup, RenameTerminal, ReopenClosed, Save, SearchFolder, ShowAgents,
-    ShowExplorer, ShowGit, ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter,
-    TogglePin, ToggleSidebar,
+    CloseGroup, CloseTab, CloseWindow, DuplicateLine, GoToLine, MoveDown, MoveLeft, MoveRight,
+    MoveToNextGroup, MoveUp, NavigateBack, NavigateForward, NewFile, NewGroup, NewTerminal,
+    NewWindow, NextGroup, NextNotification, NextPane, NextTab, OpenFolder, OpenSettings,
+    PreviousGroup, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameGroup, RenameTerminal,
+    ReopenClosed, Save, SaveAll, SaveAs, SearchFolder, ShowAgents, ShowExplorer, ShowGit,
+    ShowTerminals, SplitDown, SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin,
+    ToggleSidebar,
 };
 
 fn main() {
@@ -79,6 +82,11 @@ fn main() {
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("cmd-,", OpenSettings, None),
             KeyBinding::new("cmd-s", Save, None),
+            KeyBinding::new("cmd-n", NewFile, None),
+            KeyBinding::new("cmd-shift-s", SaveAs, None),
+            KeyBinding::new("cmd-alt-s", SaveAll, None),
+            KeyBinding::new("ctrl-g", GoToLine, Some("FileEditor")),
+            KeyBinding::new("cmd-shift-d", DuplicateLine, Some("FileEditor")),
             KeyBinding::new("cmd-w", CloseTab, None),
             KeyBinding::new("cmd-shift-w", CloseWindow, None),
             KeyBinding::new("cmd-shift-n", NewWindow, None),
@@ -166,6 +174,11 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action(tr("Close Window", "ウィンドウを閉じる"), CloseWindow),
                 MenuItem::action(tr("Quick Open…", "ファイル名で開く…"), QuickOpenFile),
                 MenuItem::action(tr("Save", "保存"), Save),
+                MenuItem::action(tr("Save As…", "名前を付けて保存…"), SaveAs),
+                MenuItem::action(tr("Save All", "すべて保存"), SaveAll),
+                MenuItem::action(tr("New File", "新しいファイル"), NewFile),
+                MenuItem::action(tr("Go to Line…", "行へ移動…"), GoToLine),
+                MenuItem::action(tr("Duplicate Line", "行を複製"), DuplicateLine),
                 MenuItem::action(
                     tr("Reopen Closed Tab", "閉じたタブを開き直す"),
                     ReopenClosed,

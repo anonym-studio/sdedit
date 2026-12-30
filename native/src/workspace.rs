@@ -33,6 +33,7 @@ use sdedit_core::{
 
 use crate::agents_view::{AgentsEvent, AgentsView};
 use crate::color::Color;
+use crate::compare_view::CompareView;
 use crate::control::{Command, Handler};
 use crate::diff_view::DiffView;
 use crate::editor::EditorTab;
@@ -54,6 +55,7 @@ use tab_groups::TabGroup;
 
 mod chrome;
 mod editing;
+mod editor_actions;
 mod searching;
 mod source_control;
 mod tab_groups;
@@ -73,6 +75,11 @@ actions!(
         ShowTerminals,
         ShowAgents,
         NewGroup,
+        NewFile,
+        SaveAs,
+        SaveAll,
+        DuplicateLine,
+        GoToLine,
         NextGroup,
         PreviousGroup,
         MoveToNextGroup,
@@ -329,6 +336,8 @@ pub struct Workspace {
     /// 開いている道具のタブ。
     tools: Vec<tools::Tool>,
     agents: Option<Entity<AgentsView>>,
+    compare: Option<Entity<CompareView>>,
+    line_prompt: Option<Entity<InputState>>,
     history: History,
     /// このウィンドウの位置と大きさ。終了時に記録する。
     pub bounds: Bounds<Pixels>,
@@ -468,6 +477,8 @@ impl Workspace {
             tools: Vec::new(),
             quit_confirmed: false,
             agents: None,
+            compare: None,
+            line_prompt: None,
             history: History::default(),
             bounds: window.bounds(),
             usage,
@@ -1514,6 +1525,17 @@ impl Render for Workspace {
                 cx.listener(|this, _: &ReopenClosed, window, cx| this.reopen_closed(window, cx)),
             )
             .on_action(cx.listener(|this, _: &TogglePin, window, cx| this.toggle_pin(window, cx)))
+            .on_action(cx.listener(|this, _: &NewFile, window, cx| this.new_file(window, cx)))
+            .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
+            .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
+                if let Some(editor) = this.current_editor(window, cx) {
+                    this.save_as(editor, false, window, cx);
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &DuplicateLine, window, cx| this.duplicate_line(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.ask_line(window, cx)))
             .on_action(cx.listener(|this, _: &NewGroup, window, cx| this.add_group(window, cx)))
             .on_action(
                 cx.listener(|this, _: &NextGroup, window, cx| this.step_group(true, window, cx)),
@@ -1618,6 +1640,7 @@ impl Render for Workspace {
         let status = crate::settings::get(cx)
             .show_status_bar
             .then(|| self.status_bar(window, cx));
+        let line_prompt = self.line_prompt.clone();
         base.flex()
             .flex_col()
             .relative()
@@ -1654,6 +1677,27 @@ impl Render for Workspace {
                     ),
             )
             .children(status)
+            .when_some(line_prompt, |base, input| {
+                base.child(
+                    div()
+                        .absolute()
+                        .top(px(80.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .w(px(240.))
+                                .p_1()
+                                .rounded(px(5.))
+                                .border_1()
+                                .border_color(rgb(theme::line()))
+                                .bg(rgb(theme::raised()))
+                                .child(Input::new(&input)),
+                        ),
+                )
+            })
             .when_some(quick_open, |base, panel| {
                 base.child(
                     div()
@@ -1685,6 +1729,7 @@ impl Render for Workspace {
 mod tests {
     use super::*;
     use crate::backup::Backups;
+    use crate::compare_view::CompareEvent;
     use crate::diff::Kind;
     use crate::document::Stale;
     use crate::explorer::Ask;
@@ -3106,6 +3151,64 @@ mod tests {
         });
         cx.run_until_parked();
         assert!(root.join("dest/a.txt").is_file() && root.join("dest/b.txt").is_file());
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn saves_untitled_files_and_resolves_conflicts_by_comparing(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::write(
+            root.join(".editorconfig"),
+            "[*]\nend_of_line=crlf\ninsert_final_newline=true\n",
+        )
+        .unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(NewFile);
+        cx.run_until_parked();
+        cx.simulate_input("one");
+        cx.run_until_parked();
+        cx.dispatch_action(Save);
+        cx.run_until_parked();
+        cx.simulate_new_path_selection(|dir| Some(dir.join("new.txt")));
+        cx.run_until_parked();
+        let path = root.join("new.txt");
+        // `.editorconfig` の改行で保存し、そのファイルのタブになる。
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "one\r\n");
+        let editor = workspace.read_with(cx, |w, _| w.editors[0].clone());
+        assert_eq!(
+            editor.read_with(cx, |e, _| (e.name(), e.dirty)),
+            ("new.txt".into(), false)
+        );
+
+        cx.simulate_input("mine");
+        std::fs::write(&path, "theirs").unwrap();
+        workspace.update_in(cx, |w, window, cx| {
+            w.files_changed(std::slice::from_ref(&path), false, window, cx);
+            w.compare_with_disk(editor.clone(), window, cx);
+        });
+        cx.run_until_parked();
+        let view = workspace.read_with(cx, |w, _| w.compare.clone().unwrap());
+        view.update(cx, |_, cx| cx.emit(CompareEvent::UseDisk(path.clone())));
+        cx.run_until_parked();
+        assert_eq!(
+            editor.read_with(cx, |e, cx| (e.text(cx), e.dirty)),
+            ("theirs".into(), false)
+        );
+        assert!(workspace.read_with(cx, |w, _| w.compare.is_none()));
+
+        // フォルダーの外のファイルも開ける。
+        let outside = tempfile::tempdir().unwrap();
+        let file = canonicalize(outside.path()).unwrap().join("o.txt");
+        std::fs::write(&file, "out").unwrap();
+        workspace.update_in(cx, |w, window, cx| w.open_file(&file, None, window, cx));
+        cx.run_until_parked();
+        assert_eq!(workspace.read_with(cx, |w, _| w.editors.len()), 2);
         pty.kill_all();
     }
 }
