@@ -1,6 +1,8 @@
 //! ウィンドウの中身。端末をドックに並べ、分割、タブ、最大化、フォーカスの移動を扱う（LY1）。
 
+use crate::i18n::tr;
 use crate::theme;
+use crate::trf;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -173,7 +175,8 @@ impl TerminalTab {
 
     fn details(&self) -> String {
         let mut parts = vec![
-            format!(
+            trf!(
+                "{} ({})",
                 "{}（{}）",
                 self.activity.state.label(),
                 self.activity.reason
@@ -182,7 +185,7 @@ impl TerminalTab {
         ];
         if !self.ports.is_empty() {
             let ports: Vec<_> = self.ports.iter().map(u16::to_string).collect();
-            parts.push(format!("ポート {}", ports.join(", ")));
+            parts.push(trf!("Ports {}", "ポート {}", ports.join(", ")));
         }
         parts.join("  ")
     }
@@ -411,6 +414,7 @@ impl Workspace {
         let settings = crate::settings::get(cx);
         self.control.set_enabled(settings.terminal_control_enabled);
         crate::theme::apply(&settings, Some(window), cx);
+        crate::set_menus(cx);
         for tab in self.tabs.clone() {
             let view = tab.read(cx).view.clone();
             view.update(cx, |view, cx| view.apply(&settings, cx));
@@ -1061,9 +1065,9 @@ impl Workspace {
         }
         let answer = window.prompt(
             PromptLevel::Warning,
-            i18n::confirm_terminal_close(true),
+            i18n::confirm_terminal_close(!crate::i18n::english()),
             None,
-            &["閉じる", "キャンセル"],
+            &[tr("Close", "閉じる"), tr("Cancel", "キャンセル")],
             cx,
         );
         cx.spawn_in(window, async move |workspace, cx| {
@@ -1182,13 +1186,19 @@ impl Render for Workspace {
         } else {
             let (heading, hint) = if self.folder.is_some() {
                 (
-                    "ファイルまたは端末を開きます",
-                    "Explorer からファイルを開くか、上の「ターミナル」を押します。",
+                    tr("Open a file or a terminal", "ファイルまたは端末を開きます"),
+                    tr(
+                        "Open a file from the Explorer, or press Terminal above.",
+                        "Explorer からファイルを開くか、上の「ターミナル」を押します。",
+                    ),
                 )
             } else {
                 (
-                    "ワークスペースを開く",
-                    "フォルダーを引数に指定して起動してください。",
+                    tr("Open a workspace", "ワークスペースを開く"),
+                    tr(
+                        "Start the app with a folder as its argument.",
+                        "フォルダーを引数に指定して起動してください。",
+                    ),
                 )
             };
             main.flex()

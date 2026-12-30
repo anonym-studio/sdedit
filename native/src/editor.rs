@@ -1,6 +1,8 @@
 //! エディタのタブ（ED1）。
 
+use crate::i18n::tr;
 use crate::theme;
+use crate::trf;
 use std::path::Path;
 
 use gpui::prelude::*;
@@ -137,7 +139,10 @@ impl EditorTab {
         match backups.save(&draft) {
             Ok(()) => self.pending = false,
             Err(error) => {
-                self.error = Some(format!("未保存の内容を退避できません: {error}"));
+                self.error = Some(trf!(
+                    "Cannot back up unsaved changes: {error}",
+                    "未保存の内容を退避できません: {error}"
+                ));
                 cx.notify();
             }
         }
@@ -218,7 +223,9 @@ impl EditorTab {
         let text = self.text(cx);
         let result = self.document.save(&text, overwrite);
         self.error = match &result {
-            Err(SaveError::Failed(error)) => Some(format!("保存できません: {error}")),
+            Err(SaveError::Failed(error)) => {
+                Some(trf!("Cannot save: {error}", "保存できません: {error}"))
+            }
             _ => None,
         };
         self.check(cx);
@@ -274,12 +281,20 @@ impl Render for EditorTab {
         let settings = crate::settings::get(cx);
         let family = settings.editor_font_family.clone();
         let notice = self.error.clone().or_else(|| match self.document.stale {
-            Some(Stale::Changed) => {
-                Some("ディスクの内容が変わりました。保存すると、上書きの確認が出ます。".into())
-            }
-            Some(Stale::Deleted) => {
-                Some("ファイルが削除されました。保存すると、作り直します。".into())
-            }
+            Some(Stale::Changed) => Some(
+                tr(
+                    "The file changed on disk. Saving asks before overwriting.",
+                    "ディスクの内容が変わりました。保存すると、上書きの確認が出ます。",
+                )
+                .into(),
+            ),
+            Some(Stale::Deleted) => Some(
+                tr(
+                    "The file was deleted. Saving creates it again.",
+                    "ファイルが削除されました。保存すると、作り直します。",
+                )
+                .into(),
+            ),
             None => None,
         });
         div()
@@ -335,7 +350,7 @@ impl Panel for EditorTab {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let mut title = self.name();
         if self.document.read_only {
-            title.push_str("（読み取り専用）");
+            title.push_str(tr(" (read-only)", "（読み取り専用）"));
         }
         if self.dirty {
             title.push_str(" ●");

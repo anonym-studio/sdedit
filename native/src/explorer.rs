@@ -1,5 +1,6 @@
 //! フォルダーの一覧（FS1）。開いたフォルダーの中身だけを読む。
 
+use crate::i18n::tr;
 use crate::theme;
 use std::{
     collections::BTreeSet,
@@ -231,7 +232,7 @@ impl Explorer {
         let paste = {
             let dir = dir.clone();
             item(
-                "貼り付け",
+                tr("Paste", "貼り付け"),
                 Box::new(move |explorer, _, cx| explorer.paste(dir.clone(), cx)),
             )
         };
@@ -251,30 +252,36 @@ impl Explorer {
         let reveal = {
             let path = path.clone();
             item(
-                "Finder で表示",
+                tr("Reveal in Finder", "Finder で表示"),
                 Box::new(move |_, _, cx| cx.reveal_path(&path)),
             )
         };
-        menu.item(ask("新しいファイル…", Ask::NewFile(dir.clone())))
-            .item(ask("新しいフォルダー…", Ask::NewFolder(dir.clone())))
-            .separator()
-            .item(ask("名前を変更…", Ask::Rename(path.clone())))
-            .item(act("複製", FileOp::Duplicate))
-            .item(act("ごみ箱に移動…", FileOp::Trash))
-            .separator()
-            .item(hold("切り取り", true))
-            .item(hold("コピー", false))
-            .item(paste.disabled(!pasteable))
-            .separator()
-            .item(copy_path(
-                "パスをコピー",
-                path.to_string_lossy().into_owned(),
-            ))
-            .item(copy_path(
-                "相対パスをコピー",
-                relative.to_string_lossy().into_owned(),
-            ))
-            .item(reveal)
+        menu.item(ask(
+            tr("New File…", "新しいファイル…"),
+            Ask::NewFile(dir.clone()),
+        ))
+        .item(ask(
+            tr("New Folder…", "新しいフォルダー…"),
+            Ask::NewFolder(dir.clone()),
+        ))
+        .separator()
+        .item(ask(tr("Rename…", "名前を変更…"), Ask::Rename(path.clone())))
+        .item(act(tr("Duplicate", "複製"), FileOp::Duplicate))
+        .item(act(tr("Move to Trash…", "ごみ箱に移動…"), FileOp::Trash))
+        .separator()
+        .item(hold(tr("Cut", "切り取り"), true))
+        .item(hold(tr("Copy", "コピー"), false))
+        .item(paste.disabled(!pasteable))
+        .separator()
+        .item(copy_path(
+            tr("Copy Path", "パスをコピー"),
+            path.to_string_lossy().into_owned(),
+        ))
+        .item(copy_path(
+            tr("Copy Relative Path", "相対パスをコピー"),
+            relative.to_string_lossy().into_owned(),
+        ))
+        .item(reveal)
     }
 
     fn paste(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
@@ -338,9 +345,18 @@ impl Render for Explorer {
         };
         let prompt = self.prompt.as_ref().map(|prompt| {
             let title = match prompt.ask {
-                Ask::NewFile(_) => "新しいファイル（Return で作成、Esc で取り消し）",
-                Ask::NewFolder(_) => "新しいフォルダー（Return で作成、Esc で取り消し）",
-                Ask::Rename(_) => "名前を変更（Return で保存、Esc で取り消し）",
+                Ask::NewFile(_) => tr(
+                    "New file (Return to create, Esc to cancel)",
+                    "新しいファイル（Return で作成、Esc で取り消し）",
+                ),
+                Ask::NewFolder(_) => tr(
+                    "New folder (Return to create, Esc to cancel)",
+                    "新しいフォルダー（Return で作成、Esc で取り消し）",
+                ),
+                Ask::Rename(_) => tr(
+                    "Rename (Return to save, Esc to cancel)",
+                    "名前を変更（Return で保存、Esc で取り消し）",
+                ),
             };
             div()
                 .px_2()
@@ -377,7 +393,7 @@ impl Render for Explorer {
                             .text_size(px(10.5))
                             .font_weight(gpui::FontWeight::BOLD)
                             .text_color(rgb(theme::muted()))
-                            .child("エクスプローラー")
+                            .child(tr("EXPLORER", "エクスプローラー"))
                             .on_click(cx.listener(|explorer, _, _, cx| {
                                 explorer
                                     .tree

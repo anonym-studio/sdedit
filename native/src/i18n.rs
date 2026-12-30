@@ -20,3 +20,15 @@ pub fn tr(en: &'static str, ja: &'static str) -> &'static str {
         ja
     }
 }
+
+/// 埋め込みのある文言。引数は `format!` と同じ。
+#[macro_export]
+macro_rules! trf {
+    ($en:literal, $ja:literal $(, $argument:expr)* $(,)?) => {
+        if $crate::i18n::english() {
+            format!($en $(, $argument)*)
+        } else {
+            format!($ja $(, $argument)*)
+        }
+    };
+}

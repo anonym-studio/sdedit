@@ -1,6 +1,7 @@
 //! 端末の状態の判定（AG-01、AG-02、AG-15）。今の版の `terminalStatus.ts` と同じ規則。
 //! 時刻はミリ秒。
 
+use crate::i18n::tr;
 use sdedit_core::pty_manager::Foreground;
 
 /// シェルがこの時間だけ前面にいれば「待機」にする。
@@ -42,11 +43,11 @@ impl State {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Idle => "待機",
-            Self::Running => "実行中",
-            Self::Waiting => "入力待ち",
-            Self::Completed => "完了",
-            Self::Error => "異常",
+            Self::Idle => tr("Idle", "待機"),
+            Self::Running => tr("Running", "実行中"),
+            Self::Waiting => tr("Waiting", "入力待ち"),
+            Self::Completed => tr("Completed", "完了"),
+            Self::Error => tr("Error", "異常"),
         }
     }
 }

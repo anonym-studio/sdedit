@@ -1,6 +1,8 @@
 //! ファイルを開く、保存する、閉じる操作と、ディスクの変更の反映（ED1、FS1）。
 
 use super::*;
+use crate::i18n::tr;
+use crate::trf;
 
 use std::path::Path;
 
@@ -165,7 +167,12 @@ impl Workspace {
                 let tab = match self.create_editor(&path, window, cx) {
                     Ok(tab) => tab,
                     Err(error) => {
-                        report("ファイルを開けません", &error, window, cx);
+                        report(
+                            tr("Cannot open the file", "ファイルを開けません"),
+                            &error,
+                            window,
+                            cx,
+                        );
                         return;
                     }
                 };
@@ -236,7 +243,12 @@ impl Workspace {
                     });
                 }
             }
-            Err(error) => report("操作できません", &error, window, cx),
+            Err(error) => report(
+                tr("Cannot complete the operation", "操作できません"),
+                &error,
+                window,
+                cx,
+            ),
         }
     }
 
@@ -269,12 +281,18 @@ impl Workspace {
             .editors_under(&path, cx)
             .iter()
             .any(|tab| tab.read(cx).dirty);
-        let detail = unsaved.then_some("未保存の変更があるファイルは、開いたまま残ります。");
+        let detail = unsaved.then_some(tr(
+            "Files with unsaved changes stay open.",
+            "未保存の変更があるファイルは、開いたまま残ります。",
+        ));
         let answer = window.prompt(
             PromptLevel::Warning,
-            &format!("「{name}」をごみ箱に移動しますか"),
+            &trf!(
+                "Move \"{name}\" to the Trash?",
+                "「{name}」をごみ箱に移動しますか"
+            ),
             detail,
-            &["移動する", "キャンセル"],
+            &[tr("Move", "移動する"), tr("Cancel", "キャンセル")],
             cx,
         );
         cx.spawn_in(window, async move |workspace, cx| {
@@ -294,7 +312,12 @@ impl Workspace {
         };
         let open = self.editors_under(path, cx);
         if let Err(error) = (self.trash)(&root, path) {
-            report("ごみ箱に移動できません", &error, window, cx);
+            report(
+                tr("Cannot move to the Trash", "ごみ箱に移動できません"),
+                &error,
+                window,
+                cx,
+            );
             return;
         }
         for editor in open {
@@ -370,9 +393,12 @@ impl Workspace {
             Err(SaveError::Conflict) => {
                 let answer = window.prompt(
                     PromptLevel::Warning,
-                    "ディスクの内容が変わっています",
-                    Some("上書きすると、ほかで加えた変更は失われます。"),
-                    &["上書きする", "キャンセル"],
+                    tr("The file changed on disk", "ディスクの内容が変わっています"),
+                    Some(tr(
+                        "Overwriting discards the changes made elsewhere.",
+                        "上書きすると、ほかで加えた変更は失われます。",
+                    )),
+                    &[tr("Overwrite", "上書きする"), tr("Cancel", "キャンセル")],
                     cx,
                 );
                 cx.spawn_in(window, async move |workspace, cx| {
@@ -401,12 +427,20 @@ impl Workspace {
             self.remove_editor(editor, window, cx);
             return;
         }
-        let message = format!("{} の変更を保存しますか", editor.read(cx).name());
+        let message = trf!(
+            "Save changes to {}?",
+            "{} の変更を保存しますか",
+            editor.read(cx).name()
+        );
         let answer = window.prompt(
             PromptLevel::Warning,
             &message,
             None,
-            &["保存する", "破棄する", "キャンセル"],
+            &[
+                tr("Save", "保存する"),
+                tr("Discard", "破棄する"),
+                tr("Cancel", "キャンセル"),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |workspace, cx| {
@@ -460,9 +494,13 @@ impl Workspace {
         let names: Vec<_> = unsaved.iter().map(|tab| tab.read(cx).name()).collect();
         let answer = window.prompt(
             PromptLevel::Warning,
-            "未保存の変更があります",
+            tr("You have unsaved changes", "未保存の変更があります"),
             Some(&names.join("\n")),
-            &["すべて保存して終了", "破棄して終了", "キャンセル"],
+            &[
+                tr("Save All and Quit", "すべて保存して終了"),
+                tr("Discard and Quit", "破棄して終了"),
+                tr("Cancel", "キャンセル"),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |workspace, cx| {
@@ -498,12 +536,22 @@ impl Workspace {
 /// 名前だけを受け付ける。ほかのフォルダーへの移動は、切り取りと貼り付けで行う。
 fn checked_name(name: &str) -> Result<&str, String> {
     if name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
-        return Err("名前に使えない文字が含まれています。".into());
+        return Err(tr(
+            "The name contains characters that cannot be used.",
+            "名前に使えない文字が含まれています。",
+        )
+        .into());
     }
     Ok(name)
 }
 
 fn report(title: &str, detail: &str, window: &mut Window, cx: &mut Context<Workspace>) {
     // 閉じるだけなので、答えは待たない。
-    drop(window.prompt(PromptLevel::Warning, title, Some(detail), &["閉じる"], cx));
+    drop(window.prompt(
+        PromptLevel::Warning,
+        title,
+        Some(detail),
+        &[tr("Close", "閉じる")],
+        cx,
+    ));
 }

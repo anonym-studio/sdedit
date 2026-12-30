@@ -1,6 +1,8 @@
 //! 端末1つ分の表示と入力。
 
+use crate::i18n::tr;
 use crate::theme;
+use crate::trf;
 use std::{
     ops::Range,
     path::{Path, PathBuf},
@@ -471,34 +473,34 @@ impl TerminalView {
                     cx.notify();
                 }))
                 .child(
-                    item("コピー  ⌘C", selected)
+                    item(tr("Copy  ⌘C", "コピー  ⌘C"), selected)
                         .on_click(cx.listener(|view, _, window, cx| view.copy(&Copy, window, cx))),
                 )
                 .child(
-                    item("貼り付け  ⌘V", true).on_click(
+                    item(tr("Paste  ⌘V", "貼り付け  ⌘V"), true).on_click(
                         cx.listener(|view, _, window, cx| view.paste(&Paste, window, cx)),
                     ),
                 )
-                .child(item("すべて選択  ⌘A", true).on_click(
+                .child(item(tr("Select All  ⌘A", "すべて選択  ⌘A"), true).on_click(
                     cx.listener(|view, _, window, cx| view.select_all(&SelectAll, window, cx)),
                 ))
                 .child(div().my_1().h(px(1.)).bg(rgb(theme::line())))
                 .child(
-                    item("右に分割", true).on_click(cx.listener(|view, _, window, cx| {
-                        view.dispatch(Box::new(SplitRight), window, cx)
-                    })),
+                    item(tr("Split Right", "右に分割"), true).on_click(cx.listener(
+                        |view, _, window, cx| view.dispatch(Box::new(SplitRight), window, cx),
+                    )),
                 )
                 .child(
-                    item("下に分割", true).on_click(cx.listener(|view, _, window, cx| {
-                        view.dispatch(Box::new(SplitDown), window, cx)
-                    })),
+                    item(tr("Split Down", "下に分割"), true).on_click(cx.listener(
+                        |view, _, window, cx| view.dispatch(Box::new(SplitDown), window, cx),
+                    )),
                 )
                 .child(
                     item(
                         if self.allow_enter {
-                            "Enter 送信を禁止"
+                            tr("Disallow Enter Sending", "Enter 送信を禁止")
                         } else {
-                            "Enter 送信を許可"
+                            tr("Allow Enter Sending", "Enter 送信を許可")
                         },
                         !self.exited,
                     )
@@ -508,24 +510,30 @@ impl TerminalView {
                 )
                 .child(div().my_1().h(px(1.)).bg(rgb(theme::line())))
                 .child(
-                    item("名前を変更…", true).on_click(cx.listener(|view, _, window, cx| {
-                        view.dispatch(Box::new(RenameTerminal), window, cx)
-                    })),
+                    item(tr("Rename…", "名前を変更…"), true).on_click(cx.listener(
+                        |view, _, window, cx| view.dispatch(Box::new(RenameTerminal), window, cx),
+                    )),
                 )
                 .child(self.color_row(cx))
                 .child(
-                    item("端末 ID をコピー", true).on_click(
+                    item(tr("Copy Terminal ID", "端末 ID をコピー"), true).on_click(
                         cx.listener(|view, _, _, cx| view.copy_value(view.id.clone(), cx)),
                     ),
                 )
-                .child(item("作業ディレクトリをコピー", true).on_click(cx.listener(
-                    |view, _, _, cx| view.copy_value(view.cwd.to_string_lossy().into_owned(), cx),
-                )))
+                .child(
+                    item(
+                        tr("Copy Working Directory", "作業ディレクトリをコピー"),
+                        true,
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.copy_value(view.cwd.to_string_lossy().into_owned(), cx)
+                    })),
+                )
                 .child(div().my_1().h(px(1.)).bg(rgb(theme::line())))
                 .child(
-                    item("端末を閉じる", true).on_click(cx.listener(|view, _, window, cx| {
-                        view.dispatch(Box::new(CloseTab), window, cx)
-                    })),
+                    item(tr("Close Terminal", "端末を閉じる"), true).on_click(cx.listener(
+                        |view, _, window, cx| view.dispatch(Box::new(CloseTab), window, cx),
+                    )),
                 ),
         )
     }
@@ -555,14 +563,22 @@ impl TerminalView {
     fn header(&self) -> String {
         let mut parts = vec![self.details.clone()];
         if let Some(find) = &self.find {
-            parts = vec![format!("検索: {}▏ {}", find.query, find.status)];
+            parts = vec![trf!(
+                "Find: {}▏ {}",
+                "検索: {}▏ {}",
+                find.query,
+                find.status
+            )];
         }
         if let Some(name) = &self.rename {
-            parts = vec![format!("名前: {name}▏ Return で保存、Esc で取り消し")];
+            parts = vec![trf!(
+                "Name: {name}▏ Return to save, Esc to cancel",
+                "名前: {name}▏ Return で保存、Esc で取り消し"
+            )];
         }
         // 表示の文字と行き先が違うリンクもあるため、開く前に行き先を出す。
         if let Some((_, link)) = self.hovered_link() {
-            parts = vec![format!("⌘クリックで開く: {}", link.url)];
+            parts = vec![trf!("⌘-click to open: {}", "⌘クリックで開く: {}", link.url)];
         }
         if self.exited {
             parts.push("(exited)".into());

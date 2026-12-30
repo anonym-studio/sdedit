@@ -25,6 +25,7 @@ mod terminal;
 mod theme;
 mod workspace;
 
+use crate::i18n::tr;
 use gpui::{
     px, App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
     WindowOptions,
@@ -85,54 +86,7 @@ fn main() {
             async {}
         })
         .detach();
-        let menu = |name: &'static str, items| Menu {
-            name: name.into(),
-            items,
-            disabled: false,
-        };
-        cx.set_menus(vec![
-            menu(
-                "sdedit",
-                vec![
-                    MenuItem::action("Settings…", OpenSettings),
-                    MenuItem::separator(),
-                    MenuItem::action("Quit sdedit", Quit),
-                ],
-            ),
-            menu(
-                "ファイル",
-                vec![
-                    MenuItem::action("ファイル名で開く…", QuickOpenFile),
-                    MenuItem::action("保存", Save),
-                ],
-            ),
-            menu(
-                "ターミナル",
-                vec![
-                    MenuItem::action("新しい端末", NewTerminal),
-                    MenuItem::action("左に分割", SplitLeft),
-                    MenuItem::action("右に分割", SplitRight),
-                    MenuItem::action("上に分割", SplitUp),
-                    MenuItem::action("下に分割", SplitDown),
-                    MenuItem::separator(),
-                    MenuItem::action("名前を変更…", RenameTerminal),
-                    MenuItem::action("次の通知へ移動", NextNotification),
-                    MenuItem::separator(),
-                    MenuItem::action("Enter 送信の許可を切り替え", ToggleEnter),
-                    MenuItem::action("タブを閉じる", CloseTab),
-                ],
-            ),
-            menu(
-                "表示",
-                vec![
-                    MenuItem::action("Explorer", ShowExplorer),
-                    MenuItem::action("フォルダー内を検索", SearchFolder),
-                    MenuItem::action("Git の変更", ShowGit),
-                    MenuItem::action("サイドバーの表示を切り替え", ToggleSidebar),
-                    MenuItem::action("ペインを最大化・復元", ToggleZoom),
-                ],
-            ),
-        ]);
+        set_menus(cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
 
         let options = WindowOptions {
@@ -158,4 +112,68 @@ fn main() {
         .detach();
         cx.activate(true);
     });
+}
+
+/// 表示言語を変えた時にも呼ぶ。
+pub fn set_menus(cx: &mut App) {
+    let menu = |name: &'static str, items| Menu {
+        name: name.into(),
+        items,
+        disabled: false,
+    };
+    cx.set_menus(vec![
+        menu(
+            "sdedit",
+            vec![
+                MenuItem::action(tr("Settings…", "設定…"), OpenSettings),
+                MenuItem::separator(),
+                MenuItem::action(tr("Quit sdedit", "sdedit を終了"), Quit),
+            ],
+        ),
+        menu(
+            tr("File", "ファイル"),
+            vec![
+                MenuItem::action(tr("Quick Open…", "ファイル名で開く…"), QuickOpenFile),
+                MenuItem::action(tr("Save", "保存"), Save),
+            ],
+        ),
+        menu(
+            tr("Terminal", "ターミナル"),
+            vec![
+                MenuItem::action(tr("New Terminal", "新しい端末"), NewTerminal),
+                MenuItem::action(tr("Split Left", "左に分割"), SplitLeft),
+                MenuItem::action(tr("Split Right", "右に分割"), SplitRight),
+                MenuItem::action(tr("Split Up", "上に分割"), SplitUp),
+                MenuItem::action(tr("Split Down", "下に分割"), SplitDown),
+                MenuItem::separator(),
+                MenuItem::action(tr("Rename…", "名前を変更…"), RenameTerminal),
+                MenuItem::action(
+                    tr("Go to Next Notification", "次の通知へ移動"),
+                    NextNotification,
+                ),
+                MenuItem::separator(),
+                MenuItem::action(
+                    tr("Toggle Enter Sending", "Enter 送信の許可を切り替え"),
+                    ToggleEnter,
+                ),
+                MenuItem::action(tr("Close Tab", "タブを閉じる"), CloseTab),
+            ],
+        ),
+        menu(
+            tr("View", "表示"),
+            vec![
+                MenuItem::action("Explorer", ShowExplorer),
+                MenuItem::action(tr("Search in Folder", "フォルダー内を検索"), SearchFolder),
+                MenuItem::action(tr("Git Changes", "Git の変更"), ShowGit),
+                MenuItem::action(
+                    tr("Toggle Sidebar", "サイドバーの表示を切り替え"),
+                    ToggleSidebar,
+                ),
+                MenuItem::action(
+                    tr("Maximize or Restore Pane", "ペインを最大化・復元"),
+                    ToggleZoom,
+                ),
+            ],
+        ),
+    ]);
 }

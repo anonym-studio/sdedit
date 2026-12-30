@@ -1,5 +1,6 @@
 //! 端末の検索。libghostty の検索を使い、見つけた場所を選択して示す。
 
+use crate::i18n::tr;
 use libghostty_vt::{error::Result, search::Search, Terminal};
 
 use super::select;
@@ -51,7 +52,7 @@ impl Find {
                 terminal.set_selection(Some(found.selection()?))?;
                 format!("{}/{total}", index + 1)
             }
-            None => "0件".into(),
+            None => tr("No matches", "0件").into(),
         };
         Ok(())
     }

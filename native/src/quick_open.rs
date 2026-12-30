@@ -1,5 +1,6 @@
 //! ファイル名で開くパネル（FS1）。`path:行:列` で位置も指定できる。
 
+use crate::i18n::tr;
 use crate::theme;
 use std::path::{Path, PathBuf};
 
@@ -64,7 +65,10 @@ impl QuickOpen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("ファイル名（:行:列）"));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(tr("File name (:line:column)", "ファイル名（:行:列）"))
+        });
         cx.subscribe(
             &input,
             |panel: &mut Self, _, event: &InputEvent, cx| match event {
@@ -209,7 +213,11 @@ impl Render for QuickOpen {
             }))
             .child(Input::new(&self.input))
             .when(empty, |panel| {
-                panel.child(div().p_1().child("一致するファイルがありません"))
+                panel.child(
+                    div()
+                        .p_1()
+                        .child(tr("No matching files", "一致するファイルがありません")),
+                )
             })
             .children(rows.map(|(index, found)| {
                 div()
@@ -225,7 +233,11 @@ impl Render for QuickOpen {
                     .on_click(cx.listener(move |panel, _, _, cx| panel.choose(index, cx)))
                     .child(div().truncate().child(found.relative.clone()))
                     .when(found.recent, |row| {
-                        row.child(div().text_color(rgb(theme::muted())).child("最近"))
+                        row.child(
+                            div()
+                                .text_color(rgb(theme::muted()))
+                                .child(tr("Recent", "最近")),
+                        )
                     })
             }))
     }

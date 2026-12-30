@@ -2,7 +2,9 @@
 //! 強制 push はしない。
 
 use super::*;
+use crate::i18n::tr;
 use crate::theme;
+use crate::trf;
 
 use std::sync::atomic::AtomicBool;
 
@@ -20,7 +22,8 @@ fn last_lines(text: &str) -> String {
 /// 途中で止まった切り替えは、一部のファイルだけが変わることがある。
 fn switch_failed(error: String) -> String {
     if error.starts_with("Cancelled.") || error.starts_with("Git command timed out.") {
-        format!(
+        trf!(
+            "{error}\nThe switch was stopped. Some files may have changed.",
             "{error}\n切り替えを途中で止めました。一部のファイルが変わっている可能性があります。"
         )
     } else {
@@ -88,8 +91,11 @@ impl GitView {
     /// 実行中の操作を中止する。
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.syncing == Some("pull") {
-            self.notice =
-                "中止しています。ファイルの更新が始まっている場合は、終わるまで続けます。".into();
+            self.notice = tr(
+                "Cancelling. If files are already being updated, this continues until it finishes.",
+                "中止しています。ファイルの更新が始まっている場合は、終わるまで続けます。",
+            )
+            .into();
         }
         self.operations.cancel();
         cx.notify();
@@ -122,7 +128,7 @@ impl GitView {
 
     /// 未コミットの変更がある場合は、確認してから切り替える。
     pub fn switch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.begin("切り替え", cx) {
+        if !self.begin(tr("Switch", "切り替え"), cx) {
             return;
         }
         let root = self.root.clone();
@@ -137,7 +143,7 @@ impl GitView {
                         PromptLevel::Warning,
                         &i18n::confirm_branch_switch(true, &name),
                         None,
-                        &["切り替える", "キャンセル"],
+                        &[tr("Switch", "切り替える"), tr("Cancel", "キャンセル")],
                         cx,
                     )
                 }) else {
@@ -156,7 +162,7 @@ impl GitView {
                         operation,
                         move |root, cancel| {
                             branches::switch(root, &name, cancel)
-                                .map(|()| format!("{name} に切り替えました"))
+                                .map(|()| trf!("Switched to {name}", "{name} に切り替えました"))
                                 .map_err(switch_failed)
                         },
                         cx,
@@ -170,7 +176,7 @@ impl GitView {
     }
 
     pub fn create(&mut self, name: String, cx: &mut Context<Self>) {
-        if !self.begin("切り替え", cx) {
+        if !self.begin(tr("Switch", "切り替え"), cx) {
             return;
         }
         let operation = self.operations.start_switch();
@@ -178,7 +184,7 @@ impl GitView {
             operation,
             move |root, cancel| {
                 branches::create(root, &name, cancel)
-                    .map(|()| format!("{name} を作成しました"))
+                    .map(|()| trf!("Created {name}", "{name} を作成しました"))
                     .map_err(switch_failed)
             },
             cx,
@@ -210,7 +216,7 @@ impl GitView {
                             PromptLevel::Info,
                             &i18n::confirm_push_upstream(true, &push.branch, &push.remote),
                             None,
-                            &["push する", "キャンセル"],
+                            &[tr("Push", "push する"), tr("Cancel", "キャンセル")],
                             cx,
                         )
                     }) else {
@@ -229,10 +235,9 @@ impl GitView {
                         running,
                         move |root, cancel| {
                             remote::execute(root, operation, push.as_ref(), cancel)
-                                .map(|output| format!("完了しました。\n{output}"))
+                                .map(|output| trf!("Done.\n{output}", "完了しました。\n{output}"))
                                 .map_err(|error| match operation {
-                                    Operation::Pull if error != "Cancelled." => format!(
-                                        "{error}\npull は fast-forward だけを行います。両側にコミットがある場合は、端末でマージまたはリベースしてください。"
+                                    Operation::Pull if error != "Cancelled." => trf!("{error}\nPull only fast-forwards. If both sides have commits, merge or rebase in a terminal.", "{error}\npull は fast-forward だけを行います。両側にコミットがある場合は、端末でマージまたはリベースしてください。"
                                     ),
                                     _ => error,
                                 })
@@ -260,13 +265,16 @@ impl GitView {
             let name = typed.clone();
             row("create", 0)
                 .text_color(rgb(theme::accent()))
-                .child(format!("「{typed}」を作成"))
+                .child(trf!("Create \"{typed}\"", "「{typed}」を作成"))
                 .on_click(cx.listener(move |view, _, _, cx| view.create(name.clone(), cx)))
         });
         let upstream = found.map(|found| match (&found.upstream, &found.track) {
-            (Some(upstream), Some(track)) => format!("上流: {upstream}（{track}）"),
-            (Some(upstream), None) => format!("上流: {upstream}"),
-            (None, _) => "上流はありません".into(),
+            (Some(upstream), Some(track)) => trf!(
+                "Upstream: {upstream} ({track})",
+                "上流: {upstream}（{track}）"
+            ),
+            (Some(upstream), None) => trf!("Upstream: {upstream}", "上流: {upstream}"),
+            (None, _) => tr("No upstream", "上流はありません").into(),
         });
         div()
             .flex()
@@ -312,9 +320,13 @@ impl GitView {
         let buttons = div().px_2().py_1().flex().gap_1();
         if let Some(label) = self.syncing {
             return buttons
-                .child(div().flex_1().child(format!("{label} を実行中…")))
                 .child(
-                    bordered("stop", "中止")
+                    div()
+                        .flex_1()
+                        .child(trf!("Running {label}…", "{label} を実行中…")),
+                )
+                .child(
+                    bordered("stop", tr("Cancel", "中止"))
                         .on_click(cx.listener(|view, _, _, cx| view.cancel(cx))),
                 );
         }

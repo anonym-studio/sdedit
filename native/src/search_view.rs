@@ -1,6 +1,8 @@
 //! フォルダー内の全文検索（FS1）。今の版と同じ `core::search` を使う。置換はまだない。
 
+use crate::i18n::tr;
 use crate::theme;
+use crate::trf;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use std::path::PathBuf;
 
@@ -68,7 +70,7 @@ impl BasePanel for SearchView {
 
 impl Panel for SearchView {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "検索"
+        tr("Search", "検索")
     }
 
     fn inner_padding(&self, _: &App) -> bool {
@@ -88,9 +90,9 @@ impl SearchView {
             .detach();
             input
         };
-        let query = input("検索（Return で実行）");
-        let include = input("対象（例: src, *.rs）");
-        let exclude = input("除外");
+        let query = input(tr("Search (Return to run)", "検索（Return で実行）"));
+        let include = input(tr("Include (e.g. src, *.rs)", "対象（例: src, *.rs）"));
+        let exclude = input(tr("Exclude", "除外"));
         Self {
             tab_focus: cx.focus_handle(),
             root,
@@ -137,7 +139,7 @@ impl SearchView {
             cx.notify();
             return;
         }
-        self.status = "検索中…".into();
+        self.status = tr("Searching…", "検索中…").into();
         let root = self.root.clone();
         let (regex, case, word) = (self.regex, self.case_sensitive, self.whole_word);
         let found = cx.background_executor().spawn(async move {
@@ -179,9 +181,9 @@ impl SearchView {
             self.rows.push(Row::Match(index));
         }
         self.status = match (matches.len(), truncated) {
-            (0, _) => "一致はありません".into(),
-            (count, true) => format!("先頭の{count}件"),
-            (count, false) => format!("{count}件"),
+            (0, _) => tr("No matches", "一致はありません").into(),
+            (count, true) => trf!("First {count} matches", "先頭の{count}件"),
+            (count, false) => trf!("{count} matches", "{count}件"),
         };
         self.matches = matches;
     }
@@ -241,15 +243,15 @@ impl Render for SearchView {
                     .flex()
                     .gap_1()
                     .child(
-                        flag("case", "大小を区別", self.case_sensitive)
+                        flag("case", tr("Match case", "大小を区別"), self.case_sensitive)
                             .on_click(cx.listener(|view, _, _, cx| view.toggle(Flag::Case, cx))),
                     )
                     .child(
-                        flag("word", "単語", self.whole_word)
+                        flag("word", tr("Whole word", "単語"), self.whole_word)
                             .on_click(cx.listener(|view, _, _, cx| view.toggle(Flag::Word, cx))),
                     )
                     .child(
-                        flag("regex", "正規表現", self.regex)
+                        flag("regex", tr("Regex", "正規表現"), self.regex)
                             .on_click(cx.listener(|view, _, _, cx| view.toggle(Flag::Regex, cx))),
                     ),
             )

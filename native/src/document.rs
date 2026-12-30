@@ -3,6 +3,7 @@
 //! 未保存の変更がなければ外部の変更を読み直し、あれば内容を保持して競合にする。
 //! 自分の保存は版が一致するため、読み直さない。
 
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 
 use sdedit_core::files;
@@ -129,7 +130,9 @@ impl Document {
     /// `overwrite` は、ディスクの変更を置き換えることを利用者が確認した場合に指定する。
     pub fn save(&mut self, text: &str, overwrite: bool) -> Result<(), SaveError> {
         if self.read_only {
-            return Err(SaveError::Failed("読み取り専用のファイルです。".into()));
+            return Err(SaveError::Failed(
+                tr("This file is read-only.", "読み取り専用のファイルです。").into(),
+            ));
         }
         let expected = match self.stale {
             Some(Stale::Changed) if !overwrite => return Err(SaveError::Conflict),

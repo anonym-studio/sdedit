@@ -1,5 +1,6 @@
 //! 「Git の変更」のタブ。左に変更の一覧、右に選んだファイルの差分を出す（今の版と同じ）。
 
+use crate::i18n::tr;
 use gpui::prelude::*;
 use gpui::{div, px, rgb, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
@@ -64,7 +65,10 @@ impl Render for GitPanel {
                     .items_center()
                     .justify_center()
                     .text_color(rgb(theme::muted()))
-                    .child("ファイルを選ぶと、差分を表示します"),
+                    .child(tr(
+                        "Select a file to see its changes",
+                        "ファイルを選ぶと、差分を表示します",
+                    )),
             })
     }
 }
@@ -82,7 +86,7 @@ impl BasePanel for GitPanel {
 
 impl Panel for GitPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Git の変更"
+        tr("Git Changes", "Git の変更")
     }
 
     fn inner_padding(&self, _: &App) -> bool {

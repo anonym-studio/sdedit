@@ -2,7 +2,9 @@
 
 mod branches;
 
+use crate::i18n::tr;
 use crate::theme;
+use crate::trf;
 use std::path::PathBuf;
 
 use gpui::prelude::*;
@@ -57,7 +59,9 @@ impl GitView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("コミットのメッセージ"));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr("Commit message", "コミットのメッセージ"))
+        });
         cx.subscribe_in(
             &input,
             window,
@@ -68,8 +72,12 @@ impl GitView {
             },
         )
         .detach();
-        let filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder("ブランチ名で絞り込み／作成"));
+        let filter = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr(
+                "Filter or create a branch",
+                "ブランチ名で絞り込み／作成",
+            ))
+        });
         cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -106,7 +114,7 @@ impl GitView {
             PromptLevel::Warning,
             &i18n::confirm_git_trust(true, &self.root),
             None,
-            &["信頼する", "キャンセル"],
+            &[tr("Trust", "信頼する"), tr("Cancel", "キャンセル")],
             cx,
         );
         cx.spawn(async move |view, cx| {
@@ -130,7 +138,10 @@ impl GitView {
         if let Some(dir) = &self.data_dir {
             if let Err(error) = trusted_folders::remove(dir, &self.root) {
                 // 記録が残ると、次の起動で実行してしまうため、知らせる。
-                self.message = format!("信頼の記録を消せません: {error}");
+                self.message = trf!(
+                    "Cannot remove the trust record: {error}",
+                    "信頼の記録を消せません: {error}"
+                );
             }
         }
         self.trusted = false;
@@ -233,7 +244,7 @@ impl GitView {
                         PromptLevel::Warning,
                         &i18n::confirm_stage_conflicts(true, files),
                         None,
-                        &["ステージする", "キャンセル"],
+                        &[tr("Stage", "ステージする"), tr("Cancel", "キャンセル")],
                         cx,
                     )
                 })),
@@ -288,12 +299,16 @@ impl GitView {
             return;
         }
         if self.changes(true).is_empty() {
-            self.notice = "ステージ済みの変更がありません".into();
+            self.notice = tr(
+                "There are no staged changes",
+                "ステージ済みの変更がありません",
+            )
+            .into();
             cx.notify();
             return;
         }
         self.busy = true;
-        self.notice = "コミット中…".into();
+        self.notice = tr("Committing…", "コミット中…").into();
         let (root, sent) = (self.root.clone(), message.clone());
         let done = cx
             .background_executor()
@@ -304,7 +319,7 @@ impl GitView {
                 view.busy = false;
                 match done {
                     Ok(()) => {
-                        view.notice = "コミットしました".into();
+                        view.notice = tr("Committed", "コミットしました").into();
                         // 実行中に書き足した内容は残す。
                         view.input.update(cx, |input, cx| {
                             if input.value() == message.as_str() {
@@ -350,11 +365,11 @@ impl GitView {
                     None,
                     &[
                         if untracked {
-                            "削除する"
+                            tr("Delete", "削除する")
                         } else {
-                            "破棄する"
+                            tr("Discard", "破棄する")
                         },
-                        "キャンセル",
+                        tr("Cancel", "キャンセル"),
                     ],
                     cx,
                 )
@@ -369,7 +384,11 @@ impl GitView {
                     move |root| {
                         // 確認の間に状態が変わると、確認と違うことをするため、やめる。
                         if git::is_untracked(root, &file)? != untracked {
-                            return Err("状態が変わったため、破棄しませんでした".into());
+                            return Err(tr(
+                                "Nothing was discarded because the state changed",
+                                "状態が変わったため、破棄しませんでした",
+                            )
+                            .into());
                         }
                         git::discard(root, &file, untracked).map(|()| String::new())
                     },
@@ -426,9 +445,9 @@ impl GitView {
         let all = button(
             (title, usize::MAX),
             if staged {
-                "すべて解除"
+                tr("Unstage All", "すべて解除")
             } else {
-                "すべてステージ"
+                tr("Stage All", "すべてステージ")
             },
         )
         .on_click(cx.listener(move |view, _, window, cx| match staged {
@@ -444,11 +463,11 @@ impl GitView {
                     .pt_1()
                     .flex()
                     .text_color(rgb(theme::muted()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(format!("{title}（{}）", changes.len())),
-                    )
+                    .child(div().flex_1().child(trf!(
+                        "{title} ({})",
+                        "{title}（{}）",
+                        changes.len()
+                    )))
                     .when(!changes.is_empty(), |header| header.child(all)),
             )
             .children(
@@ -477,7 +496,7 @@ impl GitView {
                         ));
                         let file = target.path.clone();
                         let discard = (!staged).then(|| {
-                            button(("discard", index), "破棄").on_click(cx.listener(
+                            button(("discard", index), tr("Discard", "破棄")).on_click(cx.listener(
                                 move |view, _, window, cx| {
                                     cx.stop_propagation();
                                     view.discard(file.clone(), window, cx)
@@ -529,11 +548,11 @@ impl Render for GitView {
                 .p_2()
                 .gap_2()
                 .child(
-                    "このフォルダーの Git は無効です。Git の設定はローカルのプログラムを実行できます。",
+                    tr("Git is off for this folder. Git configuration can run local programs.", "このフォルダーの Git は無効です。Git の設定はローカルのプログラムを実行できます。"),
                 )
                 .child(
                     div().flex().child(
-                        button("trust", "Git を有効にする…").on_click(
+                        button("trust", tr("Enable Git…", "Git を有効にする…")).on_click(
                             cx.listener(|view, _, window, cx| view.ask_trust(window, cx)),
                         ),
                     ),
@@ -545,11 +564,11 @@ impl Render for GitView {
         let head = self.status.as_ref().map(|status| {
             let mut head = match (&status.branch, &status.commit) {
                 (Some(branch), _) => branch.clone(),
-                (None, Some(commit)) => format!("{commit}（ブランチなし）"),
+                (None, Some(commit)) => trf!("{commit} (no branch)", "{commit}（ブランチなし）"),
                 (None, None) => String::new(),
             };
             if let Some(operation) = status.operation {
-                head.push_str(&format!("　{operation} の途中"));
+                head.push_str(&trf!(" {operation} in progress", "　{operation} の途中"));
             }
             head
         });
@@ -573,11 +592,11 @@ impl Render for GitView {
                         ),
                 )
                 .child(
-                    button("refresh", "更新")
+                    button("refresh", tr("Refresh", "更新"))
                         .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
                 )
                 .child(
-                    button("revoke", "無効にする")
+                    button("revoke", tr("Disable", "無効にする"))
                         .on_click(cx.listener(|view, _, _, cx| view.revoke(cx))),
                 ),
         )
@@ -601,13 +620,13 @@ impl Render for GitView {
             view.child(div().px_2().py_1().child(Input::new(&self.input)))
                 .child(
                     div().px_2().flex().child(
-                        button("commit", "コミット")
+                        button("commit", tr("Commit", "コミット"))
                             .when(!ready, |button| button.text_color(rgb(theme::muted())))
                             .on_click(cx.listener(|view, _, window, cx| view.commit(window, cx))),
                     ),
                 )
-                .child(self.section("ステージ済み", true, cx))
-                .child(self.section("変更", false, cx))
+                .child(self.section(tr("Staged", "ステージ済み"), true, cx))
+                .child(self.section(tr("Changes", "変更"), false, cx))
         })
     }
 }

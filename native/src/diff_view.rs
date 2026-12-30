@@ -1,6 +1,8 @@
 //! 1ファイルの差分のタブ（GT1）。左右と Unified を切り替え、変更箇所を前後に移動する。
 
+use crate::i18n::tr;
 use crate::theme;
+use crate::trf;
 use std::{ops::Range, path::PathBuf};
 
 use gpui::prelude::*;
@@ -46,7 +48,7 @@ impl DiffView {
             target,
             diff: Diff::default(),
             side: true,
-            message: "読み込み中…".into(),
+            message: tr("Loading…", "読み込み中…").into(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             focus: cx.focus_handle(),
             generation: 0,
@@ -59,7 +61,7 @@ impl DiffView {
         if self.target != target {
             self.target = target;
             self.diff = Diff::default();
-            self.message = "読み込み中…".into();
+            self.message = tr("Loading…", "読み込み中…").into();
             self.reset_rows(ListOffset::default());
         }
         self.load(cx);
@@ -85,8 +87,12 @@ impl DiffView {
                 match found {
                     Ok(found) => {
                         view.message = match (found.lines.is_empty(), found.truncated) {
-                            (true, _) => "変更はありません".into(),
-                            (false, true) => "大きいため、先頭だけを表示しています".into(),
+                            (true, _) => tr("No changes", "変更はありません").into(),
+                            (false, true) => tr(
+                                "Large diff: showing the beginning only",
+                                "大きいため、先頭だけを表示しています",
+                            )
+                            .into(),
                             (false, false) => String::new(),
                         };
                         view.diff = found;
@@ -245,9 +251,9 @@ impl Render for DiffView {
                 .child(label)
         };
         let kind = match (self.target.staged, self.target.untracked) {
-            (true, _) => "ステージ済み",
-            (false, true) => "未追跡",
-            (false, false) => "未ステージ",
+            (true, _) => tr("Staged", "ステージ済み"),
+            (false, true) => tr("Untracked", "未追跡"),
+            (false, false) => tr("Unstaged", "未ステージ"),
         };
         div()
             .track_focus(&self.focus)
@@ -262,16 +268,21 @@ impl Render for DiffView {
                     .py_1()
                     .flex()
                     .gap_2()
+                    .child(div().flex_1().min_w_0().truncate().child(trf!(
+                        "{} ({kind})",
+                        "{}（{kind}）",
+                        self.target.relative
+                    )))
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(format!("{}（{kind}）", self.target.relative)),
-                    )
-                    .child(
-                        button("layout", if self.side { "Unified" } else { "左右" })
-                            .on_click(cx.listener(|view, _, _, cx| view.toggle_side(cx))),
+                        button(
+                            "layout",
+                            if self.side {
+                                "Unified"
+                            } else {
+                                tr("Side by side", "左右")
+                            },
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| view.toggle_side(cx))),
                     )
                     .child(
                         button("previous", "↑")
@@ -281,9 +292,11 @@ impl Render for DiffView {
                         button("next", "↓")
                             .on_click(cx.listener(|view, _, _, cx| view.step(true, cx))),
                     )
-                    .child(button("open", "ファイルを開く").on_click(cx.listener(
-                        |view, _, _, cx| cx.emit(DiffEvent::OpenFile(view.target.path.clone())),
-                    ))),
+                    .child(button("open", tr("Open file", "ファイルを開く")).on_click(
+                        cx.listener(|view, _, _, cx| {
+                            cx.emit(DiffEvent::OpenFile(view.target.path.clone()))
+                        }),
+                    )),
             )
             .when(!self.message.is_empty(), |view| {
                 view.child(

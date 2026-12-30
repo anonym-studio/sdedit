@@ -2,6 +2,7 @@
 //! 寸法と並びは、今の版の `style.css` と `Workspace.tsx` に合わせる。
 
 use super::*;
+use crate::i18n::tr;
 
 use gpui::{Action, Image, ImageFormat, MouseButton, SharedString};
 use gpui_kit::assets::IconName;
@@ -107,7 +108,7 @@ impl Workspace {
             .bg(rgb(theme::canvas()))
             .text_color(rgb(theme::muted()))
             .child(Icon::new(IconName::Search).with_size(px(14.)))
-            .child(div().flex_1().child("クイックオープン"))
+            .child(div().flex_1().child(tr("Quick Open", "クイックオープン")))
             .child(
                 div()
                     .px_1()
@@ -165,7 +166,7 @@ impl Workspace {
             .child(tool(
                 "new-terminal",
                 IconName::SquareTerminal,
-                "ターミナル",
+                tr("Terminal", "ターミナル"),
                 false,
                 NewTerminal,
             ))
@@ -196,13 +197,13 @@ impl Workspace {
                     .ghost()
                     .small()
                     .icon(IconName::PanelsTopLeft)
-                    .label("ペインを分割")
+                    .label(tr("Split Pane", "ペインを分割"))
                     .dropdown_caret(true)
                     .dropdown_menu(|menu, _, _| {
-                        menu.menu("左に分割", Box::new(SplitLeft))
-                            .menu("右に分割", Box::new(SplitRight))
-                            .menu("上に分割", Box::new(SplitUp))
-                            .menu("下に分割", Box::new(SplitDown))
+                        menu.menu(tr("Split Left", "左に分割"), Box::new(SplitLeft))
+                            .menu(tr("Split Right", "右に分割"), Box::new(SplitRight))
+                            .menu(tr("Split Up", "上に分割"), Box::new(SplitUp))
+                            .menu(tr("Split Down", "下に分割"), Box::new(SplitDown))
                     }),
             )
             .child(tool("zoom", IconName::Maximize2, "", false, ToggleZoom))
@@ -220,7 +221,7 @@ impl Workspace {
         let git = self.git.as_ref().map(|git| git.read(cx));
         let branch: Option<SharedString> = git.and_then(|git| {
             if !git.trusted {
-                return Some("Git: 未信頼".into());
+                return Some(tr("Git: untrusted", "Git: 未信頼").into());
             }
             let status = git.status.as_ref()?;
             let name = status.branch.clone().or_else(|| status.commit.clone())?;
