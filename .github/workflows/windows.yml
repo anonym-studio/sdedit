@@ -57,15 +57,20 @@ jobs:
           workspaces: |
             src-tauri
             cli
+            core
       - run: npm ci
       - run: npm run build
       - run: npm run test:frontend
       - run: cargo +stable fmt --manifest-path cli/Cargo.toml --check
+      - run: cargo +stable fmt --manifest-path core/Cargo.toml --check
       - run: cargo +stable fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo +stable clippy --locked --manifest-path cli/Cargo.toml --all-targets
+      - run: cargo +stable clippy --locked --manifest-path core/Cargo.toml --all-targets
       - run: cargo +stable clippy --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets
       - name: Test wsctl and Windows named-pipe round trip
         run: cargo +stable test --locked --manifest-path cli/Cargo.toml
+      - name: Test the shared core
+        run: cargo +stable test --locked --manifest-path core/Cargo.toml
       - name: Build and test the desktop backend
         run: cargo +stable test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - name: Build the Windows x64 desktop and CLI executables

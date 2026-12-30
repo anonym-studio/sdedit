@@ -3331,24 +3331,17 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "sdedit"
 version = "0.1.7"
 dependencies = [
- "dunce",
- "ignore",
- "libc",
  "notify",
  "open",
- "portable-pty",
- "regex",
  "sdedit-control",
+ "sdedit-core",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tempfile",
- "trash",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3358,6 +3351,26 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sdedit-core"
+version = "0.1.7"
+dependencies = [
+ "dunce",
+ "ignore",
+ "libc",
+ "notify",
+ "portable-pty",
+ "regex",
+ "sdedit-control",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "trash",
  "windows-sys 0.61.2",
 ]
 

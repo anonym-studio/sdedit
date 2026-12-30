@@ -35,7 +35,8 @@ src-tauri/src/
   main.rs                    起動、コマンドの登録、ワークスペース、確認ダイアログ
   desktop_menu.rs            OS メニュー
   commands/                  IPC ハンドラー（files, git, language, language_server, notification, pty, search, usage）
-  core/                      ロジック
+  workspaces.rs, windows.rs  ウィンドウごとの状態と、複数ウィンドウ
+core/src/                    画面の仕組みに依存しないロジック（`sdedit-core` クレート）
     files.rs                 読み書き、リビジョン、複製、ごみ箱移動、大ファイル閲覧、クイックオープンの索引
     file_watcher.rs          ファイルと Git 状態の監視
     search.rs                全文検索と置換の計画

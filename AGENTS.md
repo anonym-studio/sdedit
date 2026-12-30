@@ -9,7 +9,8 @@ sdedit は、CLI ベースの AI エージェントを複数のターミナル�
 | 場所 | 内容 |
 | --- | --- |
 | `src/` | React と TypeScript の UI。`components/workspace/`、`services/`、`workers/` |
-| `src-tauri/` | Rust バックエンド。IPC ハンドラーは `src-tauri/src/commands/`、ロジックは `src-tauri/src/core/` |
+| `src-tauri/` | Rust バックエンド。IPC ハンドラーは `src-tauri/src/commands/`、ロジックは `core/` |
+| `core/` | 画面の仕組み（Tauri）に依存しない Rust のロジック（`sdedit-core` クレート） |
 | `cli/` | 制御 CLI `wsctl` と、アプリと共有する通信形式 |
 | `docs/` | 文書。配置は `docs/README.md` を参照 |
 | `scripts/` | 検証とバンドルのスクリプト |
@@ -42,9 +43,10 @@ npm run check     # 完了前の検証一式（型検査とビルド、整形確
 
 ```sh
 npm run build
-cargo fmt --manifest-path src-tauri/Cargo.toml          # cli/Cargo.toml も同様
+cargo fmt --manifest-path src-tauri/Cargo.toml          # cli/Cargo.toml と core/Cargo.toml も同様
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
 cargo test --locked --manifest-path cli/Cargo.toml
+cargo test --locked --manifest-path core/Cargo.toml
 ```
 
 - `custom-protocol` を使う Rust のビルドは `dist/` を参照します。先に `npm run build` を実行してください。

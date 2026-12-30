@@ -18,7 +18,7 @@
 
 | 層 | 対象 | 手段 | 現状 |
 | --- | --- | --- | --- |
-| L1 単体 | Rust の `core/`、CLI | `cargo test` | あり |
+| L1 単体 | Rust の `core/`（`sdedit-core`）、CLI | `cargo test` | あり |
 | L1 単体 | TypeScript のサービス | Node.js の標準テストランナー（`tests/`） | 一部あり。言語ワーカーの解析と画面部品はなし |
 | L2 結合 | Rust と実プロセス（PTY、Git、ソケット、ファイル監視） | `cargo test` と一時ディレクトリ | 一部あり |
 | L3 画面 | React の操作（模擬 IPC） | Playwright（導入を提案） | 手作業のみ。手順は未保存 |
