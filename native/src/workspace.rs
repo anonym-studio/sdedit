@@ -3546,7 +3546,12 @@ while True:
         cx.run_until_parked();
         cx.simulate_prompt_answer("許可する");
         wait(cx, &|w| {
-            !w.languages.as_ref().unwrap().diagnostics.is_empty()
+            !w.languages
+                .as_ref()
+                .unwrap()
+                .diagnostics
+                .borrow()
+                .is_empty()
         });
         assert_eq!(view.read_with(cx, |view, _| view.rows.len()), 1);
         let editor = workspace.read_with(cx, |w, _| w.editors[0].clone());
@@ -3623,7 +3628,7 @@ while True:
                 cx.run_until_parked();
                 ready = workspace.read_with(cx, |w, _| {
                     let languages = w.languages.as_ref().unwrap();
-                    !languages.diagnostics.is_empty()
+                    !languages.diagnostics.borrow().is_empty()
                         && languages
                             .statuses
                             .get(&language)
@@ -3779,5 +3784,118 @@ while True:
         cx.run_until_parked();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello");
         pty.kill_all();
+    }
+
+    /// TypeScript の自動 import の補完とクイックフィックスの応答を確かめる。
+    #[gpui::test]
+    #[ignore = "needs installed language servers"]
+    fn real_typescript_offers_imports(cx: &mut TestAppContext) {
+        use sdedit_core::lsp::{trust, Language, Query, State};
+        init(cx);
+        cx.executor().allow_parking();
+        let program = std::path::PathBuf::from(std::env::var("SDEDIT_TSC").unwrap());
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::write(root.join("tsconfig.json"), "{}").unwrap();
+        std::fs::write(root.join("lib.ts"), "export function greet() {}\n").unwrap();
+        let file = root.join("a.ts");
+        std::fs::write(&file, "gree\ngreet();\n").unwrap();
+        trust::add(
+            data.path(),
+            trust::Entry {
+                path: root.clone(),
+                language: Language::TypeScript,
+                program: program.clone(),
+            },
+        )
+        .unwrap();
+        cx.update(|cx| {
+            crate::settings::update(cx, |settings| {
+                settings
+                    .language_servers
+                    .insert("typescript".into(), serde_json::json!({"path": program}));
+            })
+        });
+        let pty = PtyManager::default();
+        let store = Store::new(data.path());
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), Some(store), window, cx)
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |w, window, cx| w.open_file(&file, None, window, cx));
+        for _ in 0..3000 {
+            cx.run_until_parked();
+            if workspace.read_with(cx, |w, _| {
+                let languages = w.languages.as_ref().unwrap();
+                !languages.diagnostics.borrow().is_empty()
+                    && languages
+                        .statuses
+                        .get(&Language::TypeScript)
+                        .is_some_and(|status| status.state == State::Ready)
+            }) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (servers, diagnostics) = workspace.read_with(cx, |w, _| {
+            let languages = w.languages.as_ref().unwrap();
+            (
+                languages.servers.clone(),
+                languages.diagnostics.borrow()[&file].clone(),
+            )
+        });
+        let found = servers
+            .query(
+                &file,
+                Query::Completion,
+                serde_json::json!({"position": {"line": 0, "character": 4}}),
+            )
+            .unwrap();
+        let item = found["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["label"] == "greet")
+            .cloned()
+            .expect("an auto import item");
+        eprintln!("item: {item}");
+        let resolved = servers.query(&file, Query::Resolve, item);
+        eprintln!("resolved: {resolved:?}");
+        let diagnostic = diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.range.start.line == 1)
+            .unwrap();
+        let actions = servers.query(
+            &file,
+            Query::CodeActions,
+            serde_json::json!({
+                "range": diagnostic.range,
+                "context": {"diagnostics": [diagnostic]},
+            }),
+        );
+        eprintln!("actions: {actions:?}");
+        // エディタで補完を確定すると、import の行も入る。
+        let editor = workspace.read_with(cx, |w, _| w.editors[0].clone());
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.state.update(cx, |state, cx| {
+                    state.set_cursor_position(lsp_types::Position::new(0, 3), window, cx);
+                    state.focus(window, cx);
+                })
+            })
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("delete");
+        cx.simulate_input("e");
+        for _ in 0..50 {
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let text = editor.read_with(cx, |e, cx| e.text(cx));
+        assert!(text.contains("import { greet } from \"./lib\";"), "{text}");
+        workspace.update(cx, |w, _| w.end());
     }
 }

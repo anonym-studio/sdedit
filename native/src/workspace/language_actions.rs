@@ -138,6 +138,7 @@ impl Workspace {
             servers: languages.servers.clone(),
             sender: languages.sender.clone(),
             path: path.clone(),
+            diagnostics: languages.diagnostics.clone(),
         };
         let servers = languages.servers.clone();
         let state = tab.read(cx).state.clone();
@@ -173,7 +174,12 @@ impl Workspace {
         if Language::of(path).is_none() {
             return;
         }
-        let found = languages.diagnostics.get(path).cloned().unwrap_or_default();
+        let found = languages
+            .diagnostics
+            .borrow()
+            .get(path)
+            .cloned()
+            .unwrap_or_default();
         let state = editor.read(cx).state.clone();
         state.update(cx, |state, cx| {
             let text = state.text().clone();
@@ -239,8 +245,8 @@ impl Workspace {
         let Some(languages) = &self.languages else {
             return Vec::new();
         };
-        languages
-            .diagnostics
+        let diagnostics = languages.diagnostics.borrow();
+        diagnostics
             .iter()
             .flat_map(|(path, found)| {
                 found.iter().map(move |diagnostic| {
@@ -434,6 +440,7 @@ impl Workspace {
             servers: languages.servers.clone(),
             sender: languages.sender.clone(),
             path,
+            diagnostics: languages.diagnostics.clone(),
         };
         let params = json!({"options": {"tabSize": tab_size, "insertSpaces": spaces}});
         Some(provider.ask(Query::Format, params, cx))
@@ -530,6 +537,7 @@ impl Workspace {
                 servers: languages.servers.clone(),
                 sender: languages.sender.clone(),
                 path: editor.document.path.clone(),
+                diagnostics: languages.diagnostics.clone(),
             },
             position,
         ))

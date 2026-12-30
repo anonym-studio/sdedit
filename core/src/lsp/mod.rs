@@ -156,10 +156,11 @@ pub enum Query {
     References,
     Rename,
     Format,
+    CodeActions,
 }
 
 impl Query {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Hover,
         Self::Completion,
         Self::Signature,
@@ -167,6 +168,7 @@ impl Query {
         Self::References,
         Self::Rename,
         Self::Format,
+        Self::CodeActions,
     ];
 
     fn method(self) -> &'static str {
@@ -179,6 +181,7 @@ impl Query {
             Self::References => "textDocument/references",
             Self::Rename => "textDocument/rename",
             Self::Format => "textDocument/formatting",
+            Self::CodeActions => "textDocument/codeAction",
         }
     }
 
@@ -192,6 +195,7 @@ impl Query {
             Self::References => ("references", "referencesProvider"),
             Self::Rename => ("rename", "renameProvider"),
             Self::Format => ("format", "documentFormattingProvider"),
+            Self::CodeActions => ("codeActions", "codeActionProvider"),
         }
     }
 }
@@ -1056,6 +1060,8 @@ fn initialize(language: Language, root: &Path) -> Value {
                 "references": {},
                 "rename": {},
                 "formatting": {},
+                // 編集を含む形で受け取る。コマンドだけの操作は使わない
+                "codeAction": {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}},
             },
             "window": {"workDoneProgress": false},
             "experimental": {"serverStatusNotification": true},

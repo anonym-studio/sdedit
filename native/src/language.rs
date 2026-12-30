@@ -1,5 +1,6 @@
 //! 言語サーバー（LG1、LG2）。`core` のクライアントを、エディタの部品の機能につなぐ。
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -7,17 +8,17 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, Result};
 use async_channel::{Receiver, Sender};
-use gpui::{App, Task, Window};
+use gpui::{App, Entity, SharedString, Task, Window};
 use gpui_kit::component::{
     input::{
-        CompletionProvider, DefinitionProvider, HoverProvider, RenameProvider,
-        SignatureHelpProvider,
+        CodeActionProvider, CompletionProvider, DefinitionProvider, EditorState, HoverProvider,
+        RenameProvider, SignatureHelpProvider,
     },
     Rope, RopeExt as _,
 };
 use lsp_types::{
-    CompletionContext, CompletionResponse, Hover, LocationLink, Position, SignatureHelp,
-    SignatureHelpContext, TextEdit, Uri,
+    CodeAction, CompletionContext, CompletionResponse, Hover, LocationLink, Position,
+    SignatureHelp, SignatureHelpContext, TextEdit, Uri,
 };
 use sdedit_core::lsp::{Event, Folder, Language, LanguageServers, Query, Status};
 use serde::de::DeserializeOwned;
@@ -38,6 +39,9 @@ pub fn bundled_typescript() -> Option<PathBuf> {
     program.is_file().then_some(program)
 }
 
+/// サーバーが返した診断。クイックフィックスの要求にも使う。
+pub type Diagnostics = Rc<RefCell<BTreeMap<PathBuf, Vec<lsp_types::Diagnostic>>>>;
+
 /// 画面に伝える内容。
 pub enum Message {
     Server(Event),
@@ -52,7 +56,7 @@ pub struct Languages {
     pub sender: Sender<Message>,
     pub config_dir: Option<PathBuf>,
     pub statuses: BTreeMap<Language, Status>,
-    pub diagnostics: BTreeMap<PathBuf, Vec<lsp_types::Diagnostic>>,
+    pub diagnostics: Diagnostics,
     pub log: VecDeque<String>,
 }
 
@@ -75,7 +79,7 @@ impl Languages {
             sender,
             config_dir,
             statuses: BTreeMap::new(),
-            diagnostics: BTreeMap::new(),
+            diagnostics: Default::default(),
             log: VecDeque::new(),
         };
         (languages, received)
@@ -105,6 +109,7 @@ impl Languages {
                 // 止まったサーバーの診断は、残さない。
                 if status.features.is_empty() {
                     self.diagnostics
+                        .borrow_mut()
                         .retain(|path, _| Language::of(path) != Some(language));
                 }
                 self.statuses.insert(language, status);
@@ -118,10 +123,11 @@ impl Languages {
                     .flatten()
                     .filter_map(|item| serde_json::from_value(item.clone()).ok())
                     .collect();
+                let mut diagnostics = self.diagnostics.borrow_mut();
                 if found.is_empty() {
-                    self.diagnostics.remove(&path);
+                    diagnostics.remove(&path);
                 } else {
-                    self.diagnostics.insert(path, found);
+                    diagnostics.insert(path, found);
                 }
             }
             Event::Log(language, text) => {
@@ -186,6 +192,167 @@ pub struct Provider {
     pub servers: Arc<LanguageServers>,
     pub sender: Sender<Message>,
     pub path: PathBuf,
+    pub diagnostics: Diagnostics,
+}
+
+/// 追加の編集を取り寄せる、自動 import の候補の上限。
+const IMPORTS: usize = 20;
+
+/// サーバーは候補を絞らずに返し、部品は届いた順に出す。打った文字で絞り、
+/// 前方一致を先にして、サーバーの順序（`sortText`）に並べる。
+fn narrow(typed: &str, found: &mut Value) {
+    let items = match found {
+        Value::Array(items) => items,
+        found => match found["items"].as_array_mut() {
+            Some(items) => items,
+            None => return,
+        },
+    };
+    let typed = typed.to_lowercase();
+    let name = |item: &Value| {
+        let name = item["filterText"].as_str().or(item["label"].as_str());
+        name.unwrap_or_default().to_lowercase()
+    };
+    items.retain(|item| {
+        let name = name(item);
+        let mut rest = name.chars();
+        typed.chars().all(|c| rest.any(|found| found == c))
+    });
+    items.sort_by_cached_key(|item| {
+        let order = item["sortText"].as_str().or(item["label"].as_str());
+        let prefix = name(item).starts_with(&typed);
+        (!prefix, order.unwrap_or_default().to_owned())
+    });
+}
+
+/// TypeScript の自動 import の候補は、追加する行を後から返す。
+/// エディタの部品は後から取り寄せないため、打った文字で始まるものを先に取り寄せる。
+fn resolve_imports(servers: &LanguageServers, path: &Path, typed: &str, found: &mut Value) {
+    let items = match found {
+        Value::Array(items) => items,
+        found => match found["items"].as_array_mut() {
+            Some(items) => items,
+            None => return,
+        },
+    };
+    let typed = typed.to_lowercase();
+    let wanted = items.iter_mut().filter(|item| {
+        let label = item["label"].as_str().unwrap_or_default().to_lowercase();
+        !typed.is_empty() && item["data"]["autoImport"].is_object() && label.starts_with(&typed)
+    });
+    for item in wanted.take(IMPORTS) {
+        if let Ok(resolved) = servers.query(path, Query::Resolve, item.clone()) {
+            item["additionalTextEdits"] = resolved["additionalTextEdits"].clone();
+        }
+    }
+}
+
+/// 部品は打った文字をそのまま「トリガー文字」にする。サーバーが知らない文字を送ると、
+/// TypeScript 7 は要求に失敗するため、区切りの文字だけをそのまま伝える。
+fn completion_context(path: &Path, trigger: &CompletionContext) -> Value {
+    let last = trigger
+        .trigger_character
+        .as_deref()
+        .and_then(|text| text.chars().last());
+    match last {
+        Some('.') => json!({"triggerKind": 2, "triggerCharacter": "."}),
+        Some(':') if Language::of(path) == Some(Language::Rust) => {
+            json!({"triggerKind": 2, "triggerCharacter": ":"})
+        }
+        _ => json!({"triggerKind": 1}),
+    }
+}
+
+/// サーバーの編集を、ファイルごとにする。
+fn workspace_edits(edit: &lsp_types::WorkspaceEdit) -> Vec<(PathBuf, Vec<TextEdit>)> {
+    let mut files: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
+    for (uri, edits) in edit.changes.iter().flatten() {
+        if let Some(path) = uri_path(uri) {
+            files.entry(path).or_default().extend(edits.clone());
+        }
+    }
+    if let Some(lsp_types::DocumentChanges::Edits(documents)) = &edit.document_changes {
+        for document in documents {
+            if let Some(path) = uri_path(&document.text_document.uri) {
+                let edits = document.edits.iter().map(|edit| match edit {
+                    lsp_types::OneOf::Left(edit) => edit.clone(),
+                    lsp_types::OneOf::Right(annotated) => annotated.text_edit.clone(),
+                });
+                files.entry(path).or_default().extend(edits);
+            }
+        }
+    }
+    files.into_iter().collect()
+}
+
+impl CodeActionProvider for Provider {
+    fn id(&self) -> SharedString {
+        "language-server".into()
+    }
+
+    /// 編集を含む操作だけを出す。
+    fn code_actions(
+        &self,
+        state: Entity<EditorState>,
+        range: std::ops::Range<usize>,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Task<Result<Vec<CodeAction>>> {
+        let text = state.read(cx).text().clone();
+        let range = lsp_types::Range::new(
+            text.offset_to_position(range.start),
+            text.offset_to_position(range.end),
+        );
+        let near: Vec<_> = self
+            .diagnostics
+            .borrow()
+            .get(&self.path)
+            .into_iter()
+            .flatten()
+            .filter(|found| {
+                found.range.start.line <= range.end.line && found.range.end.line >= range.start.line
+            })
+            .cloned()
+            .collect();
+        let found = self.ask(
+            Query::CodeActions,
+            json!({"range": range, "context": {"diagnostics": near}}),
+            cx,
+        );
+        cx.background_executor().spawn(async move {
+            Ok(found
+                .await?
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|item| serde_json::from_value::<CodeAction>(item.clone()).ok())
+                .filter(|action| action.edit.is_some())
+                .collect())
+        })
+    }
+
+    fn perform_code_action(
+        &self,
+        state: Entity<EditorState>,
+        action: CodeAction,
+        _: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Task<Result<()>> {
+        let mut others = Vec::new();
+        for (path, edits) in action.edit.iter().flat_map(workspace_edits) {
+            if path == self.path {
+                let edits = ordered(edits);
+                state.update(cx, |state, cx| state.apply_lsp_edits(&edits, window, cx));
+            } else {
+                others.push((path, edits));
+            }
+        }
+        if !others.is_empty() {
+            let _ = self.sender.try_send(Message::Edit(others));
+        }
+        Task::ready(Ok(()))
+    }
 }
 
 impl Provider {
@@ -231,13 +398,26 @@ impl CompletionProvider for Provider {
         cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
         let mut params = Self::at(text, offset);
-        params["context"] = json!(trigger);
-        let found = self.typed::<CompletionResponse>(Query::Completion, params, cx);
+        params["context"] = completion_context(&self.path, &trigger);
+        let found = self.ask(Query::Completion, params, cx);
+        let typed: String = {
+            let before = text.slice(0..offset).to_string();
+            let word = |c: &char| c.is_alphanumeric() || *c == '_' || *c == '$';
+            let mut typed: Vec<_> = before.chars().rev().take_while(word).collect();
+            typed.reverse();
+            typed.into_iter().collect()
+        };
+        let (servers, path) = (self.servers.clone(), self.path.clone());
         let words = Words.completions(text, offset, trigger, window, cx);
         cx.background_executor().spawn(async move {
-            match found.await {
-                Ok(Some(found)) => Ok(found),
-                _ => words.await,
+            let found = found.await.ok().and_then(|mut found| {
+                narrow(&typed, &mut found);
+                resolve_imports(&servers, &path, &typed, &mut found);
+                serde_json::from_value::<Option<CompletionResponse>>(found).ok()?
+            });
+            match found {
+                Some(found) => Ok(found),
+                None => words.await,
             }
         })
     }
@@ -339,11 +519,12 @@ impl RenameProvider for Provider {
 }
 
 /// エディタの部品に、言語サーバーの機能を登録する。
-pub fn attach(state: &mut gpui_kit::component::input::EditorState, provider: Provider) {
+pub fn attach(state: &mut EditorState, provider: Provider) {
     let sender = provider.sender.clone();
     let provider = Rc::new(provider);
     let lsp = state.lsp_mut();
     lsp.completion_provider = Some(provider.clone());
+    lsp.code_action_providers = vec![provider.clone()];
     lsp.hover_provider = Some(provider.clone());
     lsp.definition_provider = Some(provider.clone());
     lsp.signature_help_provider = Some(provider.clone());
@@ -372,6 +553,44 @@ pub fn ordered(mut edits: Vec<TextEdit>) -> Vec<TextEdit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completions_are_narrowed_to_the_typed_word() {
+        let mut found = json!({"items": [
+            {"label": "globalThis", "sortText": "15"},
+            {"label": "agree", "sortText": "01"},
+            {"label": "greet", "sortText": "16"},
+            {"label": "Array", "sortText": "15"},
+        ]});
+        narrow("gre", &mut found);
+        let labels: Vec<_> = found["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels, ["greet", "agree"]);
+    }
+
+    #[test]
+    fn typed_words_are_not_sent_as_trigger_characters() {
+        let typed = |text: &str| CompletionContext {
+            trigger_kind: lsp_types::CompletionTriggerKind::TRIGGER_CHARACTER,
+            trigger_character: Some(text.into()),
+        };
+        let ts = Path::new("a.ts");
+        assert_eq!(
+            completion_context(ts, &typed("e")),
+            json!({"triggerKind": 1})
+        );
+        assert_eq!(
+            completion_context(ts, &typed(":")),
+            json!({"triggerKind": 1})
+        );
+        assert_eq!(completion_context(ts, &typed("."))["triggerCharacter"], ".");
+        let rust = completion_context(Path::new("a.rs"), &typed("::"));
+        assert_eq!(rust["triggerCharacter"], ":");
+    }
 
     #[test]
     fn converts_paths_to_uris_and_back() {
