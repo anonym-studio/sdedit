@@ -19,6 +19,7 @@ pub(super) const TERMINALS: &str = "terminals";
 pub(super) const AGENTS: &str = "agents";
 pub(super) const COMPARE: &str = "compare";
 pub(super) const HISTORY: &str = "history";
+pub(super) const PREVIEW: &str = "preview";
 
 impl Workspace {
     /// タブを開くか、開いていればそこに移る。
@@ -78,6 +79,7 @@ impl Workspace {
             AGENTS => self.agents = None,
             COMPARE => self.compare = None,
             HISTORY => self.history_view = None,
+            PREVIEW => self.preview_view = None,
             _ => {}
         }
         self.area_of(id, cx)

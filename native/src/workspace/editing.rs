@@ -175,7 +175,8 @@ impl Workspace {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         self.auto_save(tab, window, cx);
         // タブの帯はドックが描くため、ドックにも描き直しを伝える。
-        cx.observe(tab, |workspace, _, cx| {
+        cx.observe(tab, |workspace, tab, cx| {
+            workspace.update_preview(&tab, cx);
             workspace.area.update(cx, |_, cx| cx.notify())
         })
         .detach();
@@ -271,6 +272,12 @@ impl Workspace {
                 line,
                 column,
             });
+        }
+        // 画像は、テキストとして開かずにプレビューする。
+        if preview_view::is_image(path) && path.is_file() {
+            let path = canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            self.show_preview(path, None, window, cx);
+            return;
         }
         self.open_at(path, position, window, cx);
     }

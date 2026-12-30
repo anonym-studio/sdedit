@@ -1,0 +1,301 @@
+//! Markdown と画像のプレビュー（PV1）。外部の内容は読み込まない。
+
+use std::path::{Component, Path, PathBuf};
+
+use gpui::prelude::*;
+use gpui::{
+    div, img, px, rgb, App, Context, EventEmitter, FocusHandle, Focusable, ImageSource, ObjectFit,
+    SharedString, Window,
+};
+use gpui_kit::component::{
+    dock::{BasePanel, Panel, PanelEvent},
+    text::TextView,
+};
+use sdedit_core::files;
+
+use crate::i18n::tr;
+use crate::theme;
+
+pub const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"];
+
+pub fn is_image(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            IMAGE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        })
+}
+
+fn decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| value.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                decoded.push(byte);
+                at += 3;
+            }
+            None => {
+                decoded.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(decoded).unwrap_or_else(|_| value.to_owned())
+}
+
+/// 相対パスを、Markdown のファイルの場所（`/` 始まりはルート）から解決する。
+/// スキームのある URL、アンカーだけ、ルートの外は `None`。
+pub fn resolve_target(href: &str, file: &Path, root: &Path) -> Option<PathBuf> {
+    let scheme = href.split_once(':').is_some_and(|(scheme, _)| {
+        !scheme.is_empty()
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+    });
+    if href.is_empty() || href.starts_with('#') || href.starts_with("//") || scheme {
+        return None;
+    }
+    let location = href.split(['#', '?']).next().unwrap_or_default();
+    let relative = decode(location);
+    let mut path = match relative.strip_prefix('/') {
+        Some(_) => root.to_path_buf(),
+        None => file.parent()?.to_path_buf(),
+    };
+    for component in Path::new(relative.trim_start_matches('/')).components() {
+        match component {
+            Component::ParentDir => {
+                path.pop();
+            }
+            Component::Normal(name) => path.push(name),
+            _ => {}
+        }
+    }
+    path.starts_with(root).then_some(path)
+}
+
+#[derive(Debug)]
+pub enum PreviewEvent {
+    Open(PathBuf),
+}
+
+pub struct PreviewView {
+    pub root: PathBuf,
+    pub path: PathBuf,
+    /// Markdown の内容。画像なら `None`。
+    pub text: Option<SharedString>,
+    /// 画像の倍率（％）。`None` は枠に合わせる。
+    zoom: Option<u32>,
+    message: String,
+    focus: FocusHandle,
+}
+
+impl EventEmitter<PanelEvent> for PreviewView {}
+impl EventEmitter<PreviewEvent> for PreviewView {}
+
+impl PreviewView {
+    pub fn new(root: PathBuf, path: PathBuf, text: Option<String>, cx: &mut Context<Self>) -> Self {
+        let mut view = Self {
+            root: root.clone(),
+            path: PathBuf::new(),
+            text: None,
+            zoom: None,
+            message: String::new(),
+            focus: cx.focus_handle(),
+        };
+        view.show(root, path, text, cx);
+        view
+    }
+
+    pub fn show(
+        &mut self,
+        root: PathBuf,
+        path: PathBuf,
+        text: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.path != path {
+            self.zoom = None;
+        }
+        // 画像は、大きさと範囲を確かめてから表示する。
+        self.message = match text {
+            None => files::read_image(&root, &path).err().unwrap_or_default(),
+            Some(_) => String::new(),
+        };
+        self.root = root;
+        self.path = path;
+        self.text = text.map(SharedString::from);
+        cx.notify();
+    }
+
+    fn link(&mut self, href: &str, cx: &mut Context<Self>) {
+        let web = ["http://", "https://", "mailto:"]
+            .iter()
+            .any(|scheme| href.starts_with(scheme));
+        if web {
+            cx.open_url(href);
+        } else if let Some(path) = resolve_target(href, &self.path, &self.root) {
+            cx.emit(PreviewEvent::Open(path));
+        }
+    }
+}
+
+impl Focusable for PreviewView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for PreviewView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let base = div().track_focus(&self.focus).size_full().flex().flex_col();
+        if !self.message.is_empty() {
+            return base.child(
+                div()
+                    .p_3()
+                    .text_color(rgb(theme::muted()))
+                    .child(self.message.clone()),
+            );
+        }
+        if let Some(text) = &self.text {
+            let (file, root) = (self.path.clone(), self.root.clone());
+            let view = cx.weak_entity();
+            return base.child(
+                div().flex_1().min_h_0().px_4().child(
+                    TextView::markdown("preview", text.clone())
+                        .selectable(true)
+                        .scrollable(true)
+                        // ワークスペースの画像と `data:` だけを読む。
+                        .image_source(move |uri| {
+                            let uri_text: &str = uri.as_ref();
+                            if uri_text.starts_with("data:") {
+                                return uri.clone().into();
+                            }
+                            let path = resolve_target(uri_text, &file, &root)
+                                .filter(|path| files::read_image(&root, path).is_ok());
+                            ImageSource::from(path.unwrap_or_default())
+                        })
+                        .on_link_click(move |href, _, _, cx| {
+                            let href = href.clone();
+                            let _ = view.update(cx, |view, cx| view.link(&href, cx));
+                        }),
+                ),
+            );
+        }
+        let button = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .px_2()
+                .rounded(px(5.))
+                .border_1()
+                .border_color(rgb(theme::line()))
+                .hover(|style| style.bg(rgb(theme::raised())))
+                .child(label)
+        };
+        let zoom = self.zoom;
+        let step = move |up: bool| {
+            let current = zoom.unwrap_or(100);
+            Some(match up {
+                true => (current * 2).min(800),
+                false => (current / 2).max(25),
+            })
+        };
+        let image = img(self.path.clone()).object_fit(ObjectFit::Contain);
+        base.child(
+            div()
+                .flex()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .child(
+                    button("zoom-out", "−").on_click(cx.listener(move |view, _, _, cx| {
+                        view.zoom = step(false);
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    button("zoom-in", "+").on_click(cx.listener(move |view, _, _, cx| {
+                        view.zoom = step(true);
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    button("zoom-fit", tr("Fit", "合わせる")).on_click(cx.listener(
+                        |view, _, _, cx| {
+                            view.zoom = None;
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    div()
+                        .text_color(rgb(theme::muted()))
+                        .children(zoom.map(|zoom| format!("{zoom}%"))),
+                ),
+        )
+        .child(
+            div()
+                .id("image")
+                .flex_1()
+                .min_h_0()
+                .overflow_scroll()
+                .child(match zoom {
+                    None => image.size_full().into_any_element(),
+                    // 倍率は、枠の幅を基準にする。
+                    Some(zoom) => image
+                        .w(gpui::relative(zoom as f32 / 100.))
+                        .into_any_element(),
+                }),
+        )
+    }
+}
+
+impl BasePanel for PreviewView {
+    fn panel_name(&self) -> &'static str {
+        "Preview"
+    }
+
+    // 閉じる操作は `CloseTab` にそろえる。
+    fn closable(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Panel for PreviewView {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        format!("{}: {name}", tr("Preview", "プレビュー"))
+    }
+
+    fn inner_padding(&self, _: &App) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_links_only_inside_the_folder() {
+        let (root, file) = (Path::new("/w"), Path::new("/w/docs/a.md"));
+        let resolve = |href| resolve_target(href, file, root);
+        assert_eq!(resolve("b%20c.md#x"), Some("/w/docs/b c.md".into()));
+        assert_eq!(resolve("../img.png"), Some("/w/img.png".into()));
+        assert_eq!(resolve("/README.md"), Some("/w/README.md".into()));
+        for href in [
+            "../../etc/passwd",
+            "https://example.com",
+            "file:///x",
+            "#a",
+            "//host/x",
+        ] {
+            assert_eq!(resolve(href), None, "{href}");
+        }
+    }
+}

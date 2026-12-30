@@ -9,6 +9,73 @@ impl Workspace {
         self.current(window, cx).and_then(|id| self.editor(id))
     }
 
+    /// 画像か Markdown のプレビューのタブ。1つを使い回す。
+    pub(super) fn show_preview(
+        &mut self,
+        path: PathBuf,
+        text: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.root_for(&path);
+        let view = match &self.preview_view {
+            Some(view) => {
+                view.update(cx, |view, cx| view.show(root, path, text, cx));
+                view.clone()
+            }
+            None => {
+                let view = cx.new(|cx| PreviewView::new(root, path, text, cx));
+                cx.subscribe_in(&view, window, |workspace, _, event, window, cx| {
+                    let PreviewEvent::Open(path) = event;
+                    workspace.open_file(path, None, window, cx)
+                })
+                .detach();
+                self.preview_view = Some(view.clone());
+                view
+            }
+        };
+        self.open_tool(tools::PREVIEW, view, window, cx);
+    }
+
+    /// 今の Markdown のプレビューを、エディタの右に開く。
+    pub(super) fn show_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.current_editor(window, cx) else {
+            return;
+        };
+        let (path, text) = {
+            let editor = editor.read(cx);
+            (editor.document.path.clone(), editor.text(cx))
+        };
+        let extension = path
+            .extension()
+            .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
+        if !matches!(extension.as_deref(), Some("md" | "markdown" | "mdx")) {
+            return;
+        }
+        let new = self.preview_view.is_none();
+        self.show_preview(path, Some(text), window, cx);
+        if new {
+            self.split_off(Placement::Right, window, cx);
+        }
+    }
+
+    /// 開いているプレビューを、編集中の内容に合わせる。
+    pub(super) fn update_preview(&mut self, editor: &Entity<EditorTab>, cx: &mut Context<Self>) {
+        let Some(view) = &self.preview_view else {
+            return;
+        };
+        let editor = editor.read(cx);
+        let path = &editor.document.path;
+        if view.read(cx).path != *path || view.read(cx).text.is_none() {
+            return;
+        }
+        let (path, text) = (path.clone(), editor.text(cx));
+        if view.read(cx).text.as_deref() != Some(text.as_str()) {
+            let root = self.root_for(&path);
+            view.update(cx, |view, cx| view.show(root, path, Some(text), cx));
+        }
+    }
+
     /// 無題のファイル。保存する時に場所を決める。
     pub(super) fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.folder.clone() else {

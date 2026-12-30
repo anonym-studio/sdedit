@@ -44,6 +44,7 @@ use crate::history::{History, Location};
 use crate::history_view::{HistoryView, Subject};
 use crate::layout::{self, Saved, SavedTerminal, Store, EDITOR_PANEL, TERMINAL_PANEL};
 use crate::layout::{SavedGroup, SavedLayout};
+use crate::preview_view::{self, PreviewEvent, PreviewView};
 use crate::quick_open::QuickOpen;
 use crate::search_view::SearchView;
 use crate::settings::AgentSetting;
@@ -82,6 +83,7 @@ actions!(
         SaveAll,
         DuplicateLine,
         RevertChange,
+        ShowPreview,
         ShowLog,
         ShowFileHistory,
         ShowBlame,
@@ -344,6 +346,7 @@ pub struct Workspace {
     agents: Option<Entity<AgentsView>>,
     compare: Option<Entity<CompareView>>,
     history_view: Option<Entity<HistoryView>>,
+    preview_view: Option<Entity<PreviewView>>,
     line_prompt: Option<Entity<InputState>>,
     history: History,
     /// このウィンドウの位置と大きさ。終了時に記録する。
@@ -486,6 +489,7 @@ impl Workspace {
             agents: None,
             compare: None,
             history_view: None,
+            preview_view: None,
             line_prompt: None,
             history: History::default(),
             bounds: window.bounds(),
@@ -1542,6 +1546,9 @@ impl Render for Workspace {
             }))
             .on_action(
                 cx.listener(|this, _: &DuplicateLine, window, cx| this.duplicate_line(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowPreview, window, cx| this.show_markdown(window, cx)),
             )
             .on_action(
                 cx.listener(|this, _: &RevertChange, window, cx| this.revert_change(window, cx)),
@@ -3285,6 +3292,46 @@ mod tests {
         history.update(cx, |history, cx| history.choose(0, cx));
         history.update(cx, |history, cx| history.choose(1, cx));
         assert!(history.read_with(cx, |h, _| h.rows.len() == 2 && !h.patch.is_empty()));
+        pty.kill_all();
+    }
+
+    #[gpui::test]
+    fn previews_markdown_beside_the_editor_and_images_without_one(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let root = canonicalize(folder.path()).unwrap();
+        std::fs::write(root.join("a.md"), "# title\n").unwrap();
+        std::fs::write(root.join("b.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(root.clone()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |w, window, cx| {
+            w.open_file(&root.join("a.md"), None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(ShowPreview);
+        cx.run_until_parked();
+        assert_eq!(sizes(&workspace, cx), [1, 1, 1]);
+        let editor = workspace.read_with(cx, |w, _| w.editors[0].clone());
+        workspace.update_in(cx, |w, window, cx| {
+            w.focus_panel(PanelId::from(editor.entity_id()), window, cx)
+        });
+        cx.run_until_parked();
+        cx.simulate_input("more ");
+        cx.run_until_parked();
+        let preview = workspace.read_with(cx, |w, _| w.preview_view.clone().unwrap());
+        assert!(preview.read_with(cx, |p, _| p.text.as_ref().unwrap().contains("more")));
+        workspace.update_in(cx, |w, window, cx| {
+            w.open_file(&root.join("b.png"), None, window, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            preview.read_with(cx, |p, _| (p.text.is_none(), p.path.clone())),
+            (true, root.join("b.png"))
+        );
+        assert_eq!(workspace.read_with(cx, |w, _| w.editors.len()), 1);
         pty.kill_all();
     }
 }

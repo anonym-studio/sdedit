@@ -22,6 +22,7 @@ mod history;
 mod history_view;
 mod i18n;
 mod layout;
+mod preview_view;
 mod quick_open;
 mod search_view;
 mod settings;
@@ -50,8 +51,8 @@ use crate::workspace::{
     NewWindow, NextGroup, NextNotification, NextPane, NextTab, OpenFolder, OpenSettings,
     PreviousGroup, PreviousPane, PreviousTab, QuickOpenFile, Quit, RenameGroup, RenameTerminal,
     ReopenClosed, RevertChange, Save, SaveAll, SaveAs, SearchFolder, ShowAgents, ShowBlame,
-    ShowExplorer, ShowFileHistory, ShowGit, ShowLog, ShowTerminals, SplitDown, SplitLeft,
-    SplitRight, SplitUp, ToggleEnter, TogglePin, ToggleSidebar,
+    ShowExplorer, ShowFileHistory, ShowGit, ShowLog, ShowPreview, ShowTerminals, SplitDown,
+    SplitLeft, SplitRight, SplitUp, ToggleEnter, TogglePin, ToggleSidebar,
 };
 
 fn main() {
@@ -90,6 +91,7 @@ fn main() {
             KeyBinding::new("cmd-alt-s", SaveAll, None),
             KeyBinding::new("ctrl-g", GoToLine, Some("FileEditor")),
             KeyBinding::new("cmd-shift-d", DuplicateLine, Some("FileEditor")),
+            KeyBinding::new("cmd-shift-v", ShowPreview, Some("FileEditor")),
             KeyBinding::new("cmd-w", CloseTab, None),
             KeyBinding::new("cmd-shift-w", CloseWindow, None),
             KeyBinding::new("cmd-shift-n", NewWindow, None),
@@ -239,6 +241,7 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action("Explorer", ShowExplorer),
                 MenuItem::action(tr("Search in Folder", "フォルダー内を検索"), SearchFolder),
                 MenuItem::action(tr("Git Changes", "Git の変更"), ShowGit),
+                MenuItem::action(tr("Markdown Preview", "Markdown のプレビュー"), ShowPreview),
                 MenuItem::action(tr("Commit History", "コミットの履歴"), ShowLog),
                 MenuItem::action(tr("File History", "ファイルの履歴"), ShowFileHistory),
                 MenuItem::action("Blame", ShowBlame),
