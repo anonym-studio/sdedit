@@ -265,6 +265,31 @@ impl SettingsView {
         Self::row(label, div().flex().gap_1().children(buttons))
     }
 
+    fn presets(cx: &App) -> AnyElement {
+        let current = settings::get(cx);
+        let buttons = UI_THEMES[1..].iter().map(|name| {
+            let name = *name;
+            let (editor, terminal) = settings::preset(name);
+            let on = current.ui_theme == name
+                && current.editor_theme == editor
+                && current.theme == terminal;
+            Self::button(format!("preset-{name}").into(), name, on).on_click(
+                move |_, window, cx| {
+                    settings::update(cx, |settings| {
+                        settings.ui_theme = name.into();
+                        settings.editor_theme = editor.into();
+                        settings.theme = terminal.into();
+                    });
+                    window.refresh();
+                },
+            )
+        });
+        Self::row(
+            tr("Theme set", "テーマの組"),
+            div().flex().flex_wrap().gap_1().children(buttons),
+        )
+    }
+
     fn input(&self, index: usize, label: &'static str) -> AnyElement {
         Self::row(
             label,
@@ -290,6 +315,7 @@ impl Render for SettingsView {
                 |s| &mut s.language,
                 cx,
             ),
+            Self::presets(cx),
             Self::choice(
                 "ui-theme",
                 tr("UI theme", "UI テーマ"),

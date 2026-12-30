@@ -51,6 +51,19 @@ pub const EDITOR_THEMES: [&str; 11] = [
     "solarized-light",
     "rose-pine-dawn",
 ];
+/// UI、エディタ、端末の配色をまとめて切り替える組。名前は UI の配色と同じ。
+pub fn preset(name: &str) -> (&str, &str) {
+    let editor = match name {
+        "dark" | "midnight" => "abyss",
+        name => name,
+    };
+    let terminal = match name {
+        "midnight" => "dark",
+        name => name,
+    };
+    (editor, terminal)
+}
+
 pub const AUTO_SAVE: [&str; 3] = ["off", "onFocusChange", "afterDelay"];
 pub const FONT_SIZES: (u32, u32) = (8, 48);
 pub const SCROLLBACK: (u32, u32) = (0, 100_000);
@@ -317,5 +330,14 @@ mod tests {
         assert_eq!(Settings::load(dir.path()), settings);
         fs::write(dir.path().join(FILE_NAME), "broken").unwrap();
         assert_eq!(Settings::load(dir.path()), Settings::default());
+    }
+
+    #[test]
+    fn every_preset_names_existing_themes() {
+        for ui in &UI_THEMES[1..] {
+            let (editor, terminal) = preset(ui);
+            assert!(EDITOR_THEMES.contains(&editor), "{ui}");
+            assert!(TERMINAL_THEMES.contains(&terminal), "{ui}");
+        }
     }
 }
