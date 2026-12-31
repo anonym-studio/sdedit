@@ -1,7 +1,7 @@
 # v0.2.0 の GPUI のアプリ。対象は macOS だけ。公開するまでは今のアプリ（`src-tauri/`）と並べて置く。
 [package]
 name = "sdedit-native"
-version = "0.1.7"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 publish = false
