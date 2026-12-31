@@ -6,8 +6,8 @@ use std::{
 };
 
 use gpui::{
-    point, px, size, App, AppContext as _, Bounds, Entity, Global, TitlebarOptions, WindowBounds,
-    WindowHandle, WindowOptions,
+    point, px, size, App, AppContext as _, Bounds, Entity, Global, Task, TitlebarOptions,
+    WindowBounds, WindowHandle, WindowOptions,
 };
 use gpui_kit::component::Root;
 use sdedit_core::{
@@ -138,6 +138,16 @@ pub fn open_window(
     saved: Option<&SavedWindow>,
     cx: &mut App,
 ) {
+    spawn_window(folder, files, saved, cx).detach();
+}
+
+/// `open_window` と同じ。ウィンドウは後から作られるので、できたかどうかを返す。
+pub fn spawn_window(
+    folder: Option<PathBuf>,
+    files: Vec<(PathBuf, Option<(u32, u32)>)>,
+    saved: Option<&SavedWindow>,
+    cx: &mut App,
+) -> Task<bool> {
     let folder = folder.map(|folder| canonicalize(&folder).unwrap_or(folder));
     let dir = cx.global::<Shell>().data_dir.clone();
     if let Some(folder) = &folder {
@@ -210,10 +220,13 @@ pub fn open_window(
             if let (Some(handle), Some(workspace)) = (handle, created.borrow_mut().take()) {
                 cx.global_mut::<Shell>().windows.push((handle, workspace));
             }
+            true
         }),
-        Err(error) => eprintln!("open a window: {error}"),
+        Err(error) => {
+            eprintln!("open a window: {error}");
+            false
+        }
     })
-    .detach();
 }
 
 /// ウィンドウが閉じた後に呼ぶ。

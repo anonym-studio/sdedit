@@ -668,10 +668,14 @@ impl Workspace {
         let empty = self.folder.is_none();
         let handle = window.window_handle();
         cx.defer(move |cx| {
-            crate::app::open_window(Some(folder), Vec::new(), None, cx);
-            if empty {
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
-            }
+            let opened = crate::app::spawn_window(Some(folder), Vec::new(), None, cx);
+            cx.spawn(async move |cx| {
+                // 先に閉じるとウィンドウがなくなり、アプリが終了する。
+                if opened.await && empty {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                }
+            })
+            .detach();
         });
     }
 
@@ -2044,10 +2048,17 @@ mod tests {
         let pty = PtyManager::default();
         let (workspace, cx) =
             cx.add_window_view(|window, cx| Workspace::new(None, pty.clone(), None, window, cx));
+        // 閉じた時点で別のウィンドウがなければ、アプリは終了する。
+        let left = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = left.clone();
+        let _closed = cx.cx.update(|cx| {
+            cx.on_window_closed(move |cx, _| seen.borrow_mut().push(cx.windows().len()))
+        });
         workspace.update_in(cx, |workspace, window, cx| {
             workspace.open_in_place(folder.path().into(), window, cx)
         });
         cx.run_until_parked();
+        assert_eq!(*left.borrow(), [1]);
         // 空のウィンドウは閉じ、フォルダーを開いたウィンドウだけが残る。
         // 元のウィンドウは閉じているので、アプリ側の文脈で調べる。
         assert_eq!(cx.cx.update(|cx| cx.windows().len()), 1);
