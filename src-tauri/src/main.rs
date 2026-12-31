@@ -4,12 +4,12 @@ use crate::core::paths::canonicalize;
 use serde::Serialize;
 use std::{fs, path::PathBuf, sync::Mutex};
 mod commands;
-mod core;
+use sdedit_core as core;
 mod desktop_menu;
 mod windows;
 mod workspaces;
 
-use core::file_watcher::watch_workspace;
+use core::file_watcher::{watch_workspace, Notice};
 use core::i18n::{self, AppLanguage};
 use core::open_request::{self, OpenRequest};
 
@@ -53,7 +53,7 @@ fn activate_workspace(
     {
         return Ok(None);
     }
-    let watcher = watch_workspace(app.clone(), workspace.label.clone(), &root)?;
+    let watcher = watch_workspace(&root, forward_changes(app.clone(), workspace.label.clone()))?;
     #[cfg(any(unix, windows))]
     let control = start_control(app, &workspace.label, &root)?;
     let mut active_root = workspace.root.lock().map_err(|error| error.to_string())?;
@@ -482,6 +482,26 @@ fn verify_control_origin(
 }
 
 /// 制御ソケットは1つのウィンドウに対応し、そのウィンドウの端末だけを扱う
+/// 監視の通知を、そのウィンドウと言語サーバーに伝える。
+fn forward_changes(app: tauri::AppHandle, window: String) -> impl Fn(Notice) + Send + 'static {
+    move |notice| match notice {
+        Notice::Files(files) => {
+            // 言語サーバーに、ディスクの変更を伝える（LS2）
+            if let Some(workspace) = app.state::<Workspaces>().get(&window) {
+                workspace.languages.files_changed(
+                    &files.paths,
+                    files.kind == "create",
+                    files.kind == "rescan",
+                );
+            }
+            let _ = app.emit_to(window.as_str(), "fs:changed", files);
+        }
+        Notice::Git(root) => {
+            let _ = app.emit_to(window.as_str(), "git:changed", &root);
+        }
+    }
+}
+
 #[cfg(any(unix, windows))]
 fn start_control(
     app: &tauri::AppHandle,
@@ -733,33 +753,20 @@ async fn fs_read_dir(
     show_hidden: bool,
     workspace: Current,
 ) -> Result<Vec<FileNode>, String> {
-    let path = workspace_path(&workspace, path)?;
-    let mut nodes = Vec::new();
-    for entry in fs::read_dir(path).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let name = entry.file_name();
-        let kind = entry.file_type().map_err(|error| error.to_string())?;
-        if name == ".git"
-            || kind.is_symlink()
-            || (!show_hidden && name.to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        let Ok(name) = name.into_string() else {
-            continue;
-        };
-        nodes.push(FileNode {
-            name,
-            path: entry.path(),
-            is_directory: kind.is_dir(),
-        });
-    }
-    nodes.sort_by(|a, b| {
-        b.is_directory
-            .cmp(&a.is_directory)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Ok(nodes)
+    let root = workspace
+        .root
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("Path is outside the workspace.")?;
+    Ok(core::files::read_dir(&root, &path, show_hidden)?
+        .into_iter()
+        .map(|entry| FileNode {
+            name: entry.name,
+            path: entry.path,
+            is_directory: entry.is_directory,
+        })
+        .collect())
 }
 
 fn workspace_path(workspace: &workspaces::Workspace, path: PathBuf) -> Result<PathBuf, String> {

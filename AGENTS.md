@@ -4,12 +4,14 @@ AI エージェントと開発者が共通で使う指示です。エージェ�
 
 ## プロジェクト構成
 
-sdedit は、CLI ベースの AI エージェントを複数のターミナルで動かしながら、コードを閲覧・編集する Tauri v2 のデスクトップアプリです。
+sdedit は、CLI ベースの AI エージェントを複数のターミナルで動かしながら、コードを閲覧・編集する デスクトップアプリです。このブランチは、GPUI と libghostty で作り直す `v0.2.0`（macOS だけ、未公開）の開発用です。公開している `v0.1.x`（Tauri v2）のコードも、公開まで残しています。
 
 | 場所 | 内容 |
 | --- | --- |
 | `src/` | React と TypeScript の UI。`components/workspace/`、`services/`、`workers/` |
-| `src-tauri/` | Rust バックエンド。IPC ハンドラーは `src-tauri/src/commands/`、ロジックは `src-tauri/src/core/` |
+| `src-tauri/` | Rust バックエンド。IPC ハンドラーは `src-tauri/src/commands/`、ロジックは `core/` |
+| `core/` | 画面の仕組み（Tauri）に依存しない Rust のロジック（`sdedit-core` クレート） |
+| `native/` | `v0.2.0` の GPUI のアプリ（開発中、macOS だけ） |
 | `cli/` | 制御 CLI `wsctl` と、アプリと共有する通信形式 |
 | `docs/` | 文書。配置は `docs/README.md` を参照 |
 | `scripts/` | 検証とバンドルのスクリプト |
@@ -38,13 +40,16 @@ npm ci            # 依存関係の準備
 npm run check     # 完了前の検証一式（型検査とビルド、整形確認、clippy、テスト）
 ```
 
+`native/`（macOS）のビルドには Zig 0.17.0 が必要です。`PATH` に置くか、環境変数 `ZIG` で実行ファイルを指定します。初回は Ghostty のソースを取得します。開発中のアプリで `wsctl` を使う場合は、`cargo build --manifest-path cli/Cargo.toml --target-dir native/target` で隣に置きます。
+
 個別に実行する場合は次を使います。
 
 ```sh
 npm run build
-cargo fmt --manifest-path src-tauri/Cargo.toml          # cli/Cargo.toml も同様
+cargo fmt --manifest-path src-tauri/Cargo.toml          # cli/Cargo.toml と core/Cargo.toml も同様
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
 cargo test --locked --manifest-path cli/Cargo.toml
+cargo test --locked --manifest-path core/Cargo.toml
 ```
 
 - `custom-protocol` を使う Rust のビルドは `dist/` を参照します。先に `npm run build` を実行してください。
@@ -56,6 +61,16 @@ cargo test --locked --manifest-path cli/Cargo.toml
 設計文書の命名に従ってください。React コンポーネントのファイル名は `TerminalTab.tsx` のように PascalCase、TypeScript のサービスファイル名は `keybindingService.ts` のように camelCase、Rust モジュール名は `pty_manager.rs` のように snake_case にします。Rust の整形には `rustfmt` を使用してください。TypeScript は、ひな形にフォーマッターの設定が追加されたら、その設定に従ってください。それまでは周囲のコードと `.editorconfig` に合わせます。
 
 ## 実装の決まりと注意点
+
+`native/`（`v0.2.0`）の決まり:
+
+- ロジックは、画面の部品に依存しないモジュールに置き、テストします。`v0.1.x` と共有できるものは `core/` に置きます。
+- 画面の文言は、使う場所で `i18n::tr(英語, 日本語)` の両方を書きます。
+- キー操作は `native/src/commands.rs` に登録します。
+- 画面の見た目と操作は、今の版（`src/`）に合わせます。
+- 開発中のアプリを試す場合は、`HOME` を一時ディレクトリにして、利用者のデータを使わないでください。
+
+以下は `v0.1.x`（`src/`、`src-tauri/`）の決まりです。`git`、パス、ファイル操作の決まりは `native/` にも適用します。
 
 - フロントエンドの IPC は `src/services/tauriBridge.ts` を経由させます。
 - Tauri コマンドを追加・変更する場合は、`src-tauri/src/main.rs` の `generate_handler!` と `docs/spec/ipc_api.md` を更新します。イベントの変更も同じ文書に反映します。

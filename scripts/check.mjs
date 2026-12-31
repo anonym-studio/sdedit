@@ -18,18 +18,32 @@ if (!existsSync(join(root, 'node_modules'))) {
 
 const desktop = ['--manifest-path', 'src-tauri/Cargo.toml'];
 const cli = ['--manifest-path', 'cli/Cargo.toml'];
+const core = ['--manifest-path', 'core/Cargo.toml'];
+const native = ['--manifest-path', 'native/Cargo.toml'];
 const embedded = ['--features', 'custom-protocol'];
 
 const steps = [
   { name: 'frontend build', command: process.execPath, args: [npm, 'run', 'build'] },
   { name: 'test (frontend)', command: process.execPath, args: [npm, 'run', 'test:frontend'] },
   { name: 'format (cli)', command: 'cargo', args: ['fmt', ...cli, '--check'] },
+  { name: 'format (core)', command: 'cargo', args: ['fmt', ...core, '--check'] },
   { name: 'format (desktop)', command: 'cargo', args: ['fmt', ...desktop, '--check'] },
   { name: 'clippy (cli)', command: 'cargo', args: ['clippy', '--locked', ...cli, '--all-targets'] },
+  { name: 'clippy (core)', command: 'cargo', args: ['clippy', '--locked', ...core, '--all-targets'] },
   { name: 'clippy (desktop)', command: 'cargo', args: ['clippy', '--locked', ...desktop, ...embedded, '--all-targets'], needsBuild: true },
   { name: 'test (cli)', command: 'cargo', args: ['test', '--locked', ...cli] },
+  { name: 'test (core)', command: 'cargo', args: ['test', '--locked', ...core] },
   { name: 'test (desktop)', command: 'cargo', args: ['test', '--locked', ...desktop, ...embedded], needsBuild: true },
 ];
+
+// The GPUI app (v0.2.0) targets macOS only.
+if (process.platform === 'darwin') {
+  steps.push(
+    { name: 'format (native)', command: 'cargo', args: ['fmt', ...native, '--check'] },
+    { name: 'clippy (native)', command: 'cargo', args: ['clippy', '--locked', ...native, '--all-targets'] },
+    { name: 'test (native)', command: 'cargo', args: ['test', '--locked', ...native] },
+  );
+}
 
 const results = [];
 let built = true;

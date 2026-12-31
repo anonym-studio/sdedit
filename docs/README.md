@@ -10,14 +10,15 @@
 | [ロードマップ](roadmap.md) | 機能の一覧、ID、フェーズ |
 | [v0.1.7 開発計画](plans/plan_v0.1.7.md) | 次の版の対象と優先度、GPUI への移行の準備 |
 | [v0.2.0 開発計画](plans/plan_v0.2.0.md) | GPUI と libghostty への移行の計画（計画案） |
+| [v0.2.0 の機能の一覧](plans/v0.2.0_features.md) | 開発をマージする基準になる、今の版の機能と実装の状態 |
 
 ## 仕様と設計（`spec/`）
 
 | 文書 | 内容 |
 | --- | --- |
 | [要件定義](spec/requirements.md) | 製品の範囲と設計原則 |
-| [アーキテクチャ](spec/architecture.md) | 構成と責務の分担 |
-| [IPC コマンド仕様](spec/ipc_api.md) | コマンド、イベント、データの形式 |
+| [アーキテクチャ](spec/architecture.md) | `v0.2.0` の構成と責務の分担 |
+| [IPC コマンド仕様](spec/ipc_api.md) | `v0.1.x` のコマンド、イベント、データの形式 |
 | [設計判断](spec/design_decisions.md) | 判断の背景 |
 | [端末間の操作](spec/terminal_control.md) | `wsctl` の権限、接続元の確認、限界 |
 | [ウィンドウとメニューの方針](spec/window_chrome_and_menus.md) | タイトル領域、OS のメニュー、右クリック |
@@ -28,6 +29,7 @@
 | --- | --- |
 | [受け入れ条件](quality/acceptance_criteria.md) | 機能の合格条件 |
 | [テスト計画](quality/test_plan.md) | テストの構成、項目、実施の区切り |
+| [v0.2.0 のテストの引き継ぎ](quality/v0.2.0_qa.md) | 今の版のテストと GPUI 版のテストの対応 |
 | [配色の出典とライセンス](third_party_themes.md) | 同梱する配色の出典 |
 | [検証記録](test_results/) | 実施した確認の結果（日付と OS ごと） |
 

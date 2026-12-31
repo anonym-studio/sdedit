@@ -1,0 +1,53 @@
+name: Native app checks
+
+# `v0.2.0` の GPUI のアプリ（`native/`）。対象は macOS だけ。
+on:
+  pull_request:
+    branches: [main, 'feat/v*']
+    paths:
+      - 'native/**'
+      - 'core/**'
+      - 'cli/**'
+      - 'skills/**'
+      - '.github/workflows/native.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - 'core/**'
+      - 'cli/**'
+      - 'skills/**'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  native-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # libghostty-vt のビルドに使う。版とチェックサムを固定する。
+      - name: Install Zig
+        run: |
+          set -euo pipefail
+          name=zig-aarch64-macos-0.17.0
+          curl -fsSL -o "$RUNNER_TEMP/$name.tar.xz" "https://ziglang.org/download/0.17.0/$name.tar.xz"
+          echo "b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a  $RUNNER_TEMP/$name.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+          echo "ZIG=$RUNNER_TEMP/$name/zig" >> "$GITHUB_ENV"
+      - run: rustup update stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo +stable fmt --manifest-path native/Cargo.toml --check
+      - run: cargo +stable clippy --locked --manifest-path native/Cargo.toml --all-targets
+      - run: cargo +stable test --locked --manifest-path native/Cargo.toml

@@ -1,5 +1,7 @@
 # テスト計画書
 
+> `v0.2.0`（`native/`）のテストは `npm run check`（macOS）の `native` の項目と [テストの引き継ぎ](v0.2.0_qa.md) を参照してください。言語サーバーと `wsctl` を実際に使うテストは、`cargo test --manifest-path native/Cargo.toml real_ -- --ignored --test-threads=1` に、環境変数 `SDEDIT_WSCTL`、`SDEDIT_TSC`、`SDEDIT_PYRIGHT` で実行ファイルを指定します。以下の本文は `v0.1.x` の内容です。
+
 - 作成日: 2026-11-27。更新日: 2026-11-28（基準 `a32ed76`）
 - 参照: [要件定義](../spec/requirements.md)、[受け入れ条件](acceptance_criteria.md)、[現状](../status.md)、[ロードマップ](../roadmap.md)、[IPC 仕様](../spec/ipc_api.md)
 
@@ -18,7 +20,7 @@
 
 | 層 | 対象 | 手段 | 現状 |
 | --- | --- | --- | --- |
-| L1 単体 | Rust の `core/`、CLI | `cargo test` | あり |
+| L1 単体 | Rust の `core/`（`sdedit-core`）、CLI | `cargo test` | あり |
 | L1 単体 | TypeScript のサービス | Node.js の標準テストランナー（`tests/`） | 一部あり。言語ワーカーの解析と画面部品はなし |
 | L2 結合 | Rust と実プロセス（PTY、Git、ソケット、ファイル監視） | `cargo test` と一時ディレクトリ | 一部あり |
 | L3 画面 | React の操作（模擬 IPC） | Playwright（導入を提案） | 手作業のみ。手順は未保存 |
