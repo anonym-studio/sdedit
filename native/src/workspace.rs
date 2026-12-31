@@ -641,8 +641,8 @@ impl Workspace {
                     .flex()
                     .gap_2()
                     .text_color(rgb(theme::muted()))
-                    .on_click(cx.listener(move |_, _, window, cx| {
-                        Self::open_in_place(folder.clone(), window, cx)
+                    .on_click(cx.listener(move |workspace, _, window, cx| {
+                        workspace.open_in_place(folder.clone(), window, cx)
                     }))
                     .child(remove)
             })
@@ -664,8 +664,8 @@ impl Workspace {
     }
 
     /// フォルダーを新しいウィンドウで開く。何も開いていないウィンドウは閉じる。
-    fn open_in_place(folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let empty = cx.entity().read(cx).folder.is_none();
+    fn open_in_place(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let empty = self.folder.is_none();
         let handle = window.window_handle();
         cx.defer(move |cx| {
             crate::app::open_window(Some(folder), Vec::new(), None, cx);
@@ -687,8 +687,9 @@ impl Workspace {
                 return;
             };
             if let Some(folder) = paths.into_iter().next() {
-                let _ = workspace
-                    .update_in(cx, |_, window, cx| Self::open_in_place(folder, window, cx));
+                let _ = workspace.update_in(cx, |workspace, window, cx| {
+                    workspace.open_in_place(folder, window, cx)
+                });
             }
         })
         .detach();
@@ -2033,6 +2034,24 @@ mod tests {
                 .map(|(panels, _)| panels.len())
                 .collect()
         })
+    }
+
+    #[gpui::test]
+    fn opens_a_chosen_folder_in_place_of_an_empty_window(cx: &mut TestAppContext) {
+        init(cx);
+        cx.update(|cx| crate::app::init(None, cx));
+        let folder = tempfile::tempdir().unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) =
+            cx.add_window_view(|window, cx| Workspace::new(None, pty.clone(), None, window, cx));
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.open_in_place(folder.path().into(), window, cx)
+        });
+        cx.run_until_parked();
+        // 空のウィンドウは閉じ、フォルダーを開いたウィンドウだけが残る。
+        // 元のウィンドウは閉じているので、アプリ側の文脈で調べる。
+        assert_eq!(cx.cx.update(|cx| cx.windows().len()), 1);
+        cx.cx.update(crate::app::end_all);
     }
 
     #[gpui::test]
