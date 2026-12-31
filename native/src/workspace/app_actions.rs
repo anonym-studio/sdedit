@@ -1,9 +1,10 @@
 //! アプリ全体の操作（AP1）。コマンドパレット、About、`sdedit` コマンドの導入、ドロップで開く。
 
-use gpui::{ClipboardItem, ExternalPaths};
+use gpui::ExternalPaths;
 use sdedit_core::{command_installer, error_log, open_request};
 
 use super::*;
+use crate::about::{AboutEvent, AboutView};
 use crate::commands::COMMANDS;
 use crate::migrate;
 use crate::palette::{self, Palette, PaletteEvent};
@@ -125,49 +126,41 @@ impl Workspace {
     }
 
     pub(super) fn show_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let log = self
-            .store
-            .as_ref()
-            .map(|store| error_log::log_file_path(store.dir()).display().to_string());
-        let detail = format!(
-            "{} {}\nmacOS ({})\n{}\nMIT License",
-            tr("Version", "版"),
-            env!("CARGO_PKG_VERSION"),
-            std::env::consts::ARCH,
-            log.as_deref().unwrap_or_default(),
-        );
+        if self.about.is_some() {
+            return;
+        }
+        let log = crate::startup::data_dir().map(|dir| error_log::log_file_path(&dir));
         // 依存の一覧は、`.app` の中にだけある。
         let licenses = std::env::current_exe()
             .ok()
             .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources")))
             .map(|resources| resources.join("THIRD_PARTY_LICENSES.txt"))
             .filter(|file| file.is_file());
-        let mut buttons = vec![
-            tr("Close", "閉じる"),
-            tr("Copy", "コピー"),
-            tr("Project Page", "プロジェクトのページ"),
-        ];
-        if licenses.is_some() {
-            buttons.push(tr("Licenses", "ライセンス"));
-        }
-        let answer = window.prompt(PromptLevel::Info, "sdedit", Some(&detail), &buttons, cx);
-        cx.spawn_in(window, async move |workspace, cx| match answer.await {
-            Ok(1) => {
-                let _ = cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(detail)));
-            }
-            Ok(2) => {
-                let _ = cx.update(|_, cx| cx.open_url("https://github.com/anonym-studio/sdedit"));
-            }
-            Ok(3) => {
-                if let Some(file) = licenses {
-                    let _ = workspace.update_in(cx, |workspace, window, cx| {
-                        workspace.open_path(&file, None, window, cx)
-                    });
+        let previous = window.focused(cx);
+        let view = cx.new(|cx| AboutView::new(log, licenses, cx));
+        cx.subscribe_in(
+            &view,
+            window,
+            |workspace, _, event: &AboutEvent, window, cx| {
+                workspace.close_about(window, cx);
+                if let AboutEvent::Licenses(file) = event {
+                    workspace.open_path(file, None, window, cx);
                 }
-            }
-            _ => {}
-        })
+            },
+        )
         .detach();
+        window.focus(&view.focus_handle(cx), cx);
+        self.about = Some((view, previous));
+        cx.notify();
+    }
+
+    pub(super) fn close_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, previous)) = self.about.take() else {
+            return;
+        };
+        let focus = previous.unwrap_or_else(|| self.focus.clone());
+        window.focus(&focus, cx);
+        cx.notify();
     }
 
     /// 端末から `sdedit` で開くための起動用のファイルを、導入・削除する。

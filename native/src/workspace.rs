@@ -64,6 +64,7 @@ use tab_groups::TabGroup;
 mod agent_actions;
 mod app_actions;
 mod chrome;
+pub(crate) use chrome::app_mark;
 mod editing;
 mod editor_actions;
 mod git_actions;
@@ -396,6 +397,7 @@ pub struct Workspace {
     /// コマンドラインで指定した、まだないファイル。
     intended: std::collections::HashSet<PathBuf>,
     palette: Option<(Entity<Palette>, Option<FocusHandle>)>,
+    about: Option<(Entity<crate::about::AboutView>, Option<FocusHandle>)>,
     /// 一覧に出しているシンボルの位置。
     symbols: Vec<lsp_types::Position>,
     shortcuts_view: Option<Entity<ShortcutsView>>,
@@ -555,6 +557,7 @@ impl Workspace {
             last_sent: None,
             intended: Default::default(),
             palette: None,
+            about: None,
             symbols: Vec::new(),
             shortcuts_view: None,
             line_prompt: None,
@@ -1893,6 +1896,7 @@ impl Render for Workspace {
             .then(|| self.status_bar(window, cx));
         let line_prompt = self.line_prompt.clone();
         let palette = self.palette.as_ref().map(|(panel, _)| panel.clone());
+        let about = self.about.as_ref().map(|(view, _)| view.clone());
         base.flex()
             .flex_col()
             .relative()
@@ -2000,6 +2004,28 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .when_some(about, |base, view| {
+                base.child(
+                    div()
+                        .id("about-overlay")
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .justify_center()
+                        .items_start()
+                        .pt(px(80.))
+                        .bg(gpui::rgba(0x101017a8))
+                        // 画面の外を押すと閉じる。
+                        .occlude()
+                        .on_click(cx.listener(|this, _, window, cx| this.close_about(window, cx)))
+                        .child(
+                            div()
+                                .id("about-panel")
+                                .on_click(|_, _, cx| cx.stop_propagation())
+                                .child(view),
+                        ),
+                )
+            })
     }
 }
 
@@ -2063,6 +2089,27 @@ mod tests {
         // 元のウィンドウは閉じているので、アプリ側の文脈で調べる。
         assert_eq!(cx.cx.update(|cx| cx.windows().len()), 1);
         cx.cx.update(crate::app::end_all);
+    }
+
+    #[gpui::test]
+    fn shows_the_about_screen_over_the_window(cx: &mut TestAppContext) {
+        init(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let pty = PtyManager::default();
+        let (workspace, cx) = cx.add_window_view(|window, cx| {
+            Workspace::new(Some(folder.path().into()), pty.clone(), None, window, cx)
+        });
+        cx.run_until_parked();
+        let before = cx.update(|window, cx| window.focused(cx));
+        workspace.update_in(cx, |workspace, window, cx| workspace.show_about(window, cx));
+        cx.run_until_parked();
+        assert!(workspace.read_with(cx, |w, _| w.about.is_some()));
+        cx.simulate_keystrokes("escape");
+        assert!(workspace.read_with(cx, |w, _| w.about.is_none()));
+        // 元の場所に戻る。
+        assert!(cx.update(|window, cx| window.focused(cx)) == before);
+        assert!(crate::about::information().contains(env!("CARGO_PKG_VERSION")));
+        pty.kill_all();
     }
 
     #[gpui::test]

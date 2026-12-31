@@ -19,7 +19,7 @@ use gpui_kit::component::dock::ToggleZoom;
 pub(super) const TITLE_HEIGHT: f32 = 38.;
 
 /// アプリの印。
-fn app_mark() -> Arc<Image> {
+pub(crate) fn app_mark() -> Arc<Image> {
     static MARK: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
     MARK.get_or_init(|| {
         let bytes = include_bytes!("../../../src-tauri/icons/128x128.png");

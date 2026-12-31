@@ -526,6 +526,11 @@ pub fn apply(settings: &Settings, window: Option<&mut Window>, cx: &mut App) {
         colors.accent_foreground = color(text());
         colors.primary = color(accent());
         colors.primary_foreground = color(accent_fg());
+        // ボタンは別の色を持つ。今の版と同じく、主ボタンはアクセント色にする。
+        colors.button_primary = color(accent());
+        colors.button_primary_hover = color(accent()).opacity(0.9);
+        colors.button_primary_active = color(accent()).opacity(0.8);
+        colors.button_primary_foreground = color(accent_fg());
         colors.secondary = color(raised());
         colors.secondary_foreground = color(text());
         colors.link = color(accent());

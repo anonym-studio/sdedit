@@ -2,6 +2,7 @@
 //!
 //! `cargo run --manifest-path native/Cargo.toml -- <フォルダー>`
 
+mod about;
 mod agent;
 mod agent_view;
 mod agents_view;
@@ -36,6 +37,7 @@ mod notify;
 mod outline;
 mod palette;
 mod preview_view;
+mod prompt;
 mod quick_open;
 mod search_view;
 mod settings;
@@ -93,6 +95,7 @@ fn main() {
     let app = gpui_kit::application().with_assets(assets::AppAssets);
     app.run(move |cx: &mut App| {
         gpui_kit::init(cx);
+        prompt::init(cx);
         document::register_languages();
         settings::init(startup::data_dir(), cx);
         theme::apply(&settings::get(cx), None, cx);
